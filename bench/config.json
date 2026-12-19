@@ -1,0 +1,4 @@
+{
+  "linter": { "use": true, "rules": { "recommended": true } },
+  "performance": { "use": true, "caching": true }
+}

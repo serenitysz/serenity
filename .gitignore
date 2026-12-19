@@ -4,3 +4,5 @@ serenity*
 
 main
 dist/
+bench/.work/
+bench/__pycache__/
