@@ -199,7 +199,7 @@ func (l *Linter) processFile(path string, size int64) ([]rules.Issue, error) {
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, path, inputs[0].Src, l.ParseMode)
 		if err != nil {
-			return nil, exception.InternalError("could not parse Go file %q: %w", path, err)
+			return rules.ParseErrorIssues(path, err), nil
 		}
 
 		issues, err := l.analyzePackage([]*ast.File{file}, []string{path}, fset, map[string][]rules.Suppression{
@@ -224,14 +224,19 @@ func (l *Linter) processFile(path string, size int64) ([]rules.Issue, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, nil, l.ParseMode)
 	if err != nil {
-		return nil, exception.InternalError("could not parse Go file %q: %w", path, err)
+		return rules.ParseErrorIssues(path, err), nil
 	}
 
-	return l.analyzePackage([]*ast.File{file}, []string{path}, fset, map[string][]rules.Suppression{
+	issues, err := l.analyzePackage([]*ast.File{file}, []string{path}, fset, map[string][]rules.Suppression{
 		path: rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package),
 	}, l.MaxIssues, func(current int) bool {
 		return l.MaxIssues > 0 && current >= l.MaxIssues
 	})
+	if err != nil {
+		return issues, err
+	}
+
+	return l.settleAfterFixes([]string{path}, issues)
 }
 
 func (l *Linter) processPackageJob(job PackageJob, totalIssues *int64) (issueBatch, error) {
@@ -243,9 +248,9 @@ func (l *Linter) processPackageJob(job PackageJob, totalIssues *int64) (issueBat
 		return l.processCachedPackageJob(job, totalIssues)
 	}
 
-	pkgFiles, pkgPaths, fset, suppressions := l.parsePackage(job.files)
+	pkgFiles, pkgPaths, fset, suppressions, parseIssues := l.parsePackage(job.files)
 	if len(pkgFiles) == 0 {
-		return issueBatch{}, nil
+		return issueBatch{issues: l.limitIssuesByTotal(parseIssues, totalIssues)}, nil
 	}
 
 	issues, err := l.analyzePackage(pkgFiles, pkgPaths, fset, suppressions, l.issueBudgetFromTotal(totalIssues), func(current int) bool {
@@ -257,6 +262,15 @@ func (l *Linter) processPackageJob(job PackageJob, totalIssues *int64) (issueBat
 	})
 	if err != nil {
 		return issueBatch{}, err
+	}
+
+	issues, err = l.settleAfterFixes(pkgPaths, issues)
+	if err != nil {
+		return issueBatch{}, err
+	}
+
+	if len(parseIssues) > 0 {
+		issues = l.limitIssuesByTotal(append(parseIssues, issues...), totalIssues)
 	}
 
 	return issueBatch{issues: issues}, nil
@@ -284,9 +298,9 @@ func (l *Linter) processCachedPackageJob(job PackageJob, totalIssues *int64) (is
 		return issueBatch{}, exception.InternalError("could not read package sources in %q: %w", job.dirPath, err)
 	}
 
-	pkgFiles, pkgPaths, fset, suppressions, complete := l.parsePackageInputs(inputs)
+	pkgFiles, pkgPaths, fset, suppressions, parseIssues := l.parsePackageInputs(inputs)
 	if len(pkgFiles) == 0 {
-		return issueBatch{}, nil
+		return issueBatch{issues: l.limitIssuesByTotal(parseIssues, totalIssues)}, nil
 	}
 
 	issues, err := l.analyzePackage(pkgFiles, pkgPaths, fset, suppressions, 0, nil)
@@ -294,11 +308,16 @@ func (l *Linter) processCachedPackageJob(job PackageJob, totalIssues *int64) (is
 		return issueBatch{}, err
 	}
 
-	if complete {
+	if len(parseIssues) == 0 {
 		issues, err = l.refreshCacheForInputs(inputs, issues)
-		if err != nil {
-			return issueBatch{}, err
-		}
+	} else {
+		// A package with a file that does not parse is never cached.
+		issues, err = l.settleAfterFixes(pkgPaths, issues)
+		issues = append(parseIssues, issues...)
+	}
+
+	if err != nil {
+		return issueBatch{}, err
 	}
 
 	return issueBatch{issues: l.limitIssuesByTotal(issues, totalIssues)}, nil
@@ -373,19 +392,73 @@ func (l *Linter) refreshCacheForInputs(inputs []packageInput, issues []rules.Iss
 
 	_ = l.Cache.save(refreshedInputs, finalIssues)
 
-	return issues, nil
+	return mergeFixedIssues(issues, finalIssues), nil
 }
 
-func (l *Linter) parsePackage(paths []string) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression) {
+// settleAfterFixes re-lints, read-only, the files of a package that fixes rewrote, so the
+// issues left in them point at the code now on disk: a fix can add an import, and gofmt can
+// move code. Fixed issues keep the positions where they were found. Runs only when an issue
+// was fixed, so read-only runs pay nothing.
+func (l *Linter) settleAfterFixes(paths []string, issues []rules.Issue) ([]rules.Issue, error) {
+	if !hasFixedIssue(issues) {
+		return issues, nil
+	}
+
+	inputs, err := loadPackageInputs(paths)
+	if err != nil {
+		return issues, exception.InternalError("could not reload files after applying fixes: %w", err)
+	}
+
+	pkgFiles, pkgPaths, fset, suppressions, err := l.parsePackageInputsStrict(inputs)
+	if err != nil {
+		return issues, err
+	}
+
+	fresh, err := l.analyzePackageReadonly(pkgFiles, pkgPaths, fset, suppressions)
+	if err != nil {
+		return issues, err
+	}
+
+	return mergeFixedIssues(issues, fresh), nil
+}
+
+func hasFixedIssue(issues []rules.Issue) bool {
+	for i := range issues {
+		if issues[i].WasFixed() {
+			return true
+		}
+	}
+
+	return false
+}
+
+// mergeFixedIssues keeps the fixed issues of the writing pass and every issue of the
+// read-only pass over the rewritten code.
+func mergeFixedIssues(written, fresh []rules.Issue) []rules.Issue {
+	merged := make([]rules.Issue, 0, len(fresh)+8)
+
+	for i := range written {
+		if written[i].WasFixed() {
+			merged = append(merged, written[i])
+		}
+	}
+
+	return append(merged, fresh...)
+}
+
+// parsePackage parses a package's files. Files that do not parse come back as parse-error
+// issues; the rest of the package is still linted.
+func (l *Linter) parsePackage(paths []string) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue) {
 	fset := token.NewFileSet()
 	pkgFiles := make([]*ast.File, 0, len(paths))
 	pkgPaths := make([]string, 0, len(paths))
 	suppressions := make(map[string][]rules.Suppression, len(paths))
+	var parseIssues []rules.Issue
 
 	for _, path := range paths {
 		file, err := parser.ParseFile(fset, path, nil, l.ParseMode)
 		if err != nil {
-			render.Warnf("%s  could not parse Go file: %v", path, err)
+			parseIssues = append(parseIssues, rules.ParseErrorIssues(path, err)...)
 			continue
 		}
 
@@ -394,21 +467,21 @@ func (l *Linter) parsePackage(paths []string) ([]*ast.File, []string, *token.Fil
 		pkgPaths = append(pkgPaths, path)
 	}
 
-	return pkgFiles, pkgPaths, fset, suppressions
+	return pkgFiles, pkgPaths, fset, suppressions, parseIssues
 }
 
-func (l *Linter) parsePackageInputs(inputs []packageInput) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, bool) {
+// parsePackageInputs is parsePackage for inputs whose sources are already loaded.
+func (l *Linter) parsePackageInputs(inputs []packageInput) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue) {
 	fset := token.NewFileSet()
 	pkgFiles := make([]*ast.File, 0, len(inputs))
 	pkgPaths := make([]string, 0, len(inputs))
 	suppressions := make(map[string][]rules.Suppression, len(inputs))
-	complete := true
+	var parseIssues []rules.Issue
 
 	for _, input := range inputs {
 		file, err := parser.ParseFile(fset, input.Path, input.Src, l.ParseMode)
 		if err != nil {
-			complete = false
-			render.Warnf("%s  could not parse Go file: %v", input.Path, err)
+			parseIssues = append(parseIssues, rules.ParseErrorIssues(input.Path, err)...)
 			continue
 		}
 
@@ -417,7 +490,7 @@ func (l *Linter) parsePackageInputs(inputs []packageInput) ([]*ast.File, []strin
 		pkgPaths = append(pkgPaths, input.Path)
 	}
 
-	return pkgFiles, pkgPaths, fset, suppressions, complete
+	return pkgFiles, pkgPaths, fset, suppressions, parseIssues
 }
 
 func (l *Linter) parsePackageInputsStrict(inputs []packageInput) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, error) {

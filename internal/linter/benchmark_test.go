@@ -511,8 +511,8 @@ func prepareAnalyzeFixture(b *testing.B, spec benchmarkCorpusSpec, scenario anal
 		b.Fatalf("loadPackageInputs failed: %v", err)
 	}
 
-	pkgFiles, pkgPaths, fset, suppressions, complete := l.parsePackageInputs(inputs)
-	if !complete {
+	pkgFiles, pkgPaths, fset, suppressions, parseIssues := l.parsePackageInputs(inputs)
+	if len(parseIssues) > 0 {
 		b.Fatal("expected benchmark package to parse without errors")
 	}
 
@@ -585,8 +585,8 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 		b.Fatalf("loadPackageInputs failed: %v", err)
 	}
 
-	pkgFiles, pkgPaths, fset, suppressions, complete := l.parsePackageInputs(loadedInputs)
-	if !complete {
+	pkgFiles, pkgPaths, fset, suppressions, parseIssues := l.parsePackageInputs(loadedInputs)
+	if len(parseIssues) > 0 {
 		b.Fatal("expected cache benchmark package to parse without errors")
 	}
 

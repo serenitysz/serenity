@@ -55,6 +55,9 @@ var registry = map[uint16]RuleMetadata{
 	// ---- SUPPRESSION ----
 	UnusedSuppressionID:       {ID: UnusedSuppressionID, Name: "unused-suppression", Template: "suppression for rule %q does not match any issue"},
 	MisplacedFileWideIgnoreID: {ID: MisplacedFileWideIgnoreID, Name: "misplaced-file-wide-ignore", Template: "file-wide suppression for rule %q must appear before the package declaration"},
+
+	// ---- PARSING ----
+	ParseErrorID: {ID: ParseErrorID, Name: "parse-error", Template: "file is not valid Go and was not linted"},
 }
 
 func GetMetadata(id uint16) (RuleMetadata, bool) {
@@ -157,6 +160,13 @@ func FormatMessage(issue Issue) string {
 
 	case BoolLiteralExpressionsID:
 		return withFunction(issue.ArgStr1, "simplify boolean literal expressions")
+
+	case ParseErrorID:
+		if issue.ArgStr1 != "" {
+			return issue.ArgStr1 + "; the file was not linted"
+		}
+
+		return meta.Template
 
 	case NoErrorShadowingID,
 		UnusedReceiverID,

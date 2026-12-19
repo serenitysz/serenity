@@ -387,4 +387,8 @@ const (
 
 	UnusedSuppressionID
 	MisplacedFileWideIgnoreID
+
+	// PARSING
+
+	ParseErrorID
 )
