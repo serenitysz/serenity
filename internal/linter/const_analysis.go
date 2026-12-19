@@ -5,112 +5,148 @@ import (
 	"go/token"
 )
 
-//nolint:staticcheck // Deliberately uses parser-resolved ast.Object links to avoid go/types in the lint hot path.
+// buildConstCandidates finds variables declared with a literal and never changed afterwards,
+// for always-prefer-const.
+//
+// It resolves names itself, in one walk per file, instead of asking the parser to resolve
+// every identifier: the parser's resolution allocates an object and a scope for each
+// declaration of the package, and only a handful of names can matter here. The walk keeps
+// track of the declarations that may: candidates, and declarations that shadow a candidate's
+// name. A name it cannot resolve is a package-level one, possibly declared in another file,
+// and a change through it marks every package-level candidate of that name. That also covers
+// files of different platforms that each declare the variable.
 func (l *Linter) buildConstCandidates(params AnalysisParams) map[*ast.Ident]struct{} {
 	if params.rules == nil || !params.rules.NeedsConstAnalysis || len(params.pkgFiles) == 0 {
 		return nil
 	}
 
-	if !hasPotentialConstCandidates(params.pkgFiles) {
+	w := constWalker{}
+
+	for _, file := range params.pkgFiles {
+		w.collectPackageCandidates(file)
+	}
+
+	for _, file := range params.pkgFiles {
+		w.walkFile(file)
+	}
+
+	if len(w.cands) == 0 {
 		return nil
 	}
 
-	files := make(map[string]*ast.File, len(params.pkgFiles))
-	for i, file := range params.pkgFiles {
-		files[params.pkgPaths[i]] = file
-	}
+	out := make(map[*ast.Ident]struct{}, len(w.cands))
 
-	_, _ = ast.NewPackage(params.fset, files, nil, nil)
-
-	candidates := make(map[*ast.Object]*ast.Ident)
-
-	for _, file := range params.pkgFiles {
-		ast.Inspect(file, func(n ast.Node) bool {
-			spec, ok := n.(*ast.ValueSpec)
-			if !ok {
-				return true
-			}
-
-			for i, name := range spec.Names {
-				if i >= len(spec.Values) {
-					break
-				}
-
-				if name == nil || name.Obj == nil || name.Obj.Kind != ast.Var {
-					continue
-				}
-
-				if _, ok := spec.Values[i].(*ast.BasicLit); !ok {
-					continue
-				}
-
-				candidates[name.Obj] = name
-			}
-
-			return true
-		})
-	}
-
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	mutated := make(map[*ast.Object]struct{}, len(candidates))
-
-	for _, file := range params.pkgFiles {
-		ast.Inspect(file, func(n ast.Node) bool {
-			switch stmt := n.(type) {
-			case *ast.AssignStmt:
-				for _, lhs := range stmt.Lhs {
-					markMutatedObject(lhs, mutated)
-				}
-			case *ast.IncDecStmt:
-				markMutatedObject(stmt.X, mutated)
-			case *ast.UnaryExpr:
-				if stmt.Op == token.AND {
-					markMutatedObject(stmt.X, mutated)
-				}
-			}
-
-			return true
-		})
-	}
-
-	constCandidates := make(map[*ast.Ident]struct{}, len(candidates))
-
-	for obj, ident := range candidates {
-		if _, ok := mutated[obj]; ok {
+	for i := range w.cands {
+		c := &w.cands[i]
+		if c.mutated {
 			continue
 		}
 
-		constCandidates[ident] = struct{}{}
+		if c.packageLevel {
+			if _, ok := w.pkgMutated[c.ident.Name]; ok {
+				continue
+			}
+		}
+
+		out[c.ident] = struct{}{}
 	}
 
-	return constCandidates
+	return out
 }
 
-func hasPotentialConstCandidates(files []*ast.File) bool {
-	for _, file := range files {
-		found := false
+// constCand is a variable declared with a literal value.
+type constCand struct {
+	ident        *ast.Ident
+	packageLevel bool
+	mutated      bool
+}
 
-		ast.Inspect(file, func(n ast.Node) bool {
-			spec, ok := n.(*ast.ValueSpec)
+// constDecl is a declaration in scope that may matter: a candidate (cand >= 0) or a name that
+// shadows one (cand < 0).
+type constDecl struct {
+	name  string
+	scope int32
+	cand  int32
+}
+
+type constWalker struct {
+	cands []constCand
+
+	// pkgNames holds the names of package-level candidates; pkgMutated the ones of them
+	// changed through an unresolved identifier.
+	pkgNames   map[string]struct{}
+	pkgMutated map[string]struct{}
+	pkgCands   map[*ast.Ident]int32
+
+	decls []constDecl
+	scope int32
+}
+
+func (w *constWalker) collectPackageCandidates(file *ast.File) {
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.VAR {
+			continue
+		}
+
+		for _, spec := range gen.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
 			if !ok {
-				return true
+				continue
 			}
 
-			limit := min(len(spec.Names), len(spec.Values))
-			for i := range limit {
-				if _, ok := spec.Values[i].(*ast.BasicLit); ok {
-					found = true
-					return false
+			for i, name := range vs.Names {
+				if !isLiteralValue(vs, i) || name.Name == "_" {
+					continue
 				}
+
+				w.cands = append(w.cands, constCand{ident: name, packageLevel: true})
+
+				if w.pkgCands == nil {
+					w.pkgCands = make(map[*ast.Ident]int32, 8)
+				}
+
+				w.pkgCands[name] = int32(len(w.cands) - 1)
+
+				if w.pkgNames == nil {
+					w.pkgNames = make(map[string]struct{}, 8)
+				}
+
+				w.pkgNames[name.Name] = struct{}{}
 			}
+		}
+	}
+}
 
-			return true
-		})
+func isLiteralValue(vs *ast.ValueSpec, i int) bool {
+	if i >= len(vs.Values) {
+		return false
+	}
 
-		if found {
+	_, ok := vs.Values[i].(*ast.BasicLit)
+
+	return ok
+}
+
+func (w *constWalker) isPackageName(name string) bool {
+	if w.pkgNames == nil {
+		return false
+	}
+
+	_, ok := w.pkgNames[name]
+
+	return ok
+}
+
+// interesting reports whether a declaration of name may change what a later use of name
+// refers to: it shadows a package-level candidate or a declaration already tracked.
+func (w *constWalker) interesting(name string) bool {
+	if w.isPackageName(name) {
+		return true
+	}
+
+	for i := range w.decls {
+		if w.decls[i].name == name {
 			return true
 		}
 	}
@@ -118,12 +154,432 @@ func hasPotentialConstCandidates(files []*ast.File) bool {
 	return false
 }
 
-//nolint:staticcheck // Deliberately uses parser-resolved ast.Object links to avoid go/types in the lint hot path.
-func markMutatedObject(expr ast.Expr, mutated map[*ast.Object]struct{}) {
-	ident, ok := expr.(*ast.Ident)
-	if !ok || ident.Obj == nil {
+func (w *constWalker) lookup(name string) int {
+	for i := len(w.decls) - 1; i >= 0; i-- {
+		if w.decls[i].name == name {
+			return i
+		}
+	}
+
+	return -1
+}
+
+func (w *constWalker) open() int {
+	w.scope++
+
+	return len(w.decls)
+}
+
+func (w *constWalker) close(mark int) {
+	w.decls = w.decls[:mark]
+	w.scope--
+}
+
+func (w *constWalker) declare(id *ast.Ident) {
+	if id == nil || id.Name == "_" || !w.interesting(id.Name) {
 		return
 	}
 
-	mutated[ident.Obj] = struct{}{}
+	w.decls = append(w.decls, constDecl{name: id.Name, scope: w.scope, cand: -1})
+}
+
+func (w *constWalker) declareCandidate(id *ast.Ident) {
+	w.cands = append(w.cands, constCand{ident: id})
+	w.decls = append(w.decls, constDecl{name: id.Name, scope: w.scope, cand: int32(len(w.cands) - 1)})
+}
+
+// mutate records that id may be changed: assigned, incremented, addressed or used as the
+// receiver of a method, which takes its address when the method has a pointer receiver.
+func (w *constWalker) mutate(id *ast.Ident) {
+	if len(w.decls) == 0 && !w.isPackageName(id.Name) {
+		return
+	}
+
+	if i := w.lookup(id.Name); i >= 0 {
+		if c := w.decls[i].cand; c >= 0 {
+			w.cands[c].mutated = true
+		}
+
+		return
+	}
+
+	if w.isPackageName(id.Name) {
+		if w.pkgMutated == nil {
+			w.pkgMutated = make(map[string]struct{}, 8)
+		}
+
+		w.pkgMutated[id.Name] = struct{}{}
+	}
+}
+
+func (w *constWalker) mutateExpr(expr ast.Expr) {
+	if id, ok := expr.(*ast.Ident); ok {
+		w.mutate(id)
+		return
+	}
+
+	w.expr(expr)
+}
+
+func (w *constWalker) walkFile(file *ast.File) {
+	w.decls = w.decls[:0]
+	w.scope = 0
+	w.declareFileScope(file)
+
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.GenDecl:
+			// Package-level declarations are not scoped: their candidates were collected
+			// up front. Only the values can change something.
+			for _, spec := range d.Specs {
+				if vs, ok := spec.(*ast.ValueSpec); ok {
+					w.exprs(vs.Values)
+				}
+			}
+		case *ast.FuncDecl:
+			if d.Body == nil {
+				continue
+			}
+
+			mark := w.open()
+			w.fields(d.Recv)
+			w.fields(d.Type.TypeParams)
+			w.fields(d.Type.Params)
+			w.fields(d.Type.Results)
+			// The body's outermost block is the function block, with the parameters.
+			w.stmts(d.Body.List)
+			w.close(mark)
+		}
+	}
+}
+
+// declareFileScope puts the file's own package-level declarations of a candidate's name in
+// scope, as the parser resolves a file: a change in this file to a name it declares refers to
+// that declaration, even when another file (for another platform) declares the name too.
+// The first declaration wins, as in the parser.
+func (w *constWalker) declareFileScope(file *ast.File) {
+	if len(w.pkgNames) == 0 {
+		return
+	}
+
+	add := func(id *ast.Ident) {
+		if id == nil || !w.isPackageName(id.Name) || w.lookup(id.Name) >= 0 {
+			return
+		}
+
+		cand, ok := w.pkgCands[id]
+		if !ok {
+			cand = -1
+		}
+
+		w.decls = append(w.decls, constDecl{name: id.Name, cand: cand})
+	}
+
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch sp := spec.(type) {
+				case *ast.ValueSpec:
+					for _, name := range sp.Names {
+						add(name)
+					}
+				case *ast.TypeSpec:
+					add(sp.Name)
+				}
+			}
+		case *ast.FuncDecl:
+			if d.Recv == nil && d.Name.Name != "init" {
+				add(d.Name)
+			}
+		}
+	}
+}
+
+func (w *constWalker) fields(list *ast.FieldList) {
+	if list == nil {
+		return
+	}
+
+	for _, field := range list.List {
+		for _, name := range field.Names {
+			w.declare(name)
+		}
+	}
+}
+
+func (w *constWalker) stmts(list []ast.Stmt) {
+	for _, stmt := range list {
+		w.stmt(stmt)
+	}
+}
+
+func (w *constWalker) block(b *ast.BlockStmt) {
+	if b == nil {
+		return
+	}
+
+	mark := w.open()
+	w.stmts(b.List)
+	w.close(mark)
+}
+
+//nolint:gocyclo // One case per statement kind.
+func (w *constWalker) stmt(stmt ast.Stmt) {
+	switch s := stmt.(type) {
+	case *ast.ExprStmt:
+		w.expr(s.X)
+
+	case *ast.AssignStmt:
+		w.exprs(s.Rhs)
+
+		if s.Tok != token.DEFINE {
+			for _, lhs := range s.Lhs {
+				w.mutateExpr(lhs)
+			}
+
+			return
+		}
+
+		// x := v declares x, unless x is already declared in this very scope: then it
+		// assigns it.
+		for _, lhs := range s.Lhs {
+			id, ok := lhs.(*ast.Ident)
+			if !ok || id.Name == "_" {
+				continue
+			}
+
+			if i := w.lookup(id.Name); i >= 0 && w.decls[i].scope == w.scope {
+				w.mutate(id)
+				continue
+			}
+
+			w.declare(id)
+		}
+
+	case *ast.IncDecStmt:
+		w.mutateExpr(s.X)
+
+	case *ast.DeclStmt:
+		gen, ok := s.Decl.(*ast.GenDecl)
+		if !ok {
+			return
+		}
+
+		for _, spec := range gen.Specs {
+			switch sp := spec.(type) {
+			case *ast.ValueSpec:
+				// A name is in scope from the end of its spec: values first.
+				w.exprs(sp.Values)
+
+				for i, name := range sp.Names {
+					if gen.Tok == token.VAR && name.Name != "_" && isLiteralValue(sp, i) {
+						w.declareCandidate(name)
+						continue
+					}
+
+					w.declare(name)
+				}
+			case *ast.TypeSpec:
+				w.declare(sp.Name)
+			}
+		}
+
+	case *ast.BlockStmt:
+		w.block(s)
+
+	case *ast.IfStmt:
+		mark := w.open()
+		if s.Init != nil {
+			w.stmt(s.Init)
+		}
+		w.expr(s.Cond)
+		w.block(s.Body)
+		if s.Else != nil {
+			w.stmt(s.Else)
+		}
+		w.close(mark)
+
+	case *ast.ForStmt:
+		mark := w.open()
+		if s.Init != nil {
+			w.stmt(s.Init)
+		}
+		w.expr(s.Cond)
+		if s.Post != nil {
+			w.stmt(s.Post)
+		}
+		w.block(s.Body)
+		w.close(mark)
+
+	case *ast.RangeStmt:
+		w.expr(s.X)
+
+		mark := w.open()
+		switch s.Tok {
+		case token.DEFINE:
+			if id, ok := s.Key.(*ast.Ident); ok {
+				w.declare(id)
+			}
+			if id, ok := s.Value.(*ast.Ident); ok {
+				w.declare(id)
+			}
+		case token.ASSIGN:
+			if s.Key != nil {
+				w.mutateExpr(s.Key)
+			}
+			if s.Value != nil {
+				w.mutateExpr(s.Value)
+			}
+		}
+		w.block(s.Body)
+		w.close(mark)
+
+	case *ast.SwitchStmt:
+		mark := w.open()
+		if s.Init != nil {
+			w.stmt(s.Init)
+		}
+		w.expr(s.Tag)
+		for _, c := range s.Body.List {
+			clause := c.(*ast.CaseClause)
+			w.exprs(clause.List)
+
+			inner := w.open()
+			w.stmts(clause.Body)
+			w.close(inner)
+		}
+		w.close(mark)
+
+	case *ast.TypeSwitchStmt:
+		mark := w.open()
+		if s.Init != nil {
+			w.stmt(s.Init)
+		}
+
+		// switch v := x.(type): v is declared anew in each clause.
+		var symbol *ast.Ident
+		switch a := s.Assign.(type) {
+		case *ast.AssignStmt:
+			w.exprs(a.Rhs)
+			if len(a.Lhs) == 1 {
+				symbol, _ = a.Lhs[0].(*ast.Ident)
+			}
+		case *ast.ExprStmt:
+			w.expr(a.X)
+		}
+
+		for _, c := range s.Body.List {
+			clause := c.(*ast.CaseClause)
+
+			inner := w.open()
+			w.declare(symbol)
+			w.stmts(clause.Body)
+			w.close(inner)
+		}
+		w.close(mark)
+
+	case *ast.SelectStmt:
+		for _, c := range s.Body.List {
+			clause := c.(*ast.CommClause)
+
+			inner := w.open()
+			if clause.Comm != nil {
+				w.stmt(clause.Comm)
+			}
+			w.stmts(clause.Body)
+			w.close(inner)
+		}
+
+	case *ast.LabeledStmt:
+		w.stmt(s.Stmt)
+
+	case *ast.ReturnStmt:
+		w.exprs(s.Results)
+
+	case *ast.GoStmt:
+		w.expr(s.Call)
+
+	case *ast.DeferStmt:
+		w.expr(s.Call)
+
+	case *ast.SendStmt:
+		w.expr(s.Chan)
+		w.expr(s.Value)
+	}
+}
+
+func (w *constWalker) exprs(list []ast.Expr) {
+	for _, e := range list {
+		w.expr(e)
+	}
+}
+
+// expr walks an expression for the changes it can make: &x, x.f and the bodies of function
+// literals. Types cannot change a variable, so they are skipped.
+//
+//nolint:gocyclo // One case per expression kind.
+func (w *constWalker) expr(expr ast.Expr) {
+	switch e := expr.(type) {
+	case nil, *ast.Ident, *ast.BasicLit:
+
+	case *ast.UnaryExpr:
+		if e.Op == token.AND {
+			w.mutateExpr(e.X)
+			return
+		}
+		w.expr(e.X)
+
+	case *ast.SelectorExpr:
+		if id, ok := e.X.(*ast.Ident); ok {
+			w.mutate(id)
+			return
+		}
+		w.expr(e.X)
+
+	case *ast.BinaryExpr:
+		w.expr(e.X)
+		w.expr(e.Y)
+
+	case *ast.CallExpr:
+		w.expr(e.Fun)
+		w.exprs(e.Args)
+
+	case *ast.ParenExpr:
+		w.expr(e.X)
+
+	case *ast.StarExpr:
+		w.expr(e.X)
+
+	case *ast.IndexExpr:
+		w.expr(e.X)
+		w.expr(e.Index)
+
+	case *ast.IndexListExpr:
+		w.expr(e.X)
+		w.exprs(e.Indices)
+
+	case *ast.SliceExpr:
+		w.expr(e.X)
+		w.expr(e.Low)
+		w.expr(e.High)
+		w.expr(e.Max)
+
+	case *ast.TypeAssertExpr:
+		w.expr(e.X)
+
+	case *ast.CompositeLit:
+		w.exprs(e.Elts)
+
+	case *ast.KeyValueExpr:
+		w.expr(e.Key)
+		w.expr(e.Value)
+
+	case *ast.FuncLit:
+		mark := w.open()
+		w.fields(e.Type.Params)
+		w.fields(e.Type.Results)
+		w.stmts(e.Body.List)
+		w.close(mark)
+	}
 }

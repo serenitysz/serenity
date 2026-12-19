@@ -412,6 +412,79 @@ func fixStateName(issue rules.Issue) string {
 	}
 }
 
+// always-prefer-const resolved names across files with ast.NewPackage, which walks a map: when
+// files for different platforms declare the same variable, the object that won changed from
+// run to run, and so did the issues.
+func TestAlwaysPreferConst_IsDeterministicWithPlatformDuplicates(t *testing.T) {
+	dir := t.TempDir()
+
+	files := map[string]string{
+		"lookup_plan9.go":   "//go:build plan9\n\npackage sample\n\nvar buffer = 0\n\nvar plan9Only = 3\n",
+		"lookup_windows.go": "//go:build windows\n\npackage sample\n\nvar buffer = 0\n",
+		"use.go":            "package sample\n\nfunc grow() { buffer = 64 }\n\nfunc local() int {\n\tbuffer := 5\n\treturn buffer\n}\n",
+	}
+
+	for name, src := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	group := rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
+		Use:               true,
+		AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
+	}}
+	cfg := &rules.LinterOptions{Linter: rules.LinterRules{Use: true, Rules: group, Issues: &rules.LinterIssuesOptions{}}}
+
+	var first string
+
+	for run := range 30 {
+		issues, err := New(false, false, cfg, 0, 0).ProcessPath(dir)
+		if err != nil {
+			t.Fatalf("ProcessPath: %v", err)
+		}
+
+		var got []string
+		for _, issue := range issues {
+			if issue.ID == rules.AlwaysPreferConstID {
+				got = append(got, filepath.Base(issue.Path)+":"+rules.FormatMessage(issue))
+			}
+		}
+
+		sorted := strings.Join(sortedCopy(got), "\n")
+
+		if run == 0 {
+			first = sorted
+			continue
+		}
+
+		if sorted != first {
+			t.Fatalf("run %d differs:\n%s\nfirst run:\n%s", run, sorted, first)
+		}
+	}
+
+	// buffer is assigned in use.go, so neither platform declaration may be reported; the
+	// local buffer in local() is never assigned after its declaration either way.
+	if strings.Contains(first, `"buffer" `) && strings.Contains(first, "lookup_") {
+		t.Fatalf("a mutated package variable was reported:\n%s", first)
+	}
+
+	if !strings.Contains(first, `lookup_plan9.go:replace variable "plan9Only"`) {
+		t.Fatalf("plan9Only is never assigned and should be reported:\n%s", first)
+	}
+}
+
+func sortedCopy(in []string) []string {
+	out := append([]string(nil), in...)
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j] < out[j-1]; j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+
+	return out
+}
+
 // Which operands of == true / == false the safe fix may rewrite, decided from syntax alone.
 func TestBoolLiteralExpressions_ResolvesBoolIdentsLexically(t *testing.T) {
 	src := `package sample
@@ -541,5 +614,72 @@ func D() error { return errors.New("Invalid input") }
 	got := messages(lintFile(t, src, errorRules(false, true), false, false).issues, rules.ErrorStringFormatID)
 	if len(got) != 1 || !strings.Contains(got[0], "Invalid input") {
 		t.Fatalf("only \"Invalid input\" should be reported, got %q", got)
+	}
+}
+
+// A method with a pointer receiver takes the variable's address implicitly, so it cannot
+// become a constant.
+func TestAlwaysPreferConst_MethodCallsMayMutate(t *testing.T) {
+	src := `package sample
+
+type C int
+
+func (c *C) Inc() { *c++ }
+
+var counter C = 1
+
+var untouched = 2
+
+var _ = 3 // a compile-time check, not a variable
+
+func Bump() int {
+	var _ = 4
+	local := C(1)
+	local.Inc()
+	counter.Inc()
+	return untouched
+}
+`
+	group := rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
+		Use:               true,
+		AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
+	}}
+
+	got := messages(lintFile(t, src, group, false, false).issues, rules.AlwaysPreferConstID)
+	if len(got) != 1 || !strings.Contains(got[0], `"untouched"`) {
+		t.Fatalf("only untouched should be reported, got %q", got)
+	}
+}
+
+// Files for different platforms may each declare a package-level variable. A change to the
+// windows one says nothing about the linux one, which no build ever changes.
+func TestAlwaysPreferConst_ChangesResolveToTheirOwnFile(t *testing.T) {
+	dir := t.TempDir()
+
+	files := map[string]string{
+		"a_linux.go":   "package sample\n\nvar mode = 1\n",
+		"b_windows.go": "package sample\n\nvar mode int\n\nfunc set() { mode = 2 }\n",
+	}
+
+	for name, src := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	group := rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
+		Use:               true,
+		AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
+	}}
+	cfg := &rules.LinterOptions{Linter: rules.LinterRules{Use: true, Rules: group, Issues: &rules.LinterIssuesOptions{}}}
+
+	issues, err := New(false, false, cfg, 0, 0).ProcessPath(dir)
+	if err != nil {
+		t.Fatalf("ProcessPath: %v", err)
+	}
+
+	got := messages(issues, rules.AlwaysPreferConstID)
+	if len(got) != 1 || !strings.Contains(got[0], `"mode"`) {
+		t.Fatalf("the linux mode should be reported, got %q", got)
 	}
 }

@@ -25,11 +25,9 @@ func New(write, unsafe bool, config *rules.LinterOptions, maxIssues int, maxFile
 	autofix := write || config.ShouldAutofix()
 	mutating := (activeRules.HasAutofixRules && autofix) || (activeRules.HasUnsafeAutofixRules && write && unsafe)
 	effectiveMaxIssues := maxIssues
+	// No rule needs the parser's object resolution: always-prefer-const resolves the few
+	// names it cares about itself.
 	parseMode := parser.ParseComments | parser.SkipObjectResolution
-
-	if activeRules.NeedsConstAnalysis {
-		parseMode = parser.ParseComments
-	}
 
 	if mutating {
 		effectiveMaxIssues = 0
