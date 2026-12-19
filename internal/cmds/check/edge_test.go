@@ -280,3 +280,28 @@ func TestFooterComesAfterIssuesWhenTheRunPasses(t *testing.T) {
 		t.Fatalf("footer printed before the issues:\n%s", stderr)
 	}
 }
+
+// A config that picks the recommended preset and says nothing about assistance used to turn
+// on autofix, so a plain check rewrote files.
+func TestCheckWithoutWriteNeverEditsFiles(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
+
+	src := "package sample\n\nimport \"errors\"\n\nfunc F() error { return errors.New(\"Bad thing.\") }\n\nfunc G(n int) []int { return make([]int, n) }\n"
+	writeFile(t, filepath.Join(dir, "serenity.json"), `{"linter":{"use":true,"rules":{"recommended":true,"errors":{"use":true,"errorStringFormat":{"severity":"warn"}}}}}`)
+	writeFile(t, filepath.Join(dir, "a.go"), src)
+
+	stdout, _, _ := runCheck(t, dir, &CheckOptions{Formats: []string{"concise"}}, ".")
+	if !strings.Contains(stdout, "[fixable]") {
+		t.Fatalf("expected fixable issues to be reported:\n%s", stdout)
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, "a.go"))
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+
+	if string(data) != src {
+		t.Fatalf("check without --write edited the file:\n%s", data)
+	}
+}

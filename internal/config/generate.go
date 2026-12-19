@@ -181,18 +181,8 @@ func ApplyRecommended(cfg *rules.LinterOptions) {
 		return
 	}
 
-	assistance := cfg.Assistance
-
-	if assistance == nil {
-		use := true
-
-		assistance = &rules.AssistanceOptions{
-			Use:     use,
-			AutoFix: &use,
-		}
-
-		cfg.Assistance = assistance
-	}
+	// The preset only picks rules. Files change with --write or an explicit
+	// assistance.autofix, never because a preset was chosen.
 
 	rulesGroup := cfg.Linter.Rules
 

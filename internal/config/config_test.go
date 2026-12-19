@@ -55,8 +55,9 @@ func TestApplyRecommendedPersistsMutations(t *testing.T) {
 
 	ApplyRecommended(cfg)
 
-	if cfg.Assistance == nil || !cfg.Assistance.Use {
-		t.Fatal("expected assistance options to be persisted")
+	// The preset picks rules only: a plain check must never edit files because of it.
+	if cfg.ShouldAutofix() {
+		t.Fatal("the recommended preset turned on autofix")
 	}
 
 	if cfg.Linter.Rules.Imports == nil || !cfg.Linter.Rules.Imports.Use {
