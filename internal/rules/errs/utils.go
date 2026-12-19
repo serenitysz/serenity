@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/serenitysz/serenity/internal/rules"
 )
 
 func isErrorConstructor(call *ast.CallExpr) bool {
@@ -50,11 +52,15 @@ func isAllCapsWord(s string) bool {
 	return true
 }
 
-func ensureImport(file *ast.File, path string) string {
-	if file == nil {
+// ensureImport returns the name under which path is imported in the runner's file, adding
+// the import when it is missing. It never shifts File.Decls during the walk: a new spec joins
+// the first import declaration, and a file without one gets its declaration after the walk.
+func ensureImport(runner *rules.Runner, path string) string {
+	if runner == nil || runner.File == nil {
 		return ""
 	}
 
+	file := runner.File
 	quoted := strconv.Quote(path)
 
 	for _, spec := range file.Imports {
@@ -81,27 +87,56 @@ func ensureImport(file *ast.File, path string) string {
 			Value: quoted,
 		},
 	}
+	file.Imports = append(file.Imports, newSpec)
+
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.IMPORT {
+			break
+		}
+
+		// import "C" carries the cgo preamble and must stay a declaration of its own.
+		if importsCgo(gen) {
+			continue
+		}
+
+		gen.Specs = append(gen.Specs, newSpec)
+
+		return importDefaultName(path)
+	}
+
 	newDecl := &ast.GenDecl{
 		Tok:   token.IMPORT,
 		Specs: []ast.Spec{newSpec},
 	}
 
-	insertAt := 0
-	for insertAt < len(file.Decls) {
-		gen, ok := file.Decls[insertAt].(*ast.GenDecl)
-		if !ok || gen.Tok != token.IMPORT {
-			break
+	runner.AfterWalk(func() {
+		insertAt := 0
+		for insertAt < len(file.Decls) {
+			gen, ok := file.Decls[insertAt].(*ast.GenDecl)
+			if !ok || gen.Tok != token.IMPORT {
+				break
+			}
+
+			insertAt++
 		}
 
-		insertAt++
-	}
-
-	file.Decls = append(file.Decls, nil)
-	copy(file.Decls[insertAt+1:], file.Decls[insertAt:])
-	file.Decls[insertAt] = newDecl
-	file.Imports = append(file.Imports, newSpec)
+		file.Decls = append(file.Decls, nil)
+		copy(file.Decls[insertAt+1:], file.Decls[insertAt:])
+		file.Decls[insertAt] = newDecl
+	})
 
 	return importDefaultName(path)
+}
+
+func importsCgo(gen *ast.GenDecl) bool {
+	for _, spec := range gen.Specs {
+		if is, ok := spec.(*ast.ImportSpec); ok && is.Path != nil && is.Path.Value == `"C"` {
+			return true
+		}
+	}
+
+	return false
 }
 
 func importDefaultName(path string) string {

@@ -21,6 +21,23 @@ type Runner struct {
 	CurrentFunc     *FunctionContext
 	Parent          ast.Node
 	LoopDepth       int
+	// afterWalk holds AST edits that must wait until the walk over File ends, such as
+	// inserting a declaration: shifting File.Decls mid-walk skips or repeats declarations.
+	afterWalk []func()
+}
+
+// AfterWalk schedules fn to run once the AST walk over the current file has finished.
+func (r *Runner) AfterWalk(fn func()) {
+	r.afterWalk = append(r.afterWalk, fn)
+}
+
+// FinishWalk runs the edits scheduled with AfterWalk, in order.
+func (r *Runner) FinishWalk() {
+	for _, fn := range r.afterWalk {
+		fn()
+	}
+
+	r.afterWalk = nil
 }
 
 type FunctionContext struct {
