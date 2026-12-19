@@ -1,0 +1,204 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 4 * * *" # nightly: catches new Go releases, vulnerabilities and module drift
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: gofmt
+        run: |
+          files=$(gofmt -l .)
+          [ -z "$files" ] || { echo "::error::run gofmt -w on: $files"; exit 1; }
+      - name: go.mod and go.sum are tidy
+        run: go mod tidy -diff
+      - name: go vet
+        run: go vet ./...
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: actionlint
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+  test:
+    name: Test (${{ matrix.os }}, Go ${{ matrix.go }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        go: [stable]
+        include:
+          - os: ubuntu-latest
+            go: go.mod # the oldest Go that go.mod allows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go != 'go.mod' && matrix.go || '' }}
+          go-version-file: ${{ matrix.go == 'go.mod' && 'go.mod' || '' }}
+      - name: Test
+        if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.go == 'stable') }}
+        run: go test -count=1 -shuffle=on ./...
+      - name: Test with the race detector and coverage
+        if: matrix.os == 'ubuntu-latest' && matrix.go == 'stable'
+        run: |
+          go test -count=1 -shuffle=on -race -covermode=atomic -coverprofile=coverage.out ./...
+          {
+            echo "### Coverage"
+            echo
+            echo '```'
+            go tool cover -func=coverage.out | tail -1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Benchmarks compile and run once
+        if: matrix.os == 'ubuntu-latest' && matrix.go == 'stable'
+        run: go test -run '^$' -bench . -benchtime 1x ./...
+
+  performance:
+    name: Performance and determinism
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Build head and the commit it is compared with
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          go build -o "$RUNNER_TEMP/head" .
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE=HEAD~1; fi
+          git worktree add --detach "$RUNNER_TEMP/base-src" "$BASE"
+          go build -C "$RUNNER_TEMP/base-src" -o "$RUNNER_TEMP/base" .
+          echo "Comparing with $(git rev-parse --short "$BASE")" >> "$GITHUB_STEP_SUMMARY"
+      - name: Base against head on the standard library
+        run: python3 .github/ci/perf.py "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" "$(go env GOROOT)/src" 5 .github/ci/corpus.json
+      - name: Same diagnostics with a cold cache, a warm cache, one thread and no cache
+        run: .github/ci/determinism.sh "$RUNNER_TEMP/head" "$(go env GOROOT)/src"
+
+  corpus:
+    name: Fixes on ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - github.com/spf13/pflag@v1.0.10
+          - github.com/spf13/cobra@v1.10.2
+          - github.com/pelletier/go-toml/v2@v2.4.3
+          - github.com/goccy/go-yaml@v1.19.1
+          - github.com/google/go-cmp@v0.7.0
+          - github.com/google/uuid@v1.6.0
+          - github.com/sirupsen/logrus@v1.10.2
+          - github.com/stretchr/testify@v1.12.1
+          - github.com/ulikunitz/xz@v0.5.17
+          - github.com/hashicorp/go-version@v1.9.0
+          - golang.org/x/sync@v0.25.0
+          - golang.org/x/text@v0.44.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - run: go build -o "$RUNNER_TEMP/serenity" .
+      - name: --write keeps the module building, vetting, formatted and passing its tests
+        run: .github/ci/corpus.sh "$RUNNER_TEMP/serenity" "${{ matrix.module }}" test
+
+  self-check:
+    name: Serenity on Serenity
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - run: go build -o "$RUNNER_TEMP/serenity" .
+      - name: No new issues compared with the base branch
+        run: .github/ci/new-issues.sh "$RUNNER_TEMP/serenity" "${{ github.event.pull_request.base.sha }}"
+
+  release:
+    name: Release build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: release --snapshot --clean
+      - name: Every target is built and reports its version
+        run: |
+          ls dist/*.tar.gz dist/*.zip
+          [ "$(ls dist/*.tar.gz dist/*.zip | wc -l)" = 6 ] || { echo "::error::expected 6 archives"; exit 1; }
+          version=$(jq -r .version dist/metadata.json)
+          got=$(dist/serenity_linux_amd64_v1/serenity --version)
+          echo "$got"
+          [ "$got" = "serenity version $version" ] || { echo "::error::the binary does not report $version"; exit 1; }
+          {
+            echo "### Release archives"
+            echo
+            echo "| archive | size |"
+            echo "|---|---|"
+            for f in dist/*.tar.gz dist/*.zip; do echo "| $(basename "$f") | $(du -h "$f" | cut -f1) |"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  ci:
+    name: CI
+    if: always()
+    needs: [lint, test, performance, corpus, self-check, release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do
+            case $r in success|skipped) ;; *) echo "::error::a job ended as $r"; exit 1 ;; esac
+          done

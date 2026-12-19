@@ -1,0 +1,116 @@
+{
+  "linter": {
+    "use": true,
+    "rules": {
+      "recommended": false,
+      "errors": {
+        "use": true,
+        "errorStringFormat": {
+          "severity": "warn"
+        },
+        "errorNotWrapped": {
+          "severity": "warn"
+        }
+      },
+      "imports": {
+        "use": true,
+        "noDotImports": {
+          "severity": "warn"
+        },
+        "disallowedPackages": {
+          "severity": "warn",
+          "packages": [
+            "log"
+          ]
+        },
+        "redundantImportAlias": {
+          "severity": "warn"
+        }
+      },
+      "bestPractices": {
+        "use": true,
+        "noDeferInLoop": {
+          "severity": "warn"
+        },
+        "useContextInFirstParam": {
+          "severity": "warn"
+        },
+        "noBareReturns": {
+          "severity": "warn"
+        },
+        "noMagicNumbers": {
+          "severity": "warn"
+        },
+        "useSliceCapacity": {
+          "severity": "warn"
+        },
+        "maxParams": {
+          "severity": "warn",
+          "max": 5
+        },
+        "avoidEmptyStructs": {
+          "severity": "warn"
+        },
+        "alwaysPreferConst": {
+          "severity": "warn"
+        },
+        "getMustReturnValue": {
+          "severity": "warn"
+        }
+      },
+      "correctness": {
+        "use": true,
+        "emptyBlock": {
+          "severity": "warn"
+        },
+        "ambiguousReturns": {
+          "severity": "warn",
+          "maxUnnamedSameType": 1
+        },
+        "boolLiteralExpressions": {
+          "severity": "warn"
+        }
+      },
+      "complexity": {
+        "use": true,
+        "maxFuncLines": {
+          "severity": "warn",
+          "max": 20
+        },
+        "maxLineLength": {
+          "severity": "warn",
+          "max": 80
+        }
+      },
+      "naming": {
+        "use": true,
+        "receiverNames": {
+          "severity": "warn",
+          "maxSize": 1
+        },
+        "exportedIdentifiers": {
+          "severity": "warn",
+          "pattern": "^[A-Z][A-Za-z0-9]*$"
+        },
+        "importedIdentifiers": {
+          "severity": "warn",
+          "pattern": "^[a-z][a-z0-9]*$"
+        }
+      },
+      "style": {
+        "use": true,
+        "preferIncDec": {
+          "severity": "warn"
+        }
+      }
+    }
+  },
+  "assistance": {
+    "use": true,
+    "autofix": false
+  },
+  "performance": {
+    "use": true,
+    "caching": true
+  }
+}
