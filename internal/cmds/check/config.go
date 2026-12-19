@@ -2,10 +2,13 @@ package check
 
 import (
 	"github.com/serenitysz/serenity/internal/config"
+	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
 func loadConfig(path string) (*rules.LinterOptions, error) {
+	explicit := path != ""
+
 	if path == "" {
 		p, err := config.SearchConfigPath()
 
@@ -28,6 +31,13 @@ func loadConfig(path string) (*rules.LinterOptions, error) {
 
 	if err != nil {
 		return nil, err
+	}
+
+	if !exists && explicit {
+		return nil, exception.WithHint(
+			exception.ConfigError("config file %q does not exist", path),
+			"run serenity init to create one, or drop --config to use the recommended preset",
+		)
 	}
 
 	if exists {

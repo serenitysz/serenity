@@ -3,6 +3,7 @@ package exception
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -52,5 +53,45 @@ func TestWriteFormatsInternalError(t *testing.T) {
 
 	if got := buf.String(); got != "internal error: could not parse config file \"serenity.json\"\n" {
 		t.Fatalf("unexpected rendered internal error: %q", got)
+	}
+}
+
+func TestExitCodesAndKinds(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		err  error
+		code int
+		kind string
+	}{
+		{nil, ExitOK, ""},
+		{CommandError("bad flag"), ExitUsage, "usage"},
+		{ConfigError("bad config"), ExitUsage, "config"},
+		{InternalError("boom"), ExitInternal, "internal"},
+		{fmt.Errorf("wrapped: %w", ErrIssues), ExitIssues, "issues"},
+		{WithHint(ConfigError("bad config"), "fix it"), ExitUsage, "config"},
+	}
+
+	for _, c := range cases {
+		if got := ExitCode(c.err); got != c.code {
+			t.Fatalf("ExitCode(%v) = %d, want %d", c.err, got, c.code)
+		}
+
+		if got := Kind(c.err); got != c.kind {
+			t.Fatalf("Kind(%v) = %q, want %q", c.err, got, c.kind)
+		}
+	}
+}
+
+func TestWriteIncludesHint(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+
+	Write(&buf, WithHint(ConfigError("config file %q does not exist", "x.json"), "run serenity init"), true)
+
+	want := "config error: config file \"x.json\" does not exist\nhint: run serenity init\n"
+	if got := buf.String(); got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

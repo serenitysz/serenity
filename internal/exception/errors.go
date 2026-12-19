@@ -10,8 +10,21 @@ import (
 )
 
 var (
-	ErrCommand  = errors.New("command failed")
+	// ErrCommand marks a usage error: bad flags, arguments or paths. Exit code 2.
+	ErrCommand = errors.New("command failed")
+	// ErrConfig marks a configuration file that cannot be found, read or parsed. Exit code 2.
+	ErrConfig = errors.New("invalid configuration")
+	// ErrInternal marks a failure inside Serenity. Exit code 3.
 	ErrInternal = errors.New("internal error")
+	// ErrIssues marks a run that found issues at or above the fail-on threshold. Exit code 1.
+	ErrIssues = errors.New("issues found")
+)
+
+const (
+	ExitOK       = 0
+	ExitIssues   = 1
+	ExitUsage    = 2
+	ExitInternal = 3
 )
 
 type CLIWritableError interface {
@@ -21,16 +34,65 @@ type CLIWritableError interface {
 func ExitCode(err error) int {
 	switch {
 	case err == nil:
-		return 0
-	case errors.Is(err, ErrCommand):
-		return 1
+		return ExitOK
+	case errors.Is(err, ErrIssues):
+		return ExitIssues
+	case errors.Is(err, ErrCommand), errors.Is(err, ErrConfig):
+		return ExitUsage
 	default:
-		return 2
+		return ExitInternal
+	}
+}
+
+// Kind names the error class for machine-readable output: issues, usage, config or internal.
+func Kind(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, ErrIssues):
+		return "issues"
+	case errors.Is(err, ErrCommand):
+		return "usage"
+	case errors.Is(err, ErrConfig):
+		return "config"
+	default:
+		return "internal"
 	}
 }
 
 func CommandError(format string, args ...any) error {
 	return wrap(ErrCommand, format, args...)
+}
+
+func ConfigError(format string, args ...any) error {
+	return wrap(ErrConfig, format, args...)
+}
+
+type hintedError struct {
+	err  error
+	hint string
+}
+
+func (e hintedError) Error() string { return e.err.Error() }
+func (e hintedError) Unwrap() error { return e.err }
+
+// WithHint attaches a short next step to err. Hint returns it.
+func WithHint(err error, hint string) error {
+	if err == nil || hint == "" {
+		return err
+	}
+
+	return hintedError{err: err, hint: hint}
+}
+
+// Hint returns the next step attached with WithHint, if any.
+func Hint(err error) string {
+	var h hintedError
+	if errors.As(err, &h) {
+		return h.hint
+	}
+
+	return ""
 }
 
 func InternalError(format string, args ...any) error {
@@ -69,6 +131,12 @@ func Message(err error) string {
 			continue
 		}
 
+		trimmed = strings.TrimPrefix(msg, ErrConfig.Error()+": ")
+		if trimmed != msg {
+			msg = trimmed
+			continue
+		}
+
 		break
 	}
 
@@ -96,9 +164,16 @@ func Write(w io.Writer, err error, noColor bool) {
 	case errors.Is(err, ErrCommand):
 		label = "failed:"
 		color = render.Yellow
+	case errors.Is(err, ErrConfig):
+		label = "config error:"
+		color = render.Red
 	}
 
 	_, _ = fmt.Fprintf(w, "%s %s\n", render.Paint(label, color, noColor), Message(err))
+
+	if hint := Hint(err); hint != "" {
+		_, _ = fmt.Fprintf(w, "%s %s\n", render.Paint("hint:", render.Gray, noColor), hint)
+	}
 }
 
 func passthroughWrappedError(format string, args ...any) error {
@@ -113,7 +188,7 @@ func passthroughWrappedError(format string, args ...any) error {
 
 	switch format {
 	case "%v", "%w", "%s":
-		if errors.Is(err, ErrCommand) || errors.Is(err, ErrInternal) {
+		if errors.Is(err, ErrCommand) || errors.Is(err, ErrInternal) || errors.Is(err, ErrConfig) || errors.Is(err, ErrIssues) {
 			return err
 		}
 	}

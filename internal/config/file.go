@@ -100,7 +100,7 @@ func getFromEnv() (string, error) {
 	if ok, err := Exists(env); err != nil {
 		return "", err
 	} else if !ok {
-		return "", exception.InternalError("SERENITY_CONFIG_PATH points to %q, but the file does not exist", env)
+		return "", exception.ConfigError("SERENITY_CONFIG_PATH points to %q, but the file does not exist", env)
 	}
 
 	return env, nil
