@@ -3,88 +3,55 @@ package check
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/render"
-	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type issueSummary struct {
-	hasIssues      bool
-	errors         int
-	warnings       int
-	infos          int
-	fixed          int
-	fixables       int
-	unsafeFixables int
-	writeMode      bool
-	renderer       issueRenderer
-}
+// footer is the one-line summary the pretty format prints after the issues.
+func (r *report) footer() string {
+	base := fmt.Sprintf("%s found (%s)", pluralize(r.total(), "issue"), r.describe())
 
-func newIssueSummary(writeMode bool) issueSummary {
-	return issueSummary{
-		writeMode: writeMode,
-		renderer:  newIssueRenderer(os.Stderr),
-	}
-}
-
-func (s *issueSummary) add(issues []rules.Issue) {
-	if len(issues) == 0 {
-		return
-	}
-
-	s.hasIssues = true
-
-	for _, issue := range issues {
-		msg := rules.FormatMessage(issue)
-		s.addSeverity(issue.Severity)
-
-		switch {
-		case issue.WasFixed():
-			s.fixed++
-		case issue.RequiresUnsafeFix():
-			s.unsafeFixables++
-		case issue.IsFixable():
-			s.fixables++
+	if r.fixables == 0 {
+		if r.fixed == 0 && r.unsafeFixables == 0 {
+			return base
 		}
-
-		s.renderer.write(issue, msg)
-	}
-}
-
-func (s issueSummary) err() error {
-	if !s.hasIssues {
-		return nil
 	}
 
-	return summaryError{message: s.footer()}
-}
-
-func (s *issueSummary) addSeverity(severity rules.Severity) {
-	switch severity {
-	case rules.SeverityError:
-		s.errors++
-	case rules.SeverityInfo:
-		s.infos++
-	default:
-		s.warnings++
-	}
-}
-
-func (s issueSummary) describe() string {
 	parts := make([]string, 0, 3)
 
-	if s.errors > 0 {
-		parts = append(parts, pluralize(s.errors, "error"))
+	if r.fixed > 0 {
+		parts = append(parts, fmt.Sprintf("%s automatically fixed", pluralize(r.fixed, "issue")))
 	}
 
-	if s.warnings > 0 {
-		parts = append(parts, pluralize(s.warnings, "warning"))
+	if r.fixables > 0 {
+		if !r.writeMode && r.unsafeFixables == 0 && r.fixed == 0 {
+			return fmt.Sprintf("%s, %s. Use --write to apply automatic fixes.", base, fixableText(r.fixables))
+		}
+
+		parts = append(parts, fixableWithWriteText(r.fixables))
 	}
 
-	if s.infos > 0 {
-		parts = append(parts, pluralize(s.infos, "info diagnostic"))
+	if r.unsafeFixables > 0 {
+		parts = append(parts, unsafeFixableText(r.unsafeFixables))
+	}
+
+	return fmt.Sprintf("%s, %s", base, joinSummaryParts(parts))
+}
+
+func (r *report) describe() string {
+	parts := make([]string, 0, 3)
+
+	if r.errors > 0 {
+		parts = append(parts, pluralize(r.errors, "error"))
+	}
+
+	if r.warnings > 0 {
+		parts = append(parts, pluralize(r.warnings, "warning"))
+	}
+
+	if r.infos > 0 {
+		parts = append(parts, pluralize(r.infos, "info diagnostic"))
 	}
 
 	switch len(parts) {
@@ -99,35 +66,14 @@ func (s issueSummary) describe() string {
 	}
 }
 
-func (s issueSummary) footer() string {
-	total := s.errors + s.warnings + s.infos
-	base := fmt.Sprintf("%s found (%s)", pluralize(total, "issue"), s.describe())
-
-	if s.fixables == 0 {
-		if s.fixed == 0 && s.unsafeFixables == 0 {
-			return base
-		}
+// result returns the error that ends the run: a summaryError when the issues reach the
+// fail-on threshold, nil otherwise. quiet hides the footer when no pretty output runs.
+func (r *report) result(quiet bool) error {
+	if !r.failed() {
+		return nil
 	}
 
-	parts := make([]string, 0, 3)
-
-	if s.fixed > 0 {
-		parts = append(parts, fmt.Sprintf("%s automatically fixed", pluralize(s.fixed, "issue")))
-	}
-
-	if s.fixables > 0 {
-		if !s.writeMode && s.unsafeFixables == 0 && s.fixed == 0 {
-			return fmt.Sprintf("%s, %s. Use --write to apply automatic fixes.", base, fixableText(s.fixables))
-		}
-
-		parts = append(parts, fixableWithWriteText(s.fixables))
-	}
-
-	if s.unsafeFixables > 0 {
-		parts = append(parts, unsafeFixableText(s.unsafeFixables))
-	}
-
-	return fmt.Sprintf("%s, %s", base, joinSummaryParts(parts))
+	return summaryError{message: r.footer(), quiet: quiet}
 }
 
 func fixableText(count int) string {
@@ -167,8 +113,10 @@ func joinSummaryParts(parts []string) string {
 	}
 }
 
+// summaryError ends a run whose issues reach the fail-on threshold (exit code 1).
 type summaryError struct {
 	message string
+	quiet   bool
 }
 
 func (e summaryError) Error() string {
@@ -176,11 +124,19 @@ func (e summaryError) Error() string {
 }
 
 func (e summaryError) Unwrap() error {
-	return exception.ErrCommand
+	return exception.ErrIssues
 }
 
 func (e summaryError) WriteCLI(w io.Writer, noColor bool) {
-	_, _ = fmt.Fprintf(w, "%s\n", render.Paint(e.message, render.Yellow, noColor))
+	if e.quiet {
+		return
+	}
+
+	writeFooter(w, e.message, noColor)
+}
+
+func writeFooter(w io.Writer, message string, noColor bool) {
+	_, _ = fmt.Fprintf(w, "%s\n", render.Paint(message, render.Yellow, noColor))
 }
 
 func pluralize(count int, singular string) string {

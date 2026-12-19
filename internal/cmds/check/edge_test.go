@@ -1,0 +1,282 @@
+package check
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/spf13/cobra"
+)
+
+// chdir switches the working directory for one test. Tests using it must not be parallel.
+func chdir(t *testing.T, dir string) {
+	t.Helper()
+
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+
+	if err := os.Chdir(dir); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+
+	t.Cleanup(func() { _ = os.Chdir(old) })
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// runCheck runs the check command in dir and returns stdout, stderr and the error.
+func runCheck(t *testing.T, dir string, opts *CheckOptions, args ...string) (string, string, error) {
+	t.Helper()
+	chdir(t, dir)
+
+	cmd := &cobra.Command{}
+	cmd.Flags().Int("max-issues", 0, "")
+
+	outR, outW, _ := os.Pipe()
+	errR, errW, _ := os.Pipe()
+	oldOut, oldErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = outW, errW
+
+	var stdout, stderr bytes.Buffer
+	done := make(chan struct{}, 2)
+
+	go func() { _, _ = io.Copy(&stdout, outR); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(&stderr, errR); done <- struct{}{} }()
+
+	runErr := Run(cmd, args, opts)
+
+	os.Stdout, os.Stderr = oldOut, oldErr
+	_ = outW.Close()
+	_ = errW.Close()
+	<-done
+	<-done
+
+	return stdout.String(), stderr.String(), runErr
+}
+
+const magicSource = "package sample\n\nfunc F(n int) int {\n\tif n > 42 {\n\t\treturn 7\n\t}\n\n\treturn 0\n}\n"
+
+const magicConfig = `{"linter":{"use":true,"rules":{"recommended":false,"bestPractices":{"use":true,"noMagicNumbers":{"severity":"warn"}}}}}`
+
+// Overlapping arguments must not lint or report a file twice.
+func TestRunDeduplicatesOverlappingTargets(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "serenity.json"), magicConfig)
+	writeFile(t, filepath.Join(dir, "sub", "a.go"), magicSource)
+
+	stdout, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{"concise"}}, "sub", ".", "sub/a.go", "./...")
+	if exception.ExitCode(err) != exception.ExitIssues {
+		t.Fatalf("expected issues exit code, got %v", err)
+	}
+
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 unique issues, got %d:\n%s", len(lines), stdout)
+	}
+}
+
+func TestRunRejectsNonGoFileTarget(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "README.md"), "hi\n")
+
+	stdout, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{"json"}}, "README.md")
+	if exception.ExitCode(err) != exception.ExitUsage {
+		t.Fatalf("expected usage exit code, got %d (%v)", exception.ExitCode(err), err)
+	}
+
+	if !strings.Contains(stdout, `"kind":"usage"`) {
+		t.Fatalf("expected a usage error document, got %q", stdout)
+	}
+}
+
+// A file outside the working directory must not get a %SRCROOT%-relative "../" URI.
+func TestSARIFUsesFileURIOutsideWorkingDirectory(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "serenity.json"), magicConfig)
+	writeFile(t, filepath.Join(root, "sub", "a.go"), magicSource)
+	work := filepath.Join(root, "work")
+	writeFile(t, filepath.Join(work, "serenity.json"), magicConfig)
+
+	stdout, _, _ := runCheck(t, work, &CheckOptions{Formats: []string{"sarif"}}, "../sub")
+
+	if strings.Contains(stdout, `"uri":"../`) {
+		t.Fatalf("SARIF uses a ../ URI relative to %%SRCROOT%%:\n%s", stdout)
+	}
+
+	if !strings.Contains(stdout, `"uri":"file://`) {
+		t.Fatalf("expected a file:// URI for a file outside the working directory:\n%s", stdout)
+	}
+}
+
+// When an output cannot be opened, nothing is linted and stdout holds one JSON document.
+func TestRunFailsBeforeLintingWhenAnOutputCannotBeOpened(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "serenity.json"), magicConfig)
+	writeFile(t, filepath.Join(dir, "a.go"), magicSource)
+
+	stdout, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{"json", "sarif=missing/dir/x.sarif"}})
+	if exception.ExitCode(err) != exception.ExitUsage {
+		t.Fatalf("expected usage exit code, got %d (%v)", exception.ExitCode(err), err)
+	}
+
+	dec := json.NewDecoder(strings.NewReader(stdout))
+	var first map[string]any
+	if derr := dec.Decode(&first); derr != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", derr, stdout)
+	}
+
+	if _, ok := first["error"]; !ok {
+		t.Fatalf("expected an error document, got %v", first)
+	}
+
+	if dec.More() {
+		t.Fatalf("stdout holds more than one JSON document:\n%s", stdout)
+	}
+}
+
+func TestParseOutputsRejectsGoSourceFile(t *testing.T) {
+	t.Parallel()
+
+	if _, err := parseOutputs([]string{"json=main.go"}, "--format"); exception.ExitCode(err) != exception.ExitUsage {
+		t.Fatalf("expected a usage error for an output that would overwrite Go source, got %v", err)
+	}
+}
+
+// Issues that differ only in their arguments must still come out in one order.
+func TestSortIssuesIsATotalOrder(t *testing.T) {
+	t.Parallel()
+
+	a := rules.Issue{ID: rules.UnusedParamsID, Path: "a.go", Line: 1, Column: 1, ArgStr1: "a"}
+	b := rules.Issue{ID: rules.UnusedParamsID, Path: "a.go", Line: 1, Column: 1, ArgStr1: "b"}
+
+	x := []rules.Issue{b, a}
+	y := []rules.Issue{a, b}
+	sortIssues(x)
+	sortIssues(y)
+
+	if x[0] != y[0] || x[1] != y[1] {
+		t.Fatalf("sort depends on input order: %+v vs %+v", x, y)
+	}
+}
+
+// --write lifts --max-issues, so the summary must not claim the list was cut.
+func TestLimitReachedFollowsTheEffectiveLimit(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "serenity.json"), `{"linter":{"use":true,"rules":{"recommended":false,"style":{"use":true,"preferIncDec":{"severity":"warn"}}}}}`)
+	writeFile(t, filepath.Join(dir, "a.go"), "package sample\n\nfunc F() int {\n\tn := 0\n\tn += 1\n\tn += 1\n\treturn n\n}\n")
+
+	cmd := &cobra.Command{}
+	cmd.Flags().Int("max-issues", 0, "")
+	_ = cmd.Flags().Set("max-issues", "1")
+
+	chdir(t, dir)
+
+	outR, outW, _ := os.Pipe()
+	old := os.Stdout
+	os.Stdout = outW
+	_ = Run(cmd, nil, &CheckOptions{Write: true, Formats: []string{"json"}})
+	os.Stdout = old
+	_ = outW.Close()
+	out, _ := io.ReadAll(outR)
+
+	var doc struct {
+		Summary struct {
+			Fixed        int  `json:"fixed"`
+			LimitReached bool `json:"limitReached"`
+		} `json:"summary"`
+	}
+
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, out)
+	}
+
+	if doc.Summary.Fixed != 2 || doc.Summary.LimitReached {
+		t.Fatalf("expected 2 fixed issues and no limit, got %+v", doc.Summary)
+	}
+}
+
+// GitHub resolves annotation and code scanning paths from the repository root, which is not
+// the working directory when a job runs in a subdirectory.
+func TestGitHubPathsAreRelativeToTheWorkspace(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "backend")
+	writeFile(t, filepath.Join(sub, "serenity.json"), magicConfig)
+	writeFile(t, filepath.Join(sub, "api", "a.go"), magicSource)
+	t.Setenv("GITHUB_WORKSPACE", root)
+
+	gh, _, _ := runCheck(t, sub, &CheckOptions{Formats: []string{"github"}})
+	if !strings.Contains(gh, "file=backend/api/a.go,") {
+		t.Fatalf("expected workspace-relative annotation paths:\n%s", gh)
+	}
+
+	sarif, _, _ := runCheck(t, sub, &CheckOptions{Formats: []string{"sarif"}})
+	if !strings.Contains(sarif, `"uri":"backend/api/a.go"`) {
+		t.Fatalf("expected workspace-relative SARIF URIs:\n%s", sarif)
+	}
+
+	concise, _, _ := runCheck(t, sub, &CheckOptions{Formats: []string{"concise"}})
+	if !strings.HasPrefix(concise, "api/a.go:") {
+		t.Fatalf("concise paths must stay relative to the working directory:\n%s", concise)
+	}
+}
+
+// A fixed issue describes code that is gone: no source line and no frame of today's code.
+func TestFixedIssuesShowNoCurrentSource(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "serenity.json"), `{"linter":{"use":true,"rules":{"recommended":false,"style":{"use":true,"preferIncDec":{"severity":"warn"}}}}}`)
+	writeFile(t, filepath.Join(dir, "a.go"), "package sample\n\nfunc F() int {\n\tn := 0\n\tn += 1\n\treturn n\n}\n")
+
+	stdout, stderr, err := runCheck(t, dir, &CheckOptions{Write: true, Formats: []string{"json", "pretty"}})
+	if err != nil {
+		t.Fatalf("expected a clean run after fixing, got %v", err)
+	}
+
+	if strings.Contains(stdout, `"source"`) {
+		t.Fatalf("fixed issue carries a source line: %s", stdout)
+	}
+
+	if strings.Contains(stderr, "│") {
+		t.Fatalf("fixed issue renders a frame of the rewritten code:\n%s", stderr)
+	}
+}
+
+// When the run does not fail, the summary footer must come after the issues it summarizes.
+func TestFooterComesAfterIssuesWhenTheRunPasses(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "serenity.json"), magicConfig)
+	writeFile(t, filepath.Join(dir, "a.go"), magicSource)
+
+	_, stderr, err := runCheck(t, dir, &CheckOptions{FailOn: "never"}, ".")
+	if err != nil {
+		t.Fatalf("expected a passing run, got %v", err)
+	}
+
+	footer := strings.Index(stderr, "issues found")
+	issue := strings.Index(stderr, "no-magic-numbers")
+
+	if footer < 0 || issue < 0 {
+		t.Fatalf("expected issues and a footer on stderr:\n%s", stderr)
+	}
+
+	if footer < issue {
+		t.Fatalf("footer printed before the issues:\n%s", stderr)
+	}
+}

@@ -1,13 +1,11 @@
 package check
 
 import (
-	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
@@ -19,101 +17,164 @@ const (
 	frameMaxWidth     = 96
 	tabWidth          = 4
 	maxHighlightWidth = 12
+
+	// rawWindowBytes bounds how much of a source line the frame looks at. Lines longer than
+	// this (generated tables, minified data) are cut around the issue first, so rendering
+	// costs the same for a 100-byte line and a 500 KB one.
+	rawWindowBytes = 512
+	rawLeadBytes   = 192
 )
 
+const ellipsis = "…"
+
+// issueRenderer writes the pretty format. Every byte is appended into one buffer, so a block
+// costs no allocation beyond the buffer's growth.
 type issueRenderer struct {
-	cwd         string
-	out         io.Writer
-	sourceCache map[string][]string
+	sources *sourceFiles
+	out     io.Writer
+	paths   relPaths
+	msg     []byte
+	color   bool
 }
 
-func newIssueRenderer(out io.Writer) issueRenderer {
-	cwd, err := os.Getwd()
-	if err != nil {
-		cwd = ""
+func newIssueRenderer(out io.Writer, cwd string, sources *sourceFiles, noColor bool) issueRenderer {
+	if sources == nil {
+		sources = newSourceFiles()
 	}
 
 	return issueRenderer{
-		cwd:         cwd,
-		out:         out,
-		sourceCache: make(map[string][]string, 8),
+		out:     out,
+		sources: sources,
+		paths:   relPaths{base: cwd},
+		color:   !render.NoColor(noColor),
 	}
 }
 
-func (r *issueRenderer) write(issue rules.Issue, msg string) {
-	meta, ok := rules.GetMetadata(issue.ID)
-	ruleName := "unknown-rule"
-	if ok && meta.Name != "" {
-		ruleName = meta.Name
+// writeAll renders every issue.
+func (r *issueRenderer) writeAll(issues []rules.Issue) error {
+	out := newSink(r.out)
+
+	for i := range issues {
+		r.msg = rules.AppendMessage(r.msg[:0], &issues[i])
+		out.buf = r.appendIssue(out.buf, &issues[i], unsafe.String(unsafe.SliceData(r.msg), len(r.msg)))
+		out.spill()
 	}
 
-	var b strings.Builder
-	b.Grow(len(msg) + len(ruleName) + 96)
+	return out.close()
+}
 
+// write renders one issue with a given message.
+func (r *issueRenderer) write(issue rules.Issue, msg string) {
+	_, _ = r.out.Write(r.appendIssue(nil, &issue, msg))
+}
+
+// paint appends content wrapped in an ANSI color when color is on.
+func (r *issueRenderer) paint(buf []byte, content, code string) []byte {
+	if !r.color || code == "" {
+		return append(buf, content...)
+	}
+
+	buf = append(buf, code...)
+	buf = append(buf, content...)
+
+	return append(buf, render.Reset...)
+}
+
+// open and close bracket bytes appended in between with a color, like paint.
+func (r *issueRenderer) open(buf []byte, code string) []byte {
+	if r.color && code != "" {
+		buf = append(buf, code...)
+	}
+
+	return buf
+}
+
+func (r *issueRenderer) close(buf []byte, code string) []byte {
+	if r.color && code != "" {
+		buf = append(buf, render.Reset...)
+	}
+
+	return buf
+}
+
+func (r *issueRenderer) appendIssue(buf []byte, issue *rules.Issue, msg string) []byte {
+	start, _ := issueSpan(issue)
 	sevLabel, sevColor := severityPresentation(issue.Severity)
 
-	b.WriteString(render.Paint(sevLabel, sevColor, false))
-	b.WriteByte(' ')
-	b.WriteString(render.Paint("•", render.Gray, false))
-	b.WriteByte(' ')
-	b.WriteString(render.Paint(ruleName, render.Gray, false))
-	b.WriteString(render.Paint(fmt.Sprintf(" (%d)", issue.ID), render.Gray, false))
+	buf = r.paint(buf, sevLabel, sevColor)
+	buf = append(buf, ' ')
+	buf = r.paint(buf, "•", render.Gray)
+	buf = append(buf, ' ')
+	buf = r.paint(buf, ruleOut(issue.ID).name, render.Gray)
+
+	buf = r.open(buf, render.Gray)
+	buf = append(buf, " ("...)
+	buf = strconv.AppendUint(buf, uint64(issue.ID), 10)
+	buf = append(buf, ')')
+	buf = r.close(buf, render.Gray)
 
 	switch {
 	case issue.WasFixed():
-		b.WriteByte(' ')
-		b.WriteString(render.Paint("[fixed]", render.Green, false))
+		buf = append(buf, ' ')
+		buf = r.paint(buf, "[fixed]", render.Green)
 	case issue.RequiresUnsafeFix():
-		b.WriteByte(' ')
-		b.WriteString(render.Paint("[unsafe fix]", render.Yellow, false))
+		buf = append(buf, ' ')
+		buf = r.paint(buf, "[unsafe fix]", render.Yellow)
 	case issue.IsFixable():
-		b.WriteByte(' ')
-		b.WriteString(render.Paint("[fixable]", render.Green, false))
+		buf = append(buf, ' ')
+		buf = r.paint(buf, "[fixable]", render.Green)
 	}
 
-	b.WriteByte('\n')
-	b.WriteString(render.Paint(r.displayPath(issue.Filename()), render.Gray, false))
-	b.WriteByte(':')
-	b.WriteString(render.Paint(fmt.Sprintf("%d:%d", issue.LineNumber(), issue.ColumnNumber()), render.Gray, false))
-	b.WriteByte('\n')
-	b.WriteByte('\n')
+	buf = append(buf, '\n')
+	buf = r.paint(buf, r.paths.of(issue.Path), render.Gray)
+	buf = append(buf, ':')
+	buf = r.open(buf, render.Gray)
+	buf = strconv.AppendUint(buf, uint64(issue.Line), 10)
+	buf = append(buf, ':')
+	buf = strconv.AppendInt(buf, int64(start), 10)
+	buf = r.close(buf, render.Gray)
+	buf = append(buf, '\n', '\n')
 
-	r.writeFrame(&b, issue, sevColor)
+	// A fixed issue describes code that is gone; a frame of today's file would mislead.
+	if !issue.WasFixed() {
+		buf = r.appendFrame(buf, issue, sevColor)
+	}
 
-	b.WriteString(render.Paint("Hint:", render.Bold+render.Gray, false))
-	b.WriteByte('\n')
-	b.WriteString("  ")
-	b.WriteString(msg)
-	b.WriteString("\n\n")
-	b.WriteString(render.Paint(issueSeparator, render.Gray, false))
-	b.WriteByte('\n')
+	buf = r.paint(buf, "Hint:", render.Bold+render.Gray)
+	buf = append(buf, '\n', ' ', ' ')
+	buf = append(buf, msg...)
+	buf = append(buf, '\n', '\n')
+	buf = r.paint(buf, issueSeparator, render.Gray)
 
-	_, _ = io.WriteString(r.out, b.String())
+	return append(buf, '\n')
 }
 
-func (r *issueRenderer) writeFrame(b *strings.Builder, issue rules.Issue, sevColor string) {
-	lines, ok := r.loadLines(issue.Filename())
-	if !ok {
-		return
-	}
+func (r *issueRenderer) appendFrame(buf []byte, issue *rules.Issue, sevColor string) []byte {
+	lineCount := r.sources.lineCount(issue.Path)
+	lineNo := int(issue.Line)
 
-	lineNo := issue.LineNumber()
-	if lineNo < 1 || lineNo > len(lines) {
-		return
+	if lineNo < 1 || lineNo > lineCount {
+		return buf
 	}
 
 	startLine := max(1, lineNo-frameContextLines)
-	endLine := min(len(lines), lineNo+frameContextLines)
-	gutterWidth := len(strconv.Itoa(endLine))
+	endLine := min(lineCount, lineNo+frameContextLines)
+	gutterWidth := decimalWidth(endLine)
 
-	targetRaw := strings.TrimRight(lines[lineNo-1], "\r")
-	expandedTarget := expandTabs(targetRaw)
-	startColumn, spanWidth := highlightColumns(issue, targetRaw)
-	window := cropWindow(expandedTarget, startColumn, spanWidth)
+	targetRaw := strings.TrimRight(r.sources.lineAt(lineNo), "\r")
+	hlStart, hlEnd := issueSpan(issue)
+	if hlEnd <= hlStart {
+		hlEnd = hlStart + 1
+	}
+
+	cut := rawCut(targetRaw, hlStart)
+	target := cut.apply(targetRaw)
+	startColumn := displayColumn(target.text, hlStart-target.offset)
+	endColumn := displayColumn(target.text, hlEnd-target.offset)
+	window := cropWindow(expandedWidth(target.text), startColumn, max(1, endColumn-startColumn), target.left, target.right)
 
 	for current := startLine; current <= endLine; current++ {
-		raw := strings.TrimRight(lines[current-1], "\r")
-		display := cropExpandedLine(expandTabs(raw), window)
+		piece := cut.apply(strings.TrimRight(r.sources.lineAt(current), "\r"))
 
 		marker := " "
 		markerColor := render.Gray
@@ -122,63 +183,109 @@ func (r *issueRenderer) writeFrame(b *strings.Builder, issue rules.Issue, sevCol
 			markerColor = sevColor
 		}
 
-		b.WriteString(render.Paint(marker, markerColor, false))
-		b.WriteByte(' ')
-		b.WriteString(render.Paint(fmt.Sprintf("%*d", gutterWidth, current), render.Gray, false))
-		b.WriteByte(' ')
-		b.WriteString(render.Paint("│", render.Gray, false))
-		b.WriteByte(' ')
-		b.WriteString(display)
-		b.WriteByte('\n')
+		buf = r.paint(buf, marker, markerColor)
+		buf = append(buf, ' ')
+		buf = r.open(buf, render.Gray)
+		buf = appendSpaces(buf, gutterWidth-decimalWidth(current))
+		buf = strconv.AppendInt(buf, int64(current), 10)
+		buf = r.close(buf, render.Gray)
+		buf = append(buf, ' ')
+		buf = r.paint(buf, "│", render.Gray)
+		buf = append(buf, ' ')
+		buf = appendCroppedLine(buf, piece.text, window, piece.left, piece.right)
+		buf = append(buf, '\n')
 
 		if current == lineNo {
-			caretColumn := window.highlightColumn
-			caretWidth := window.highlightWidth
-			if caretWidth < 1 {
-				caretWidth = 1
-			}
-
-			b.WriteByte(' ')
-			b.WriteByte(' ')
-			b.WriteString(strings.Repeat(" ", gutterWidth))
-			b.WriteByte(' ')
-			b.WriteString(render.Paint("│", render.Gray, false))
-			b.WriteByte(' ')
-			b.WriteString(strings.Repeat(" ", max(0, caretColumn-1)))
-			b.WriteString(render.Paint(highlightMarker(caretWidth), sevColor, false))
-			b.WriteByte('\n')
+			buf = append(buf, ' ', ' ')
+			buf = appendSpaces(buf, gutterWidth)
+			buf = append(buf, ' ')
+			buf = r.paint(buf, "│", render.Gray)
+			buf = append(buf, ' ')
+			buf = appendSpaces(buf, window.highlightColumn-1)
+			buf = r.open(buf, sevColor)
+			buf = appendHighlightMarker(buf, max(window.highlightWidth, 1))
+			buf = r.close(buf, sevColor)
+			buf = append(buf, '\n')
 		}
 	}
-	b.WriteByte('\n')
+
+	return append(buf, '\n')
 }
 
-func (r issueRenderer) displayPath(path string) string {
-	if path == "" || r.cwd == "" {
-		if filepath.IsAbs(path) {
-			return path
-		}
-
-		return filepath.ToSlash(filepath.Clean(path))
+func decimalWidth(n int) int {
+	w := 1
+	for n >= 10 {
+		n /= 10
+		w++
 	}
 
-	if !filepath.IsAbs(path) {
-		return filepath.ToSlash(filepath.Clean(path))
+	return w
+}
+
+const spaces = "                                                                "
+
+func appendSpaces(buf []byte, n int) []byte {
+	for n > 0 {
+		k := min(n, len(spaces))
+		buf = append(buf, spaces[:k]...)
+		n -= k
 	}
 
-	rel, err := filepath.Rel(r.cwd, path)
-	if err != nil {
-		return path
+	return buf
+}
+
+const carets = "^^^^^^^^^^^^" // maxHighlightWidth carets
+
+func appendHighlightMarker(buf []byte, width int) []byte {
+	if width > maxHighlightWidth {
+		buf = append(buf, carets...)
+		return append(buf, ellipsis...)
 	}
 
-	if rel == "." {
-		return path
+	return append(buf, carets[:max(width, 1)]...)
+}
+
+// lineCut is a byte range applied to every line of a frame, so long lines stay aligned.
+type lineCut struct {
+	start int
+	end   int // 0 means no cut
+}
+
+type cutPiece struct {
+	text   string
+	offset int  // byte offset of text in the original line
+	left   bool // bytes were dropped before text
+	right  bool // bytes were dropped after text
+}
+
+// rawCut picks a byte window of rawWindowBytes around a 1-based byte column when the
+// target line is longer than the window.
+func rawCut(line string, column int) lineCut {
+	if len(line) <= rawWindowBytes {
+		return lineCut{}
 	}
 
-	if strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." {
-		return path
+	start := max(0, min(column-1-rawLeadBytes, len(line)-rawWindowBytes))
+
+	return lineCut{start: start, end: start + rawWindowBytes}
+}
+
+func (c lineCut) apply(line string) cutPiece {
+	if c.end == 0 {
+		return cutPiece{text: line}
 	}
 
-	return filepath.ToSlash(rel)
+	start := min(c.start, len(line))
+	for start > 0 && start < len(line) && !utf8.RuneStart(line[start]) {
+		start--
+	}
+
+	end := min(c.end, len(line))
+	for end > start && end < len(line) && !utf8.RuneStart(line[end]) {
+		end--
+	}
+
+	return cutPiece{text: line[start:end], offset: start, left: start > 0, right: end < len(line)}
 }
 
 func severityPresentation(severity rules.Severity) (string, string) {
@@ -194,33 +301,6 @@ func severityPresentation(severity rules.Severity) (string, string) {
 	}
 }
 
-func (r *issueRenderer) loadLines(path string) ([]string, bool) {
-	if path == "" {
-		return nil, false
-	}
-
-	if r.sourceCache == nil {
-		r.sourceCache = make(map[string][]string, 4)
-	}
-
-	if lines, ok := r.sourceCache[path]; ok {
-		return lines, true
-	}
-
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, false
-	}
-
-	lines := strings.Split(string(data), "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-	r.sourceCache[path] = lines
-
-	return lines, true
-}
-
 type frameWindowState struct {
 	startColumn     int
 	endColumn       int
@@ -228,10 +308,10 @@ type frameWindowState struct {
 	highlightWidth  int
 }
 
-func cropWindow(line string, startColumn, highlightWidth int) frameWindowState {
-	runes := []rune(line)
-	lineWidth := len(runes)
-
+// cropWindow picks the display columns to show of a line lineWidth columns wide once tabs
+// are expanded. cutLeft and cutRight say the raw line was already cut, so the window must
+// show an ellipsis on that side.
+func cropWindow(lineWidth, startColumn, highlightWidth int, cutLeft, cutRight bool) frameWindowState {
 	if lineWidth == 0 {
 		return frameWindowState{
 			startColumn:     1,
@@ -248,15 +328,13 @@ func cropWindow(line string, startColumn, highlightWidth int) frameWindowState {
 		highlightWidth = 1
 	}
 
-	endHighlight := startColumn + highlightWidth - 1
-	if endHighlight > lineWidth {
-		endHighlight = lineWidth
-	}
+	endHighlight := min(startColumn+highlightWidth-1, lineWidth)
 
-	if lineWidth <= frameMaxWidth {
+	if lineWidth <= frameMaxWidth && !cutLeft && !cutRight {
+		// Context lines may be longer than the target line; give them the full frame width.
 		return frameWindowState{
 			startColumn:     1,
-			endColumn:       lineWidth,
+			endColumn:       frameMaxWidth,
 			highlightColumn: startColumn,
 			highlightWidth:  max(1, endHighlight-startColumn+1),
 		}
@@ -276,7 +354,7 @@ func cropWindow(line string, startColumn, highlightWidth int) frameWindowState {
 	}
 
 	highlightColumn := startColumn - windowStart + 1
-	if windowStart > 1 {
+	if windowStart > 1 || cutLeft {
 		highlightColumn++
 	}
 
@@ -288,126 +366,176 @@ func cropWindow(line string, startColumn, highlightWidth int) frameWindowState {
 	}
 }
 
-func cropExpandedLine(line string, window frameWindowState) string {
-	runes := []rune(line)
-	if len(runes) == 0 {
-		return ""
+// plainEnd returns the index of the first tab or non-ASCII byte of s at or after i, or
+// len(s). Those are the only bytes whose display width is not one column; it skips 8 bytes
+// per step (SWAR).
+func plainEnd(s string, i int) int {
+	const tabs = swarLo * '\t'
+
+	for ; i+8 <= len(s); i += 8 {
+		x := *(*uint64)(unsafe.Pointer(unsafe.StringData(s[i:])))
+		t := x ^ tabs
+
+		if (x|((t-swarLo)&^t))&swarHi != 0 {
+			break
+		}
 	}
 
-	if len(runes) < window.startColumn {
-		return line
+	for i < len(s) && s[i] != '\t' && s[i] < utf8.RuneSelf {
+		i++
 	}
 
-	start := clamp(window.startColumn, 1, len(runes)+1)
-	end := clamp(window.endColumn, 0, len(runes))
+	return i
+}
+
+// expandedWidth is the number of display columns of raw once tabs are expanded. An invalid
+// UTF-8 byte counts as one column, as it prints as U+FFFD.
+func expandedWidth(raw string) int {
+	width := 0
+
+	for i := 0; i < len(raw); {
+		j := plainEnd(raw, i)
+		width += j - i
+		i = j
+
+		if i >= len(raw) {
+			break
+		}
+
+		if raw[i] == '\t' {
+			width += tabWidth - width%tabWidth
+			i++
+
+			continue
+		}
+
+		_, size := utf8.DecodeRuneInString(raw[i:])
+		width++
+		i += size
+	}
+
+	return width
+}
+
+// appendCroppedLine appends display columns window.startColumn..window.endColumn of raw with
+// tabs expanded and an ellipsis where text is left out. Invalid UTF-8 prints as U+FFFD.
+func appendCroppedLine(buf []byte, raw string, window frameWindowState, cutLeft, cutRight bool) []byte {
+	width := expandedWidth(raw)
+	if width == 0 {
+		return buf
+	}
+
+	if width < window.startColumn {
+		if cutLeft {
+			return append(buf, ellipsis...)
+		}
+
+		return appendExpanded(buf, raw, 1, width)
+	}
+
+	start := clamp(window.startColumn, 1, width+1)
+	end := clamp(window.endColumn, 0, width)
 	if end < start {
 		end = start - 1
 	}
 
-	var b strings.Builder
-	b.Grow((end - start + 1) + 2)
-
-	if start > 1 {
-		b.WriteRune('…')
+	if start > 1 || cutLeft {
+		buf = append(buf, ellipsis...)
 	}
 
 	if end >= start {
-		b.WriteString(string(runes[start-1 : end]))
+		buf = appendExpanded(buf, raw, start, end)
 	}
 
-	if end < len(runes) {
-		b.WriteRune('…')
+	if end < width || cutRight {
+		buf = append(buf, ellipsis...)
 	}
 
-	return b.String()
+	return buf
 }
 
-func highlightColumns(issue rules.Issue, rawLine string) (int, int) {
-	switch issue.ID {
-	case rules.MaxLineLengthID:
-		startRaw := int(issue.ArgInt1) + 1
-		if startRaw < 1 {
-			startRaw = 1
+// appendExpanded appends display columns from..to (1-based, inclusive) of raw, expanding tabs.
+func appendExpanded(buf []byte, raw string, from, to int) []byte {
+	col := 0 // display columns before the current byte
+
+	for i := 0; i < len(raw) && col < to; {
+		c := raw[i]
+
+		switch {
+		case c == '\t':
+			n := tabWidth - col%tabWidth
+			lo, hi := max(col+1, from), min(col+n, to)
+			buf = appendSpaces(buf, hi-lo+1)
+			col += n
+			i++
+		case c < utf8.RuneSelf:
+			// Copy the whole run of plain ASCII bytes in the window at once.
+			j := plainEnd(raw, i)
+
+			lo := max(i, i+from-1-col)
+			hi := min(j, i+to-col)
+			if hi > lo {
+				buf = append(buf, raw[lo:hi]...)
+			}
+
+			col += j - i
+			i = j
+		default:
+			r, size := utf8.DecodeRuneInString(raw[i:])
+			col++
+
+			if col >= from {
+				if r == utf8.RuneError && size == 1 {
+					buf = append(buf, "\uFFFD"...)
+				} else {
+					buf = append(buf, raw[i:i+size]...)
+				}
+			}
+
+			i += size
 		}
-
-		endRaw := int(issue.ArgInt2) + 1
-		if endRaw <= startRaw {
-			endRaw = startRaw + 1
-		}
-
-		startDisplay := displayColumn(rawLine, startRaw)
-		endDisplay := displayColumn(rawLine, endRaw)
-
-		return startDisplay, max(1, endDisplay-startDisplay)
-
-	default:
-		startRaw := issue.ColumnNumber()
-		if startRaw < 1 {
-			startRaw = 1
-		}
-
-		return displayColumn(rawLine, startRaw), 1
 	}
+
+	return buf
 }
 
+// displayColumn converts a 1-based byte column to a 1-based display column, expanding tabs.
 func displayColumn(rawLine string, rawColumn int) int {
 	if rawColumn <= 1 {
 		return 1
 	}
 
 	display := 1
-	current := 1
+	offset := 0
+	limit := min(len(rawLine), rawColumn-1)
 
-	for len(rawLine) > 0 && current < rawColumn {
-		r, size := utf8.DecodeRuneInString(rawLine)
-		rawLine = rawLine[size:]
-		current++
+	for offset < limit {
+		j := min(plainEnd(rawLine, offset), limit)
+		display += j - offset
+		offset = j
 
-		if r == '\t' {
+		if offset >= limit {
+			break
+		}
+
+		if rawLine[offset] == '\t' {
 			display += tabWidth - ((display - 1) % tabWidth)
+			offset++
+
 			continue
 		}
 
+		_, size := utf8.DecodeRuneInString(rawLine[offset:])
 		display++
+		offset += size
+	}
+
+	// Columns past the end of the line keep their distance from it.
+	if rest := rawColumn - 1 - offset; rest > 0 {
+		display += rest
 	}
 
 	return display
-}
-
-func expandTabs(rawLine string) string {
-	var b strings.Builder
-	b.Grow(len(rawLine) + 8)
-
-	column := 1
-
-	for len(rawLine) > 0 {
-		r, size := utf8.DecodeRuneInString(rawLine)
-		rawLine = rawLine[size:]
-
-		if r == '\t' {
-			spaces := tabWidth - ((column - 1) % tabWidth)
-			b.WriteString(strings.Repeat(" ", spaces))
-			column += spaces
-			continue
-		}
-
-		b.WriteRune(r)
-		column++
-	}
-
-	return b.String()
-}
-
-func highlightMarker(width int) string {
-	if width <= 1 {
-		return "^"
-	}
-
-	if width > maxHighlightWidth {
-		return strings.Repeat("^", maxHighlightWidth) + "…"
-	}
-
-	return strings.Repeat("^", width)
 }
 
 func clamp(value, low, high int) int {

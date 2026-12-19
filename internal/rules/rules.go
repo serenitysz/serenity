@@ -199,6 +199,8 @@ type LinterRules struct {
 	Use    bool                 `json:"use" yaml:"use" toml:"use"`
 	Rules  LinterRulesGroup     `json:"rules"  yaml:"rules" toml:"rules"`
 	Issues *LinterIssuesOptions `json:"issues,omitempty" yaml:"issues,omitempty" toml:"issues,omitempty"`
+	// FailOn is the lowest severity that makes `serenity check` exit with 1: error, warn, info or never.
+	FailOn string `json:"failOn,omitempty" yaml:"failOn,omitempty" toml:"failOn,omitempty"`
 }
 
 type LinterIssuesOptions struct {

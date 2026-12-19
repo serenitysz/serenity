@@ -11,6 +11,18 @@ func NewCheckCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check [path...]",
 		Short: "Check code for issues",
+		Long: `Check Go files for issues and optionally fix them.
+
+Exit codes:
+  0  no issues at or above --fail-on
+  1  issues at or above --fail-on
+  2  usage or configuration error
+  3  internal error`,
+		Example: `  serenity check ./...
+  serenity check --write ./...
+  serenity check -f json ./...                     # one JSON document for scripts and agents
+  serenity check -f concise ./...                  # one line per issue
+  serenity check -f github -f sarif=serenity.sarif # GitHub annotations plus a SARIF file`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return check.Run(cmd, args, opts)
 		},
@@ -21,6 +33,12 @@ func NewCheckCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&opts.Write, "write", "w", false, "Write changes to files")
 	cmd.Flags().StringVarP(&opts.ConfigPath, "config", "c", "", "Use a custom config")
 	cmd.Flags().Int64VarP(&opts.MaxFileSize, "max-file-size", "m", 0, "Maximum file size")
+	cmd.Flags().StringArrayVarP(&opts.Formats, "format", "f", nil,
+		"Output format: pretty (default, stderr), concise, json, sarif or github (stdout).\n"+
+			"Add =<file> to write to a file. Repeat to emit several, e.g. -f github -f sarif=serenity.sarif.\n"+
+			"Falls back to $SERENITY_FORMAT (comma-separated)")
+	cmd.Flags().StringVar(&opts.FailOn, "fail-on", "",
+		"Lowest severity that exits with 1: error, warn, info or never (default warn, or linter.failOn)")
 
 	return cmd
 }

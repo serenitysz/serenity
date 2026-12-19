@@ -5,4 +5,6 @@ type CheckOptions struct {
 	Unsafe      bool
 	MaxFileSize int64
 	ConfigPath  string
+	FailOn      string
+	Formats     []string
 }

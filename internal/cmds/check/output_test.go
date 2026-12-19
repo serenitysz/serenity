@@ -16,16 +16,11 @@ import (
 func TestIssueSummaryErrIncludesAllSeverityCounts(t *testing.T) {
 	t.Parallel()
 
-	summary := issueSummary{
-		hasIssues: true,
-		errors:    2,
-		warnings:  1,
-		infos:     3,
-		fixables:  2,
-	}
+	summary := testReport(2, 1, 3)
+	summary.fixables = 2
 
-	err := summary.err()
-	if !errors.Is(err, exception.ErrCommand) {
+	err := summary.result(false)
+	if !errors.Is(err, exception.ErrIssues) {
 		t.Fatalf("expected command error, got %v", err)
 	}
 
@@ -37,13 +32,10 @@ func TestIssueSummaryErrIncludesAllSeverityCounts(t *testing.T) {
 func TestIssueSummaryErrHandlesWarningsOnly(t *testing.T) {
 	t.Parallel()
 
-	summary := issueSummary{
-		hasIssues: true,
-		warnings:  1,
-	}
+	summary := testReport(0, 1, 0)
 
-	err := summary.err()
-	if !errors.Is(err, exception.ErrCommand) {
+	err := summary.result(false)
+	if !errors.Is(err, exception.ErrIssues) {
 		t.Fatalf("expected command error, got %v", err)
 	}
 
@@ -65,10 +57,7 @@ func TestIssueRendererWritesBiomeStyleBlock(t *testing.T) {
 	render.SetNoColor(true)
 	defer render.SetNoColor(false)
 
-	r := issueRenderer{
-		cwd: dir,
-		out: &buf,
-	}
+	r := newIssueRenderer(&buf, dir, newSourceFiles(), true)
 
 	r.write(rules.Issue{
 		ID:       rules.UseContextInFirstParamID,
@@ -98,10 +87,7 @@ func TestIssueRendererMarksFixableIssues(t *testing.T) {
 	render.SetNoColor(true)
 	defer render.SetNoColor(false)
 
-	r := issueRenderer{
-		cwd: "",
-		out: &buf,
-	}
+	r := newIssueRenderer(&buf, "", newSourceFiles(), true)
 
 	r.write(rules.Issue{
 		ID:       rules.RedundantImportAliasID,
@@ -123,10 +109,7 @@ func TestIssueRendererMarksUnsafeFixableIssues(t *testing.T) {
 	render.SetNoColor(true)
 	defer render.SetNoColor(false)
 
-	r := issueRenderer{
-		cwd: "",
-		out: &buf,
-	}
+	r := newIssueRenderer(&buf, "", newSourceFiles(), true)
 
 	r.write(rules.Issue{
 		ID:       rules.UseContextInFirstParamID,
@@ -156,11 +139,7 @@ func TestIssueRendererHighlightsLongLineOverflow(t *testing.T) {
 	render.SetNoColor(true)
 	defer render.SetNoColor(false)
 
-	r := issueRenderer{
-		cwd:         dir,
-		out:         &buf,
-		sourceCache: make(map[string][]string, 1),
-	}
+	r := newIssueRenderer(&buf, dir, newSourceFiles(), true)
 
 	r.write(rules.Issue{
 		ID:       rules.MaxLineLengthID,
@@ -184,13 +163,10 @@ func TestIssueRendererHighlightsLongLineOverflow(t *testing.T) {
 }
 
 func TestSummaryErrorWritesFooterWithoutCommandPrefix(t *testing.T) {
-	summary := issueSummary{
-		hasIssues: true,
-		errors:    1,
-		fixables:  1,
-	}
+	summary := testReport(1, 0, 0)
+	summary.fixables = 1
 
-	err := summary.err()
+	err := summary.result(false)
 
 	var buf bytes.Buffer
 
@@ -205,18 +181,34 @@ func TestSummaryErrorWritesFooterWithoutCommandPrefix(t *testing.T) {
 }
 
 func TestSummaryErrorMentionsUnsafeFixes(t *testing.T) {
-	summary := issueSummary{
-		hasIssues:      true,
-		warnings:       1,
-		unsafeFixables: 1,
-	}
+	summary := testReport(0, 1, 0)
+	summary.unsafeFixables = 1
 
-	err := summary.err()
-	if !errors.Is(err, exception.ErrCommand) {
+	err := summary.result(false)
+	if !errors.Is(err, exception.ErrIssues) {
 		t.Fatalf("expected command error, got %v", err)
 	}
 
 	if got := exception.Message(err); got != "1 issue found (1 warning), 1 issue requires --write --unsafe to apply automatic fixes" {
 		t.Fatalf("unexpected unsafe summary message: %q", got)
 	}
+}
+
+// testReport builds a report whose counts match errors, warnings and infos unfixed issues.
+func testReport(errs, warnings, infos int) *report {
+	issues := make([]rules.Issue, 0, errs+warnings+infos)
+
+	for range errs {
+		issues = append(issues, rules.Issue{ID: rules.EmptyBlockID, Severity: rules.SeverityError})
+	}
+
+	for range warnings {
+		issues = append(issues, rules.Issue{ID: rules.EmptyBlockID, Severity: rules.SeverityWarn})
+	}
+
+	for range infos {
+		issues = append(issues, rules.Issue{ID: rules.EmptyBlockID, Severity: rules.SeverityInfo})
+	}
+
+	return newReport(issues, rules.FailOnInfo, 0, false)
 }
