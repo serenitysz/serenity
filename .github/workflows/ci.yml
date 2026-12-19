@@ -175,8 +175,9 @@ jobs:
           args: release --snapshot --clean
       - name: Every target is built and reports its version
         run: |
-          ls dist/*.tar.gz dist/*.zip
-          [ "$(ls dist/*.tar.gz dist/*.zip | wc -l)" = 6 ] || { echo "::error::expected 6 archives"; exit 1; }
+          archives=(dist/*.tar.gz dist/*.zip)
+          printf '%s\n' "${archives[@]}"
+          [ "${#archives[@]}" = 6 ] || { echo "::error::expected 6 archives, got ${#archives[@]}"; exit 1; }
           version=$(jq -r .version dist/metadata.json)
           got=$(dist/serenity_linux_amd64_v1/serenity --version)
           echo "$got"
@@ -186,7 +187,7 @@ jobs:
             echo
             echo "| archive | size |"
             echo "|---|---|"
-            for f in dist/*.tar.gz dist/*.zip; do echo "| $(basename "$f") | $(du -h "$f" | cut -f1) |"; done
+            for f in "${archives[@]}"; do echo "| $(basename "$f") | $(du -h "$f" | cut -f1) |"; done
           } >> "$GITHUB_STEP_SUMMARY"
 
   ci:
@@ -199,6 +200,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          for r in $RESULTS; do
+          read -ra results <<< "$RESULTS"
+          for r in "${results[@]}"; do
             case $r in success|skipped) ;; *) echo "::error::a job ended as $r"; exit 1 ;; esac
           done
