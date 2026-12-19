@@ -5,8 +5,35 @@ import (
 	"os"
 )
 
-var IS_COLOR_ENABLED = os.Getenv("NO_COLOR") == ""
+// IS_COLOR_ENABLED follows FORCE_COLOR, then NO_COLOR, then whether stderr is a terminal.
+var IS_COLOR_ENABLED = detectColor(os.Getenv("FORCE_COLOR"), os.Getenv("NO_COLOR"), IsTerminal(os.Stderr))
 var forceNoColor bool
+
+func detectColor(force, noColor string, terminal bool) bool {
+	if force != "" && force != "0" && force != "false" {
+		return true
+	}
+
+	if noColor != "" {
+		return false
+	}
+
+	return terminal
+}
+
+// IsTerminal reports whether f is a character device such as a TTY.
+func IsTerminal(f *os.File) bool {
+	if f == nil {
+		return false
+	}
+
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+
+	return info.Mode()&os.ModeCharDevice != 0
+}
 
 const (
 	Reset = "\033[0m"
