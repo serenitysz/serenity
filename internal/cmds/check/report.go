@@ -299,10 +299,6 @@ func ruleOut(id uint16) *ruleOutput {
 	return &unknownRule
 }
 
-func ruleName(id uint16) string {
-	return ruleOut(id).name
-}
-
 // issueSpan returns the 1-based byte columns an issue covers. end is 0 when the rule does
 // not know where the problem ends. max-line-length points at the first byte over the limit.
 func issueSpan(issue *rules.Issue) (start, end int) {

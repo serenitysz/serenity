@@ -124,6 +124,10 @@ func GetRuleName(id uint16) string {
 	return meta.Name
 }
 
+// stackSuppressions is how many suppressions a file can have before ApplySuppressions
+// allocates its bookkeeping on the heap.
+const stackSuppressions = 64
+
 // ApplySuppressions drops the issues a suppression covers and appends a warning for each
 // suppression that is misplaced or covers no issue. A suppression counts as used when it
 // covers an issue, exactly as when it drops one.
@@ -132,8 +136,10 @@ func ApplySuppressions(path string, issues []Issue, suppressions []Suppression) 
 		return issues
 	}
 
-	var usedBuf [64]bool
-	used := usedBuf[:0]
+	var (
+		usedBuf [stackSuppressions]bool
+		used    []bool
+	)
 	if len(suppressions) <= len(usedBuf) {
 		used = usedBuf[:len(suppressions)]
 	} else {

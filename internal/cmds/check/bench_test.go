@@ -3,9 +3,10 @@ package check
 import (
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -28,7 +29,13 @@ func benchCorpus(b *testing.B) []rules.Issue {
 	benchOnce.Do(func() {
 		root := os.Getenv("SERENITY_BENCH_CORPUS")
 		if root == "" {
-			root = filepath.Join(runtime.GOROOT(), "src")
+			out, err := exec.Command("go", "env", "GOROOT").Output()
+			if err != nil {
+				benchErr = err
+				return
+			}
+
+			root = filepath.Join(strings.TrimSpace(string(out)), "src")
 		}
 
 		if _, err := os.Stat(root); err != nil {
