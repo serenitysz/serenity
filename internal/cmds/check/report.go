@@ -211,11 +211,21 @@ func ciBase(cwd string) string {
 	}
 
 	ws = filepath.Clean(ws)
-	if cwd == ws || strings.HasPrefix(cwd, ws+string(filepath.Separator)) {
+	if within(cwd, ws) {
 		return ws
 	}
 
+	// os.Getwd may resolve symlinks that GITHUB_WORKSPACE keeps: on macOS, /var is a link
+	// to /private/var. Compare with the resolved workspace, whose form cwd then shares.
+	if real, err := filepath.EvalSymlinks(ws); err == nil && real != ws && within(cwd, real) {
+		return real
+	}
+
 	return cwd
+}
+
+func within(path, dir string) bool {
+	return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
 }
 
 // relPath returns path relative to the working directory with forward slashes, or the

@@ -343,3 +343,25 @@ func TestCheckRefusesOutputsThatOverwriteConfigOrSource(t *testing.T) {
 		t.Fatal("-f concise=new.GO created the file")
 	}
 }
+
+// os.Getwd resolves symlinks that GITHUB_WORKSPACE may keep: on macOS, /var is a link to
+// /private/var, so a workspace under /var never matched the working directory.
+func TestGitHubPathsFollowASymlinkedWorkspace(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	link := filepath.Join(root, "link")
+	writeFile(t, filepath.Join(real, "backend", "serenity.json"), magicConfig)
+	writeFile(t, filepath.Join(real, "backend", "api", "a.go"), magicSource)
+
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	t.Setenv("GITHUB_WORKSPACE", link)
+	t.Setenv("PWD", "") // make os.Getwd return the resolved path, as it does on macOS
+
+	gh, _, _ := runCheck(t, filepath.Join(link, "backend"), &CheckOptions{Formats: []string{"github"}})
+	if !strings.Contains(gh, "file=backend/api/a.go,") {
+		t.Fatalf("expected workspace-relative annotation paths:\n%s", gh)
+	}
+}
