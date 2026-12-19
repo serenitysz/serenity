@@ -16,6 +16,7 @@
   <a href="#installation">Installation</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#usage">Usage</a> ·
+  <a href="#output">Output</a> ·
   <a href="#configuration">Configuration</a> ·
   <a href="#rules">Rules</a> ·
   <a href="#suppression">Suppression</a> ·
@@ -204,7 +205,137 @@ serenity init --interactive
     <td>check</td>
     <td>Allow unsafe fixes. Must be used with <code>--write</code>.</td>
   </tr>
+  <tr>
+    <td><code>-f, --format fmt[=file]</code></td>
+    <td>check</td>
+    <td>Output format: <code>pretty</code>, <code>concise</code>, <code>json</code>, <code>sarif</code> or <code>github</code>. Repeatable. See <a href="#output">Output</a>.</td>
+  </tr>
+  <tr>
+    <td><code>--fail-on level</code></td>
+    <td>check</td>
+    <td>Lowest severity that exits with <code>1</code>: <code>error</code>, <code>warn</code> (default), <code>info</code> or <code>never</code>.</td>
+  </tr>
 </table>
+
+<h2 id="output">Output</h2>
+
+<p>
+  <code>serenity check</code> lints once and can write the result in several
+  formats in the same run. Issues are always sorted by path, line, column and
+  rule, so the output is stable across runs.
+</p>
+
+<table align="center">
+  <tr>
+    <th>Format</th>
+    <th>Stream</th>
+    <th>Use it for</th>
+  </tr>
+  <tr>
+    <td><code>pretty</code></td>
+    <td>stderr</td>
+    <td>The default. Code frame, hint and summary for people in a terminal.</td>
+  </tr>
+  <tr>
+    <td><code>concise</code></td>
+    <td>stdout</td>
+    <td>One <code>path:line:col: severity rule: message</code> line per issue, for editors, <code>grep</code> and agents on a token budget.</td>
+  </tr>
+  <tr>
+    <td><code>json</code></td>
+    <td>stdout</td>
+    <td>One JSON document with a summary and every diagnostic, for scripts and coding agents.</td>
+  </tr>
+  <tr>
+    <td><code>sarif</code></td>
+    <td>stdout</td>
+    <td>SARIF 2.1.0 for GitHub code scanning and other SARIF viewers.</td>
+  </tr>
+  <tr>
+    <td><code>github</code></td>
+    <td>stdout</td>
+    <td>GitHub Actions annotations on the pull request diff.</td>
+  </tr>
+</table>
+
+<p>
+  Add <code>=file</code> to write a format to a file instead of its stream.
+  At most one format can use stdout. When no <code>--format</code> is given,
+  Serenity reads <code>SERENITY_FORMAT</code> (comma-separated, same syntax).
+  Colors turn off when stderr is not a terminal, and follow
+  <code>NO_COLOR</code>, <code>FORCE_COLOR</code> and <code>--no-color</code>.
+</p>
+
+</div>
+
+```sh
+# One line per issue.
+serenity check -f concise ./...
+
+# JSON for a script or an agent.
+serenity check -f json ./... | jq '.diagnostics[] | select(.fix == "safe")'
+
+# Annotations in the job log and a SARIF file for code scanning, from one run.
+serenity check -f github -f sarif=serenity.sarif ./...
+
+# Same, configured from the environment.
+SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
+```
+
+<div align="center">
+
+<h3>JSON document</h3>
+
+<p>
+  Fixed issues stay in the JSON with <code>"fix": "fixed"</code>; the other
+  machine formats leave them out. Columns are 1-based bytes, as in
+  <code>go vet</code>. <code>endColumn</code> appears only when the rule knows
+  where the problem ends. <code>source</code> is the line's text, left out for
+  lines over 1 KiB. <code>limitReached</code> means <code>--max-issues</code>
+  may have cut the list. <code>version</code> changes only when a field changes
+  meaning or goes away.
+</p>
+
+</div>
+
+```json
+{"version":1,"serenity":"1.0.0","summary":{"total":2,"errors":1,"warnings":1,"infos":0,"fixable":1,"unsafeFixable":0,"fixed":0,"failOn":"warn","failed":true,"limitReached":false},"diagnostics":[
+{"rule":"error-not-wrapped","id":2,"severity":"error","path":"api/user.go","line":42,"column":10,"message":"error value \"err\" in function \"Load\" should be wrapped before it is returned","fix":"safe","docs":"https://serenity-website-amber.vercel.app/docs/rules#error-not-wrapped","source":"\t\treturn err"},
+{"rule":"no-magic-numbers","id":9,"severity":"warn","path":"api/user.go","line":57,"column":18,"message":"extract magic number \"3\" into a named constant in function \"Load\"","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/rules#no-magic-numbers","source":"\tfor i := 0; i < 3; i++ {"}
+]}
+```
+
+<div align="center">
+
+<p>
+  When the run itself fails (bad flag, missing path, invalid config), the JSON
+  output is still one document, and the message also goes to stderr:
+</p>
+
+</div>
+
+```json
+{"version":1,"serenity":"1.0.0","error":{"kind":"config","message":"config file \"x.json\" does not exist","hint":"run serenity init to create one, or drop --config to use the recommended preset"}}
+```
+
+<div align="center">
+
+<p>
+  <code>kind</code> is <code>usage</code>, <code>config</code> or
+  <code>internal</code>. A SARIF output reports the same failure in
+  <code>invocations[0].toolExecutionNotifications</code>.
+</p>
+
+<h3>Coding agents</h3>
+
+<p>
+  Agents should run <code>serenity check -f json ./...</code> (or
+  <code>-f concise</code> to save tokens), read <code>summary.failed</code> or
+  the exit code, apply safe fixes with <code>serenity check --write ./...</code>,
+  and edit the rest using <code>path</code>, <code>line</code> and
+  <code>source</code>. Each diagnostic links its rule's documentation in
+  <code>docs</code>.
+</p>
 
 <h2 id="configuration">Configuration</h2>
 
@@ -358,6 +489,29 @@ serenity init --interactive
   loaded configuration. <code>performance.threads</code> overrides the default
   worker count, which otherwise follows <code>GOMAXPROCS</code>.
 </p>
+
+<h3>Failing the run</h3>
+
+<p>
+  <code>linter.failOn</code> sets the lowest severity that makes
+  <code>serenity check</code> exit with <code>1</code>: <code>error</code>,
+  <code>warn</code> (default), <code>info</code> or <code>never</code>. Issues
+  fixed by <code>--write</code> never fail the run. <code>--fail-on</code>
+  overrides it for one run.
+</p>
+
+</div>
+
+```json
+{
+	"linter": {
+		"use": true,
+		"failOn": "error"
+	}
+}
+```
+
+<div align="center">
 
 <h3>Assistance config</h3>
 
@@ -597,7 +751,31 @@ jobs:
         with:
           go-version: stable
       - run: go install github.com/serenitysz/serenity@latest
-      - run: serenity check ./...
+      - run: serenity check -f github ./...
+```
+
+<div align="center">
+
+<p>
+  <code>-f github</code> turns each issue into an annotation on the pull
+  request. To also send results to GitHub code scanning, write SARIF in the
+  same run and upload it:
+</p>
+
+</div>
+
+```yaml
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      # ...checkout, setup-go and install as above
+      - run: serenity check -f github -f sarif=serenity.sarif ./...
+      - if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: serenity.sarif
+          category: serenity
 ```
 
 <div align="center">
@@ -611,15 +789,19 @@ jobs:
   </tr>
   <tr>
     <td><code>0</code></td>
-    <td>No issues or command completed successfully.</td>
+    <td>No issues at or above <code>--fail-on</code>; command completed.</td>
   </tr>
   <tr>
     <td><code>1</code></td>
-    <td>Command-level failure, including lint issues.</td>
+    <td>Issues at or above <code>--fail-on</code> (default <code>warn</code>).</td>
   </tr>
   <tr>
     <td><code>2</code></td>
-    <td>Internal error such as config, parse or filesystem failures.</td>
+    <td>Usage or configuration error: unknown flag or format, missing path, invalid config file.</td>
+  </tr>
+  <tr>
+    <td><code>3</code></td>
+    <td>Internal error inside Serenity.</td>
   </tr>
 </table>
 
