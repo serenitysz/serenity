@@ -305,3 +305,41 @@ func TestCheckWithoutWriteNeverEditsFiles(t *testing.T) {
 		t.Fatalf("check without --write edited the file:\n%s", data)
 	}
 }
+
+// Outputs are created before the config is read, so -f json=serenity.json used to erase the
+// config, and -f json=main.go a source file. Both are usage errors now and touch nothing.
+func TestCheckRefusesOutputsThatOverwriteConfigOrSource(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
+	files := map[string]string{
+		"serenity.json": `{"linter":{"use":true,"rules":{"recommended":true}}}`,
+		"a.go":          "package sample\n\nfunc F() int { return 42 }\n",
+	}
+	for name, content := range files {
+		writeFile(t, filepath.Join(dir, name), content)
+	}
+	cases := map[string]string{
+		"json=serenity.json":    "is the configuration file",
+		"sarif=./serenity.json": "is the configuration file",
+		"json=a.go":             "is a Go source file",
+		"concise=new.GO":        "is a Go source file",
+	}
+
+	for format, want := range cases {
+		_, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{format}}, ".")
+		code, msg := exception.ExitCode(err), exception.Message(err)
+		if code != exception.ExitUsage || !strings.Contains(msg, want) {
+			t.Fatalf("-f %s: expected a usage error containing %q, got %v", format, want, err)
+		}
+
+		for name, content := range files {
+			if data, _ := os.ReadFile(filepath.Join(dir, name)); string(data) != content {
+				t.Fatalf("-f %s changed %s:\n%s", format, name, data)
+			}
+		}
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, "new.GO")); err == nil {
+		t.Fatal("-f concise=new.GO created the file")
+	}
+}

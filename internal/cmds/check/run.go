@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/linter"
 	"github.com/serenitysz/serenity/internal/rules"
@@ -19,6 +20,10 @@ func Run(cmd *cobra.Command, args []string, opts *CheckOptions) error {
 	}
 
 	specs, err := resolveOutputs(opts.Formats)
+	if err == nil {
+		err = guardOutputs(specs, opts.ConfigPath)
+	}
+
 	if err != nil {
 		return err
 	}
@@ -286,6 +291,41 @@ func (o *output) name() string {
 	default:
 		return "stderr"
 	}
+}
+
+// guardOutputs refuses an output file that is the config in use or a Go source file.
+// Outputs are created, and so truncated, before the config is read and the code linted,
+// so `-f json=serenity.json` would otherwise erase the config it was about to load.
+func guardOutputs(specs []outputSpec, configPath string) error {
+	if configPath == "" {
+		// A failing search is reported by loadConfig, with its own hint.
+		configPath, _ = config.SearchConfigPath()
+	}
+
+	configInfo, _ := os.Stat(configPath)
+
+	for _, spec := range specs {
+		switch {
+		case spec.path == "":
+		case strings.EqualFold(filepath.Ext(spec.path), ".go"):
+			return exception.WithHint(
+				exception.CommandError("output file %q is a Go source file", spec.path),
+				"write the report to a file such as serenity.json or serenity.sarif",
+			)
+		case configInfo != nil && sameFile(spec.path, configInfo):
+			return exception.WithHint(
+				exception.CommandError("output file %q is the configuration file", spec.path),
+				"write the report to another file, such as serenity-report.json",
+			)
+		}
+	}
+
+	return nil
+}
+
+func sameFile(path string, info os.FileInfo) bool {
+	other, err := os.Stat(path)
+	return err == nil && os.SameFile(other, info)
 }
 
 // openOutputs opens every destination. On error it returns the ones it opened, so the
