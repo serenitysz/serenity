@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -709,5 +710,40 @@ func TestAlwaysPreferConst_ChangesResolveToTheirOwnFile(t *testing.T) {
 	got := messages(issues, rules.AlwaysPreferConstID)
 	if len(got) != 1 || !strings.Contains(got[0], `"mode"`) {
 		t.Fatalf("the linux mode should be reported, got %q", got)
+	}
+}
+
+// redundant-import-alias removed `foo1 ".../foo1"` as a safe fix, but that package declares
+// `package foo`, so every foo1.X stopped compiling (found by the CI corpus in go-cmp). The
+// fix is safe only for standard library packages known to be named after their path.
+func TestRedundantImportAliasFixesOnlyKnownPackageNamesSafely(t *testing.T) {
+	src := "package sample\n\nimport (\n\thttp \"net/http\"\n\tv2 \"math/rand/v2\"\n" +
+		"\tfoo1 \"example.com/teststructs/foo1\"\n)\n\nvar _, _, _ = http.MethodGet, v2.Int, foo1.X\n"
+
+	group := rules.LinterRulesGroup{Imports: &rules.ImportRulesGroup{
+		Use: true, RedundantImportAlias: &rules.LinterBaseRule{Severity: "warn"},
+	}}
+
+	got := map[string]string{}
+	for _, issue := range lintFile(t, src, group, false, false).issues {
+		got[rules.FormatMessage(issue)] = fixStateName(issue)
+	}
+
+	want := map[string]string{
+		`import alias "http" is redundant for package "net/http"`:                     "safe",
+		`import alias "v2" is redundant for package "math/rand/v2"`:                   "unsafe",
+		`import alias "foo1" is redundant for package "example.com/teststructs/foo1"`: "unsafe",
+	}
+
+	if !maps.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+
+	fixed := lintFile(t, src, group, true, false).src
+	kept := []string{"\t\"net/http\"\n", `v2 "math/rand/v2"`, `foo1 "example.com/teststructs/foo1"`}
+	for _, line := range kept {
+		if !strings.Contains(fixed, line) {
+			t.Fatalf("--write must drop only the net/http alias, missing %q:\n%s", line, fixed)
+		}
 	}
 }

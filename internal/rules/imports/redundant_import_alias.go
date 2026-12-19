@@ -7,6 +7,8 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
+//go:generate go run gen_std.go
+
 type RedundantImportAliasRule struct {
 	Severity rules.Severity
 }
@@ -46,14 +48,29 @@ func (r *RedundantImportAliasRule) Run(runner *rules.Runner, node ast.Node) {
 			Severity: r.Severity,
 		}
 
-		if runner.CanFix(rules.RedundantImportAliasID, pos) {
-			spec.Name = nil
-			runner.Modified = true
-			runner.ReportFixed(pos, issue)
+		// The alias repeats the path, but a package may declare another name: removing
+		// `foo1 ".../foo1"` from a package named foo breaks every foo1.X. Only the standard
+		// library packages listed in stdPackages are known to be named after their path.
+		if _, std := stdPackages[path]; std {
+			if runner.CanFix(rules.RedundantImportAliasID, pos) {
+				spec.Name = nil
+				runner.Modified = true
+				runner.ReportFixed(pos, issue)
+				return
+			}
+
+			runner.ReportFixable(pos, issue)
 			return
 		}
 
-		runner.ReportFixable(pos, issue)
+		if runner.CanFixUnsafe(rules.RedundantImportAliasID, pos) {
+			spec.Name = nil
+			runner.Modified = true
+			runner.ReportFixedUnsafe(pos, issue)
+			return
+		}
+
+		runner.ReportUnsafeFixable(pos, issue)
 	}
 }
 
