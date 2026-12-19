@@ -5,9 +5,10 @@ import (
 	"runtime"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/version"
 )
 
-const DOCS_URL = "https://docs-blond.vercel.app/"
+const DOCS_URL = version.DocsURL
 
 func Open() error {
 	var cmd *exec.Cmd
