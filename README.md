@@ -300,8 +300,8 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 
 ```json
 {"version":1,"serenity":"1.0.0","summary":{"total":2,"errors":1,"warnings":1,"infos":0,"fixable":0,"unsafeFixable":1,"fixed":0,"failOn":"warn","failed":true,"limitReached":false},"diagnostics":[
-{"rule":"error-not-wrapped","id":2,"severity":"error","path":"api/user.go","line":42,"column":10,"message":"error value \"err\" in function \"Load\" should be wrapped before it is returned","fix":"unsafe","docs":"https://serenity-website-amber.vercel.app/docs/rules#error-not-wrapped","source":"\t\treturn err"},
-{"rule":"no-magic-numbers","id":9,"severity":"warn","path":"api/user.go","line":57,"column":18,"message":"extract magic number \"3\" into a named constant in function \"Load\"","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/rules#no-magic-numbers","source":"\tfor i := 0; i < 3; i++ {"}
+{"rule":"error-not-wrapped","id":2,"severity":"error","path":"api/user.go","line":42,"column":10,"message":"error value \"err\" in function \"Load\" should be wrapped before it is returned","fix":"unsafe","docs":"https://serenity-website-amber.vercel.app/docs/rules/error-not-wrapped","source":"\t\treturn err"},
+{"rule":"no-magic-numbers","id":9,"severity":"warn","path":"api/user.go","line":57,"column":18,"message":"extract magic number \"3\" into a named constant in function \"Load\"","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/rules/no-magic-numbers","source":"\tfor i := 0; i < 3; i++ {"}
 ]}
 ```
 

@@ -249,7 +249,7 @@ func TestWriteJSONDocument(t *testing.T) {
 		t.Fatalf("unexpected diagnostic: %+v", d)
 	}
 
-	if d.Source != "\ts := \"ação\"; x := 42" || d.Fix != "none" || !strings.HasSuffix(d.Docs, "/docs/rules#no-magic-numbers") {
+	if d.Source != "\ts := \"ação\"; x := 42" || d.Fix != "none" || !strings.HasSuffix(d.Docs, "/docs/rules/no-magic-numbers") {
 		t.Fatalf("unexpected diagnostic details: %+v", d)
 	}
 
