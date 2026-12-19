@@ -65,7 +65,8 @@ func (c *ContextFirstRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	if runner.ShouldAutofixUnsafe() {
+	// The fix reorders the whole parameter list, so one suppressed offender keeps it as is.
+	if runner.ShouldAutofixUnsafe() && !anySuppressed(runner, positions) {
 		reordered := reorderContextParams(params)
 		if !sameFieldOrder(params, reordered) {
 			fn.Type.Params.List = reordered
@@ -126,6 +127,16 @@ func isContextType(expr ast.Expr) bool {
 			x, ok := sel.X.(*ast.Ident)
 
 			return ok && x.Name == "context" && sel.Sel.Name == "Context"
+		}
+	}
+
+	return false
+}
+
+func anySuppressed(runner *rules.Runner, positions []token.Pos) bool {
+	for _, pos := range positions {
+		if runner.Suppressed(rules.UseContextInFirstParamID, pos) {
+			return true
 		}
 	}
 

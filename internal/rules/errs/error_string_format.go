@@ -58,7 +58,7 @@ func (r *ErrorStringFormatRule) Run(runner *rules.Runner, node ast.Node) {
 			Severity: r.Severity,
 		}
 
-		if runner.ShouldAutofix() {
+		if runner.CanFix(rules.ErrorStringFormatID, lit.Pos()) {
 			runner.Modified = true
 			lit.Value = strconv.Quote(fixErrorString(msg))
 			runner.ReportFixed(lit.Pos(), issue)

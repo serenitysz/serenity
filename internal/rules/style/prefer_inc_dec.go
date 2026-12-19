@@ -50,7 +50,7 @@ func (r *PreferIncDecRule) Run(runner *rules.Runner, node ast.Node) {
 		Severity: r.Severity,
 	}
 
-	if runner.ShouldAutofix() {
+	if runner.CanFix(rules.PreferIncDecID, stmt.Pos()) {
 		var op token.Token
 
 		switch stmt.Tok {

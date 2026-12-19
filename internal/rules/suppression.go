@@ -13,6 +13,46 @@ type Suppression struct {
 	Line        int
 	IsFileWide  bool // If true, applies to all occurrences in the file
 	IsMisplaced bool // If true, file-wide ignore is placed after package declaration
+
+	ruleID uint16 // id of RuleName, valid when known
+	known  bool
+}
+
+// suppressionMarker starts every suppression comment; comments without it skip the regexps.
+const suppressionMarker = "@serenity-ignore"
+
+// Covers reports whether the suppression applies to an issue of rule id on line. An inline
+// suppression covers its own line and the next one, so it works at the end of the line or on
+// the line above.
+func (s *Suppression) Covers(id uint16, line int) bool {
+	if !s.known || s.ruleID != id {
+		return false
+	}
+
+	return s.IsFileWide || line == s.Line || line == s.Line+1
+}
+
+var ruleIDsByName = func() map[string]uint16 {
+	ids := make(map[string]uint16, len(registry))
+	for id, meta := range registry {
+		ids[meta.Name] = id
+	}
+
+	return ids
+}()
+
+func newSuppression(ruleName, reason string, line int, fileWide, misplaced bool) *Suppression {
+	id, known := ruleIDsByName[ruleName]
+
+	return &Suppression{
+		RuleName:    ruleName,
+		Reason:      reason,
+		Line:        line,
+		IsFileWide:  fileWide,
+		IsMisplaced: misplaced,
+		ruleID:      id,
+		known:       known,
+	}
 }
 
 var (
@@ -31,7 +71,7 @@ func ProcessSuppressions(comments []*ast.CommentGroup, fset *token.FileSet, decl
 		}
 
 		for _, comment := range cg.List {
-			if comment == nil {
+			if comment == nil || !strings.Contains(comment.Text, suppressionMarker) {
 				continue
 			}
 
@@ -59,13 +99,7 @@ func parseSuppression(text string, line int, pkgLine int) *Suppression {
 			reason = match[2]
 		}
 
-		return &Suppression{
-			RuleName:    ruleName,
-			Reason:      reason,
-			Line:        line,
-			IsFileWide:  true,
-			IsMisplaced: misplaced,
-		}
+		return newSuppression(ruleName, reason, line, true, misplaced)
 	}
 
 	if match := inlineRegex.FindStringSubmatch(text); match != nil {
@@ -75,12 +109,7 @@ func parseSuppression(text string, line int, pkgLine int) *Suppression {
 			reason = match[2]
 		}
 
-		return &Suppression{
-			RuleName:   ruleName,
-			Reason:     reason,
-			Line:       line,
-			IsFileWide: false,
-		}
+		return newSuppression(ruleName, reason, line, false, false)
 	}
 
 	return nil
@@ -94,50 +123,59 @@ func GetRuleName(id uint16) string {
 	return meta.Name
 }
 
-func FilterSuppressedIssues(issues []Issue, suppressions []Suppression) []Issue {
-	index := buildSuppressionIndex(suppressions)
-	filtered := issues[:0]
+// ApplySuppressions drops the issues a suppression covers and appends a warning for each
+// suppression that is misplaced or covers no issue. A suppression counts as used when it
+// covers an issue, exactly as when it drops one.
+func ApplySuppressions(path string, issues []Issue, suppressions []Suppression) []Issue {
+	if len(suppressions) == 0 {
+		return issues
+	}
+
+	var usedBuf [64]bool
+	used := usedBuf[:0]
+	if len(suppressions) <= len(usedBuf) {
+		used = usedBuf[:len(suppressions)]
+	} else {
+		used = make([]bool, len(suppressions))
+	}
+
+	kept := issues[:0]
 
 	for _, issue := range issues {
-		ruleName := GetRuleName(issue.ID)
-		if ruleName == "" {
-			filtered = append(filtered, issue)
-			continue
+		line := issue.LineNumber()
+		covered := false
+
+		for j := range suppressions {
+			if suppressions[j].Covers(issue.ID, line) {
+				used[j] = true
+				covered = true
+			}
 		}
 
-		if !index.matches(ruleName, issue.LineNumber()) {
-			filtered = append(filtered, issue)
+		if !covered {
+			kept = append(kept, issue)
 		}
 	}
 
-	return filtered
-}
+	for j := range suppressions {
+		sup := &suppressions[j]
 
-func CheckUnusedSuppressions(path string, issues []Issue, suppressions []Suppression) []Issue {
-	issueIndex := buildIssueIndex(issues)
-	warnings := make([]Issue, 0, len(suppressions))
-
-	for _, sup := range suppressions {
-		if sup.IsMisplaced {
-			warnings = append(warnings, Issue{
+		switch {
+		case sup.IsMisplaced:
+			kept = append(kept, Issue{
 				Path:     path,
 				ID:       MisplacedFileWideIgnoreID,
 				Line:     uint32(sup.Line),
 				Severity: SeverityWarn,
 				ArgStr1:  sup.RuleName,
 			})
-			continue
-		}
-
-		used := issueIndex.matches(sup.RuleName, sup.Line)
-
-		if !used {
+		case !used[j]:
 			line := sup.Line
 			if sup.IsFileWide {
 				line = 1
 			}
 
-			warnings = append(warnings, Issue{
+			kept = append(kept, Issue{
 				Path:     path,
 				ID:       UnusedSuppressionID,
 				Line:     uint32(line),
@@ -147,71 +185,5 @@ func CheckUnusedSuppressions(path string, issues []Issue, suppressions []Suppres
 		}
 	}
 
-	return warnings
-}
-
-type suppressionIndex map[string]suppressionLines
-
-type suppressionLines struct {
-	fileWide bool
-	inline   map[int]struct{}
-}
-
-func buildSuppressionIndex(suppressions []Suppression) suppressionIndex {
-	index := make(suppressionIndex, len(suppressions))
-
-	for _, sup := range suppressions {
-		entry := index[sup.RuleName]
-		if sup.IsFileWide {
-			entry.fileWide = true
-			index[sup.RuleName] = entry
-			continue
-		}
-
-		if entry.inline == nil {
-			entry.inline = make(map[int]struct{}, 2)
-		}
-
-		entry.inline[sup.Line] = struct{}{}
-		entry.inline[sup.Line+1] = struct{}{}
-		index[sup.RuleName] = entry
-	}
-
-	return index
-}
-
-func buildIssueIndex(issues []Issue) suppressionIndex {
-	index := make(suppressionIndex, len(issues))
-
-	for _, issue := range issues {
-		ruleName := GetRuleName(issue.ID)
-		if ruleName == "" {
-			continue
-		}
-
-		entry := index[ruleName]
-		if entry.inline == nil {
-			entry.inline = make(map[int]struct{}, 1)
-		}
-
-		entry.inline[issue.LineNumber()] = struct{}{}
-		index[ruleName] = entry
-	}
-
-	return index
-}
-
-func (s suppressionIndex) matches(ruleName string, line int) bool {
-	entry, ok := s[ruleName]
-	if !ok {
-		return false
-	}
-
-	if entry.fileWide {
-		return true
-	}
-
-	_, ok = entry.inline[line]
-
-	return ok
+	return kept
 }

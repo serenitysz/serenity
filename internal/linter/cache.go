@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	cacheSchemaVersion = "v5"
+	cacheSchemaVersion = "v6"
 	cacheMagic         = "SRC5"
 	cacheHashSize      = sha256.Size
 	cacheSampleChunk   = 64

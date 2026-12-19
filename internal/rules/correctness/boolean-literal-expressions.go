@@ -44,7 +44,7 @@ func (r *BooleanLiteralExpressionsRule) Run(runner *rules.Runner, node ast.Node)
 		Severity: r.Severity,
 	}
 
-	if runner.ShouldAutofix() {
+	if runner.CanFix(rules.BoolLiteralExpressionsID, expr.Pos()) {
 		replacement, ok := simplifyBoolLiteralExpression(expr)
 		if ok && rules.ReplaceNode(runner.Parent, expr, replacement) {
 			runner.Modified = true

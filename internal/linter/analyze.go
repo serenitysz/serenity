@@ -47,10 +47,7 @@ func (l *Linter) Analyze(params AnalysisParams) ([]rules.Issue, error) {
 		l.runFile(&runner, file, params.rules)
 		runner.FinishWalk()
 
-		unusedWarnings := rules.CheckUnusedSuppressions(filePath, issues, suppressions)
-
-		issues = rules.FilterSuppressedIssues(issues, suppressions)
-		issues = append(issues, unusedWarnings...)
+		issues = rules.ApplySuppressions(filePath, issues, suppressions)
 		allIssues = append(allIssues, issues...)
 
 		if runner.Modified {

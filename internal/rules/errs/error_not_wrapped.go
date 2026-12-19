@@ -46,7 +46,7 @@ func (r *ErrorNotWrappedRule) Run(runner *rules.Runner, node ast.Node) {
 		Severity: r.Severity,
 	}
 
-	if runner.ShouldAutofix() {
+	if runner.CanFix(rules.ErrorNotWrappedID, ident.Pos()) {
 		importName := ensureImport(runner, "fmt")
 		if importName == "" {
 			importName = "fmt"

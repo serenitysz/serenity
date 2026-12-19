@@ -93,6 +93,39 @@ func (r *Runner) ShouldAutofixUnsafe() bool {
 	return r != nil && r.Autofix && r.Unsafe
 }
 
+// CanFix reports whether a safe fix may rewrite the issue id reported at pos: fixes are on
+// and no suppression comment covers it. A suppressed issue must stay as written.
+func (r *Runner) CanFix(id uint16, pos token.Pos) bool {
+	return r.ShouldAutofix() && !r.Suppressed(id, pos)
+}
+
+// CanFixUnsafe is CanFix for fixes that need --unsafe.
+func (r *Runner) CanFixUnsafe(id uint16, pos token.Pos) bool {
+	return r.ShouldAutofixUnsafe() && !r.Suppressed(id, pos)
+}
+
+// Suppressed reports whether a suppression comment covers the issue id reported at pos.
+func (r *Runner) Suppressed(id uint16, pos token.Pos) bool {
+	if r == nil || len(r.Suppressions) == 0 {
+		return false
+	}
+
+	line := 0
+	if r.Fset != nil && pos.IsValid() {
+		if file := r.Fset.File(pos); file != nil {
+			line = file.Line(pos)
+		}
+	}
+
+	for i := range r.Suppressions {
+		if r.Suppressions[i].Covers(id, line) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func (r *Runner) Report(pos token.Pos, issue Issue) bool {
 	if r.ReachedMax() {
 		return false

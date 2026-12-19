@@ -46,7 +46,7 @@ func (u *UseSliceCapacityRule) Run(runner *rules.Runner, node ast.Node) {
 			Severity: u.Severity,
 		}
 
-		if runner.ShouldAutofix() && isSafeCapacityExpr(call.Args[1]) {
+		if isSafeCapacityExpr(call.Args[1]) && runner.CanFix(rules.UseSliceCapacityID, call.Pos()) {
 			call.Args = append(call.Args, cloneCapacityExpr(call.Args[1]))
 			runner.Modified = true
 			runner.ReportFixed(call.Pos(), issue)

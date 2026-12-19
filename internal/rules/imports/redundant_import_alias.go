@@ -46,7 +46,7 @@ func (r *RedundantImportAliasRule) Run(runner *rules.Runner, node ast.Node) {
 			Severity: r.Severity,
 		}
 
-		if runner.ShouldAutofix() {
+		if runner.CanFix(rules.RedundantImportAliasID, pos) {
 			spec.Name = nil
 			runner.Modified = true
 			runner.ReportFixed(pos, issue)
