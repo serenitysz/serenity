@@ -1,0 +1,14 @@
+# The Revive rules that match the Serenity rules in serenity.json, one for one.
+# maxLitCount turns off add-constant's check of repeated strings, which Serenity does not have.
+
+[rule.dot-imports]
+[rule.context-as-argument]
+[rule.argument-limit]
+arguments = [5]
+[rule.add-constant]
+arguments = [{ maxLitCount = "1000000000", allowInts = "0,1" }]
+[rule.defer]
+arguments = [["loop"]]
+[rule.bare-return]
+[rule.function-length]
+arguments = [0, 20]

@@ -1,0 +1,25 @@
+# golangci-lint running only its Revive linter, with the rules of revive.toml: the same
+# rules as the other two tools. Generated files are linted, as Serenity and Revive do.
+version: "2"
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      rules:
+        - name: dot-imports
+        - name: context-as-argument
+        - name: argument-limit
+          arguments: [5]
+        - name: add-constant
+          arguments:
+            - maxLitCount: "1000000000"
+              allowInts: "0,1"
+        - name: defer
+          arguments: [["loop"]]
+        - name: bare-return
+        - name: function-length
+          arguments: [0, 20]
+  exclusions:
+    generated: disable

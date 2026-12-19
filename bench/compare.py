@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """Benchmarks Serenity against Revive and golangci-lint on real Go projects.
 
-    python3 bench/compare.py [--rounds 10] [--threads 4] [--workdir bench/.work]
+    python3 bench/compare.py [--rounds 10] [--threads 4] [--suite all] [--workdir bench/.work]
+
+Two suites, each run on every project:
+
+- defaults: each tool as it ships: Serenity's recommended preset, Revive's default rules and
+  golangci-lint's default linters, which type-check the code. The tools do different work.
+- same-rules: the same seven rules in all three: the Serenity rules that Revive implements, run
+  by Serenity, by Revive, and by golangci-lint through its Revive linter (bench/same-rules/).
 
 Everything that decides the result is pinned, so anyone can run the same benchmark:
 
@@ -10,15 +17,15 @@ Everything that decides the result is pinned, so anyone can run the same benchma
   the Go checksum database verifies, so every machine lints the same bytes;
 - the processor count: on Linux the benchmark and every process it starts are bound to N CPUs
   (affinity), so a tool cannot use more cores by starting subprocesses, as Revive and
-  golangci-lint do with `go list`; elsewhere only GOMAXPROCS applies. The target platform (linux/amd64, so build tags pick the
-  same files on macOS), each tool's default rules, a private Go build cache, and an
-  environment cleared of variables that change the tools' behavior.
+  golangci-lint do with `go list`; elsewhere only GOMAXPROCS applies. The target platform
+  (linux/amd64, so build tags pick the same files on macOS), each suite's rules, a private Go
+  build cache, and an environment cleared of variables that change the tools' behavior.
 
 Absolute times depend on the hardware; the ratios between tools are what carries over.
 To prove that a run did the same work, the number of issues each tool reports on each
-project must equal bench/expected.json; otherwise the run is rejected.
+project in each suite must equal bench/expected.json; otherwise the run is rejected.
 
-Each round runs every tool on every project in a shuffled order (fixed seed): a first run
+Each round runs every tool on every project of every suite in a shuffled order (fixed seed): a first run
 with an empty tool cache, then a repeat run that reuses it. One warm-up round is discarded.
 CPU time and peak memory come from wait4 and include the processes a tool starts.
 Requires Linux or macOS, Go and Python 3.9+. Writes results.json and results.md.
@@ -48,6 +55,11 @@ PHASES = ["first", "repeat"]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+
+SUITES = {
+    "defaults": "each tool's default rules",
+    "same-rules": "the same seven rules in every tool (bench/same-rules/)",
+}
 
 # Variables that would change what a tool does or how its runtime behaves.
 CLEARED = ("GOGC", "GOMEMLIMIT", "GODEBUG", "GOFLAGS", "GOWORK", "GOAMD64", "CGO_ENABLED", "GOOS", "GOARCH")
@@ -119,14 +131,18 @@ def prepare(work, env):
     }, corpora
 
 
-def command(tool, binary, config, cache):
-    """Each tool with its default rules, reporting every issue on one line."""
+def command(suite, tool, binary, cache):
+    """A tool with the suite's rules, reporting every issue on one line."""
+    same = os.path.join(HERE, "same-rules")
     if tool == "serenity":
+        config = os.path.join(same, "serenity.json") if suite == "same-rules" else os.path.join(HERE, "config.json")
         return [binary, "check", "-c", config, "--max-issues", "0", "--fail-on", "never", "-f", "concise",
                 "./..."], {"SERENITY_CACHE_DIR": cache}
     if tool == "revive":
-        return [binary, "./..."], {}
-    return [binary, "run", "--no-config", "--max-issues-per-linter=0", "--max-same-issues=0",
+        config = ["-config", os.path.join(same, "revive.toml")] if suite == "same-rules" else []
+        return [binary, *config, "./..."], {}
+    config = ["-c", os.path.join(same, "golangci.yml")] if suite == "same-rules" else ["--no-config"]
+    return [binary, "run", *config, "--max-issues-per-linter=0", "--max-same-issues=0",
             "--output.text.print-issued-lines=false", "--show-stats=false", "./..."], {"GOLANGCI_LINT_CACHE": cache}
 
 
@@ -175,16 +191,18 @@ def machine():
 
 def summarize(runs):
     table = {}
-    for corpus in CORPORA:
-        for tool in TOOLS:
-            for phase in PHASES:
-                rows = [r for r in runs if (r["corpus"], r["tool"], r["phase"]) == (corpus, tool, phase)]
-                if rows:
-                    table.setdefault(corpus, {}).setdefault(tool, {})[phase] = {
-                        key: {"median": statistics.median(r[key] for r in rows),
-                              "min": min(r[key] for r in rows), "max": max(r[key] for r in rows)}
-                        for key in ("wall_s", "cpu_s", "rss_mb")
-                    } | {"issues": rows[0]["issues"]}
+    for suite in SUITES:
+        for corpus in CORPORA:
+            for tool in TOOLS:
+                for phase in PHASES:
+                    key = (suite, corpus, tool, phase)
+                    rows = [r for r in runs if (r["suite"], r["corpus"], r["tool"], r["phase"]) == key]
+                    if rows:
+                        table.setdefault(suite, {}).setdefault(corpus, {}).setdefault(tool, {})[phase] = {
+                            m: {"median": statistics.median(r[m] for r in rows),
+                                "min": min(r[m] for r in rows), "max": max(r[m] for r in rows)}
+                            for m in ("wall_s", "cpu_s", "rss_mb")
+                        } | {"issues": rows[0]["issues"]}
     return table
 
 
@@ -192,18 +210,20 @@ def markdown(table, meta):
     bound = "bound to CPUs " + ",".join(map(str, meta["cpu_affinity"])) if meta["cpu_affinity"] else "not bound"
     lines = [f"Serenity at `{meta['serenity']}`, Revive {REVIVE[1]}, golangci-lint {GOLANGCI[1]}, {GO}, "
              f"{meta['threads']} threads ({bound}), {meta['rounds']} rounds, {meta['machine']['cpu']}.", ""]
-    for corpus, tools in table.items():
-        lines += [f"### {corpus} ({CORPORA[corpus]})", "",
-                  "| tool | run | time (s) | CPU (s) | memory (MB) | issues | time vs Serenity |",
-                  "|---|---|---|---|---|---|---|"]
-        for phase in PHASES:
-            base = tools["serenity"][phase]["wall_s"]["median"]
-            for tool in TOOLS:
-                s = tools[tool][phase]
-                ratio = s["wall_s"]["median"] / base if base else float("nan")
-                lines.append(f"| {tool} | {phase} | {s['wall_s']['median']:.3f} | {s['cpu_s']['median']:.2f} | "
-                             f"{s['rss_mb']['median']:.0f} | {s['issues']} | {ratio:.1f}x |")
-        lines.append("")
+    for suite, corpora in table.items():
+        lines += [f"## {suite}: {SUITES[suite]}", ""]
+        for corpus, tools in corpora.items():
+            lines += [f"### {corpus} ({CORPORA[corpus]})", "",
+                      "| tool | run | time (s) | CPU (s) | memory (MB) | issues | time vs Serenity |",
+                      "|---|---|---|---|---|---|---|"]
+            for phase in PHASES:
+                base = tools["serenity"][phase]["wall_s"]["median"]
+                for tool in TOOLS:
+                    s = tools[tool][phase]
+                    ratio = s["wall_s"]["median"] / base if base else float("nan")
+                    lines.append(f"| {tool} | {phase} | {s['wall_s']['median']:.3f} | {s['cpu_s']['median']:.2f} | "
+                                 f"{s['rss_mb']['median']:.0f} | {s['issues']} | {ratio:.1f}x |")
+            lines.append("")
     return "\n".join(lines)
 
 
@@ -213,8 +233,10 @@ def main():
     parser.add_argument("--threads", type=int, default=4, help="GOMAXPROCS for every tool (default 4)")
     parser.add_argument("--workdir", default=os.path.join(HERE, ".work"))
     parser.add_argument("--out", default=HERE, help="where to write results.json and results.md")
+    parser.add_argument("--suite", choices=["all", *SUITES], default="all",
+                        help="which rules to compare (default all): " + "; ".join(f"{k}: {v}" for k, v in SUITES.items()))
     parser.add_argument("--update-expected", action="store_true",
-                        help="record this run's issue counts as bench/expected.json")
+                        help="record this run's issue counts in bench/expected.json")
     args = parser.parse_args()
 
     if not hasattr(os, "wait4"):
@@ -225,48 +247,52 @@ def main():
     binaries, corpora = prepare(work, env)
     env = targeting_linux(env)
     cpus = bind(args.threads)
-    config = os.path.join(HERE, "config.json")
+    suites = list(SUITES) if args.suite == "all" else [args.suite]
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
                             text=True).stdout.strip() or "unknown"
 
     runs = []
     for rnd in range(args.rounds + 1):  # round 0 warms the page cache and is discarded
-        for corpus in CORPORA:
-            order = TOOLS[:]
-            random.Random(f"{rnd}/{corpus}").shuffle(order)
-            for tool in order:
-                with tempfile.TemporaryDirectory(dir=work) as cache:
-                    for phase in PHASES:
-                        cmd, extra = command(tool, binaries[tool], config, cache)
-                        r = measure(cmd, dict(env, **extra), corpora[corpus])
-                        r.update(round=rnd, corpus=corpus, tool=tool, phase=phase)
-                        print(f"round {rnd:2} {corpus:6} {tool:14} {phase:6} {r['wall_s']:7.3f}s "
-                              f"cpu {r['cpu_s']:7.2f}s {r['rss_mb']:6.0f}MB {r['issues']:5} issues", flush=True)
-                        if rnd > 0:
-                            runs.append(r)
+        for suite in suites:
+            for corpus in CORPORA:
+                order = TOOLS[:]
+                random.Random(f"{suite}/{rnd}/{corpus}").shuffle(order)
+                for tool in order:
+                    with tempfile.TemporaryDirectory(dir=work) as cache:
+                        for phase in PHASES:
+                            cmd, extra = command(suite, tool, binaries[tool], cache)
+                            r = measure(cmd, dict(env, **extra), corpora[corpus])
+                            r.update(round=rnd, suite=suite, corpus=corpus, tool=tool, phase=phase)
+                            print(f"round {rnd:2} {suite:10} {corpus:6} {tool:14} {phase:6} {r['wall_s']:7.3f}s "
+                                  f"cpu {r['cpu_s']:7.2f}s {r['rss_mb']:6.0f}MB {r['issues']:5} issues", flush=True)
+                            if rnd > 0:
+                                runs.append(r)
 
     # Every run of a tool on a project must report the same issues, and so must every machine.
     counts = {}
     for r in runs:
-        counts.setdefault(r["corpus"], {}).setdefault(r["tool"], set()).add(r["issues"])
-    unstable = {f"{c}/{t}": sorted(v) for c, tools in counts.items() for t, v in tools.items() if len(v) > 1}
+        counts.setdefault(r["suite"], {}).setdefault(r["corpus"], {}).setdefault(r["tool"], set()).add(r["issues"])
+    unstable = {f"{s}/{c}/{t}": sorted(v) for s, cs in counts.items() for c, tools in cs.items()
+                for t, v in tools.items() if len(v) > 1}
     if unstable:
         die(f"issue counts changed between runs: {unstable}")
-    counts = {c: {t: v.pop() for t, v in tools.items()} for c, tools in counts.items()}
+    counts = {s: {c: {t: v.pop() for t, v in tools.items()} for c, tools in cs.items()} for s, cs in counts.items()}
 
     expected_path = os.path.join(HERE, "expected.json")
+    stored = json.load(open(expected_path)) if os.path.exists(expected_path) else {}
     if args.update_expected:
         with open(expected_path, "w") as f:
-            json.dump(counts, f, indent=2)
+            json.dump(stored | counts, f, indent=2)
             f.write("\n")
     else:
-        expected = json.load(open(expected_path))
+        expected = {suite: stored.get(suite) for suite in suites}
         if counts != expected:
             die("not the same benchmark: the issue counts differ from bench/expected.json, so the tools, "
                 f"the projects or Serenity's rules are not the published ones.\n got: {counts}\nwant: {expected}")
 
     meta = {"serenity": commit, "go": GO, "revive": REVIVE[1], "golangci-lint": GOLANGCI[1],
-            "threads": args.threads, "cpu_affinity": cpus, "rounds": args.rounds, "corpora": CORPORA, "machine": machine(),
+            "threads": args.threads, "cpu_affinity": cpus, "rounds": args.rounds, "suites": suites,
+            "corpora": CORPORA, "machine": machine(),
             "date": time.strftime("%Y-%m-%d")}
     table = summarize(runs)
     os.makedirs(args.out, exist_ok=True)

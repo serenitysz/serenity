@@ -1,17 +1,36 @@
 {
-  "cobra": {
-    "serenity": 301,
-    "revive": 180,
-    "golangci-lint": 65
+  "defaults": {
+    "cobra": {
+      "serenity": 285,
+      "revive": 180,
+      "golangci-lint": 65
+    },
+    "gin": {
+      "serenity": 783,
+      "golangci-lint": 63,
+      "revive": 167
+    },
+    "caddy": {
+      "serenity": 2889,
+      "revive": 539,
+      "golangci-lint": 423
+    }
   },
-  "gin": {
-    "serenity": 1063,
-    "golangci-lint": 63,
-    "revive": 167
-  },
-  "caddy": {
-    "serenity": 3100,
-    "revive": 539,
-    "golangci-lint": 423
+  "same-rules": {
+    "cobra": {
+      "revive": 272,
+      "golangci-lint": 259,
+      "serenity": 281
+    },
+    "gin": {
+      "revive": 667,
+      "golangci-lint": 592,
+      "serenity": 752
+    },
+    "caddy": {
+      "golangci-lint": 2540,
+      "serenity": 2851,
+      "revive": 2791
+    }
   }
 }
