@@ -1,4 +1,6 @@
 # .goreleaser.yaml
+version: 2
+
 project_name: serenity
 
 before:
@@ -16,15 +18,22 @@ builds:
       - amd64
       - arm64
     binary: serenity
+    flags:
+      - -trimpath
+    # The version lives in internal/version: `serenity --version`, `serenity status`, the
+    # JSON and SARIF documents and the cache key all read it.
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      - -s -w
+      - -X github.com/serenitysz/serenity/internal/version.Version={{.Version}}
+      - -X github.com/serenitysz/serenity/internal/version.Commit={{.ShortCommit}}
 
 archives:
-  - format: tar.gz
+  - formats: [tar.gz]
     # Use zip for windows
     format_overrides:
       - goos: windows
-        format: zip
+        formats: [zip]
+    # serenity update looks for these names: keep them stable.
     name_template: >-
       {{ .ProjectName }}_
       {{- .Os }}_
@@ -34,7 +43,7 @@ checksum:
   name_template: 'checksums.txt'
 
 snapshot:
-  name_template: "{{ .Tag }}-next"
+  version_template: "{{ incpatch .Version }}-next"
 
 changelog:
   sort: asc
