@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"github.com/serenitysz/serenity/internal/cmds/check"
+	"github.com/serenitysz/serenity/internal/gcpolicy"
 	"github.com/spf13/cobra"
 )
 
@@ -24,6 +25,8 @@ Exit codes:
   serenity check -f concise ./...                  # one line per issue
   serenity check -f github -f sarif=serenity.sarif # GitHub annotations plus a SARIF file`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			gcpolicy.Tune()
+
 			return check.Run(cmd, args, opts)
 		},
 	}
