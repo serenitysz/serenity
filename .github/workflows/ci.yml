@@ -142,20 +142,28 @@ jobs:
 
   self-check:
     name: Serenity on Serenity
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
       - run: go build -o "$RUNNER_TEMP/serenity" .
-      - name: No new issues compared with the base branch
-        run: .github/ci/new-issues.sh "$RUNNER_TEMP/serenity" "${{ github.event.pull_request.base.sha }}"
+      # serenity.json at the root is the config; rules it turns off for a path say why there.
+      # Any issue fails the job, as a diff annotation: fix it or suppress it with a reason.
+      - name: No issues in Serenity itself
+        run: |
+          status=0
+          "$RUNNER_TEMP/serenity" check --max-issues 0 --fail-on info -f github -f pretty ./... || status=$?
+          if [ "$status" = 0 ]; then
+            echo "### Serenity on Serenity: no issues" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Serenity on Serenity: issues found, see the annotations" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
 
   release:
     name: Release build
