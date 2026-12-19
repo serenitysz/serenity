@@ -1,5 +1,5 @@
 {
-	"$schema": "https://raw.githubusercontent.com/serenitysz/schema/main/versions/1.0.0.json",
+	"$schema": "https://serenity-website-amber.vercel.app/schema.json",
 	"linter": {
 		"use": true,
 		"rules": {
