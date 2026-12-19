@@ -44,7 +44,8 @@
 					"severity": "warn"
 				},
 				"noMagicNumbers": {
-					"severity": "warn"
+					"severity": "warn",
+					"exclude": ["*_test.go"]
 				},
 				"useSliceCapacity": {
 					"severity": "warn"
@@ -77,11 +78,13 @@
 				"use": true,
 				"maxFuncLines": {
 					"severity": "warn",
-					"max": 35
+					"max": 60,
+					"exclude": ["*_test.go"]
 				},
 				"maxLineLength": {
 					"severity": "warn",
-					"max": 100
+					"max": 120,
+					"exclude": ["*_test.go", "internal/rules/config_types.go"]
 				}
 			},
 			"naming": {

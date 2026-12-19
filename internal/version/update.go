@@ -12,8 +12,11 @@ import (
 
 const SLUG = "serenitysz/serenity"
 
+// updateCheckTimeout bounds the call to the GitHub releases API.
+const updateCheckTimeout = 10 * time.Second
+
 func Update(noColor bool) error {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second*10)
+	ctx, cancel := context.WithTimeout(context.Background(), updateCheckTimeout)
 
 	defer cancel()
 
@@ -35,7 +38,11 @@ func Update(noColor bool) error {
 		return exception.InternalError("could not locate the current Serenity executable: %w", err)
 	}
 
-	render.Infof("updating Serenity from %s to %s", render.Paint(Version, render.Gray, noColor), render.Paint(latest.Version(), render.Gray, noColor))
+	render.Infof(
+		"updating Serenity from %s to %s",
+		render.Paint(Version, render.Gray, noColor),
+		render.Paint(latest.Version(), render.Gray, noColor),
+	)
 
 	if err := selfupdate.UpdateTo(ctx, latest.AssetURL, latest.AssetName, exe); err != nil {
 		return exception.InternalError("could not replace the current Serenity binary: %w", err)

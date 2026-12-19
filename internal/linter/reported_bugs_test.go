@@ -23,7 +23,7 @@ type lintRun struct {
 	src    string // the file after the run
 }
 
-func lintFile(t *testing.T, src string, group rules.LinterRulesGroup, write, unsafe bool) lintRun {
+func lintFile(t *testing.T, src string, group rules.LinterRulesGroup, opts Options) lintRun {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -38,7 +38,7 @@ func lintFile(t *testing.T, src string, group rules.LinterRulesGroup, write, uns
 		Linter: rules.LinterRules{Use: true, Rules: group, Issues: &rules.LinterIssuesOptions{}},
 	}
 
-	issues, err := New(write, unsafe, cfg, 0, 0).ProcessPath(path)
+	issues, err := New(cfg, opts).ProcessPath(path)
 	if err != nil {
 		t.Fatalf("ProcessPath: %v", err)
 	}
@@ -120,7 +120,7 @@ func reassigned(p string) error {
 }
 `
 
-	report := lintFile(t, src, errorRules(true, false), false, false)
+	report := lintFile(t, src, errorRules(true, false), Options{})
 
 	var flagged []string
 	for _, issue := range report.issues {
@@ -145,11 +145,11 @@ func reassigned(p string) error {
 	}
 
 	// Without --unsafe the file stays as written.
-	if run := lintFile(t, src, errorRules(true, false), true, false); run.src != src {
+	if run := lintFile(t, src, errorRules(true, false), Options{Write: true}); run.src != src {
 		t.Fatalf("--write without --unsafe changed the file:\n%s", run.src)
 	}
 
-	fixed := lintFile(t, src, errorRules(true, false), true, true).src
+	fixed := lintFile(t, src, errorRules(true, false), Options{Write: true, Unsafe: true}).src
 
 	if strings.Count(fixed, `fmt.Errorf("%w", err)`) != 1 || !strings.Contains(fixed, "\t\"fmt\"\n") {
 		t.Fatalf("expected only the guarded return to be wrapped:\n%s", fixed)
@@ -186,8 +186,8 @@ func TestErrorNotWrapped_FixReferencesFmtSafely(t *testing.T) {
 				src += guarded
 			}
 
-			report := lintFile(t, src, errorRules(true, false), false, false)
-			wrapped := lintFile(t, src, errorRules(true, false), true, true)
+			report := lintFile(t, src, errorRules(true, false), Options{})
+			wrapped := lintFile(t, src, errorRules(true, false), Options{Write: true, Unsafe: true})
 
 			for _, issue := range report.issues {
 				if issue.ID == rules.ErrorNotWrappedID && issue.RequiresUnsafeFix() != (tc.want != "") {
@@ -227,7 +227,7 @@ func F(x int) int {
 	group := rules.LinterRulesGroup{Style: &rules.StyleRulesGroup{Use: true, PreferIncDec: &rules.LinterBaseRule{Severity: "warn"}}}
 
 	for _, write := range []bool{false, true} {
-		run := lintFile(t, src, group, write, false)
+		run := lintFile(t, src, group, Options{Write: write})
 
 		if unused := messages(run.issues, rules.UnusedSuppressionID); len(unused) != 0 {
 			t.Fatalf("write=%v: suppressions reported as unused: %q", write, unused)
@@ -257,7 +257,7 @@ func TestErrorStringFormat_KeepsAcronymsAndEscapes(t *testing.T) {
 		"func F() error { return errors.New(\".\") }\n" +
 		"func G() error { return errors.New(\"Bad thing\") }\n"
 
-	report := lintFile(t, src, errorRules(false, true), false, false)
+	report := lintFile(t, src, errorRules(false, true), Options{})
 
 	want := []string{
 		`error message "HTTP request failed." in function "A" should not end with punctuation`,
@@ -272,7 +272,7 @@ func TestErrorStringFormat_KeepsAcronymsAndEscapes(t *testing.T) {
 		t.Fatalf("messages:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
-	fixed := lintFile(t, src, errorRules(false, true), true, false).src
+	fixed := lintFile(t, src, errorRules(false, true), Options{Write: true}).src
 
 	for _, line := range []string{
 		`errors.New("HTTP request failed")`,
@@ -315,11 +315,11 @@ func Good_Func(Bad_Param int) {
 		}}
 	}
 
-	if got := messages(lintFile(t, src, rule(nil), false, false).issues, rules.ExportedIdentifiersID); len(got) != 0 {
+	if got := messages(lintFile(t, src, rule(nil), Options{}).issues, rules.ExportedIdentifiersID); len(got) != 0 {
 		t.Fatalf("without a pattern nothing should be flagged, got %q", got)
 	}
 
-	got := messages(lintFile(t, src, rule(utils.Ptr("^[A-Z][A-Za-z0-9]*$")), false, false).issues, rules.ExportedIdentifiersID)
+	got := messages(lintFile(t, src, rule(utils.Ptr("^[A-Z][A-Za-z0-9]*$")), Options{}).issues, rules.ExportedIdentifiersID)
 	want := []string{
 		`exported type "Bad_Type" does not match the configured naming pattern`,
 		`exported field "Bad_Field" does not match the configured naming pattern`,
@@ -357,7 +357,7 @@ func F() int {
 		BestPractices: &rules.BestPracticesRulesGroup{Use: true, NoMagicNumbers: &rules.LinterBaseRule{Severity: "warn"}},
 	}
 
-	run := lintFile(t, src, group, false, false)
+	run := lintFile(t, src, group, Options{})
 
 	if got := messages(run.issues, rules.PreferIncDecID); len(got) != 1 {
 		t.Fatalf("expected only x += 1, got %q", got)
@@ -386,7 +386,7 @@ func F(m map[string]any, a, b int) bool {
 		BoolLiteralExpressions: &rules.LinterBaseRule{Severity: "warn"},
 	}}
 
-	report := lintFile(t, src, group, false, false)
+	report := lintFile(t, src, group, Options{})
 
 	var states []string
 	for _, issue := range report.issues {
@@ -399,7 +399,7 @@ func F(m map[string]any, a, b int) bool {
 		t.Fatalf("fix states %q, want %q", got, "unsafe safe")
 	}
 
-	fixed := lintFile(t, src, group, true, false).src
+	fixed := lintFile(t, src, group, Options{Write: true}).src
 	if !strings.Contains(fixed, `m["b"] != true`) || !strings.Contains(fixed, "return !(a < b)") {
 		t.Fatalf("expected only the comparison to be rewritten:\n%s", fixed)
 	}
@@ -443,7 +443,7 @@ func TestAlwaysPreferConst_IsDeterministicWithPlatformDuplicates(t *testing.T) {
 	var first string
 
 	for run := range 30 {
-		issues, err := New(false, false, cfg, 0, 0).ProcessPath(dir)
+		issues, err := New(cfg, Options{}).ProcessPath(dir)
 		if err != nil {
 			t.Fatalf("ProcessPath: %v", err)
 		}
@@ -529,7 +529,7 @@ func F(flag bool, v any, m map[string]int, xs []bool, s struct{ on bool }) {
 	}}
 
 	var states []string
-	for _, issue := range lintFile(t, src, group, false, false).issues {
+	for _, issue := range lintFile(t, src, group, Options{}).issues {
 		if issue.ID == rules.BoolLiteralExpressionsID {
 			states = append(states, fixStateName(issue))
 		}
@@ -592,7 +592,7 @@ func Plain(p bool, q int) bool {
 	}}
 
 	var states []string
-	for _, issue := range lintFile(t, src, group, false, false).issues {
+	for _, issue := range lintFile(t, src, group, Options{}).issues {
 		states = append(states, fixStateName(issue))
 	}
 
@@ -601,7 +601,7 @@ func Plain(p bool, q int) bool {
 		t.Fatalf("fix states:\n got  %s\n want %s", got, want)
 	}
 
-	typeCheck(t, lintFile(t, src, group, true, false).src)
+	typeCheck(t, lintFile(t, src, group, Options{Write: true}).src)
 }
 
 // The pronoun I is always capitalized: lowercasing it is wrong.
@@ -615,7 +615,7 @@ func B() error { return errors.New("I failed") }
 func C() error { return errors.New("I’m stuck") }
 func D() error { return errors.New("Invalid input") }
 `
-	got := messages(lintFile(t, src, errorRules(false, true), false, false).issues, rules.ErrorStringFormatID)
+	got := messages(lintFile(t, src, errorRules(false, true), Options{}).issues, rules.ErrorStringFormatID)
 	if len(got) != 1 || !strings.Contains(got[0], "Invalid input") {
 		t.Fatalf("only \"Invalid input\" should be reported, got %q", got)
 	}
@@ -649,7 +649,7 @@ func Bump() int {
 		AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
 	}}
 
-	got := messages(lintFile(t, src, group, false, false).issues, rules.AlwaysPreferConstID)
+	got := messages(lintFile(t, src, group, Options{}).issues, rules.AlwaysPreferConstID)
 	if len(got) != 1 || !strings.Contains(got[0], `"untouched"`) {
 		t.Fatalf("only untouched should be reported, got %q", got)
 	}
@@ -672,7 +672,7 @@ func Count(n int) int {
 		PreferIncDec: &rules.LinterBaseRule{Severity: "warn"},
 	}}
 
-	got := lintFile(t, src, group, true, false).src
+	got := lintFile(t, src, group, Options{Write: true}).src
 	for _, want := range []string{"// Package sample has comments.", "// Count counts.", "n++ // bump"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q after --write:\n%s", want, got)
@@ -702,7 +702,7 @@ func TestAlwaysPreferConst_ChangesResolveToTheirOwnFile(t *testing.T) {
 	}}
 	cfg := &rules.LinterOptions{Linter: rules.LinterRules{Use: true, Rules: group, Issues: &rules.LinterIssuesOptions{}}}
 
-	issues, err := New(false, false, cfg, 0, 0).ProcessPath(dir)
+	issues, err := New(cfg, Options{}).ProcessPath(dir)
 	if err != nil {
 		t.Fatalf("ProcessPath: %v", err)
 	}
@@ -725,7 +725,7 @@ func TestRedundantImportAliasFixesOnlyKnownPackageNamesSafely(t *testing.T) {
 	}}
 
 	got := map[string]string{}
-	for _, issue := range lintFile(t, src, group, false, false).issues {
+	for _, issue := range lintFile(t, src, group, Options{}).issues {
 		got[rules.FormatMessage(issue)] = fixStateName(issue)
 	}
 
@@ -739,7 +739,7 @@ func TestRedundantImportAliasFixesOnlyKnownPackageNamesSafely(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 
-	fixed := lintFile(t, src, group, true, false).src
+	fixed := lintFile(t, src, group, Options{Write: true}).src
 	kept := []string{"\t\"net/http\"\n", `v2 "math/rand/v2"`, `foo1 "example.com/teststructs/foo1"`}
 	for _, line := range kept {
 		if !strings.Contains(fixed, line) {

@@ -20,11 +20,7 @@ func (r *BooleanLiteralExpressionsRule) Targets() []ast.Node {
 }
 
 func (r *BooleanLiteralExpressionsRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.ShouldStop != nil && runner.ShouldStop() {
-		return
-	}
-
-	if runner.ReachedMax() {
+	if runner.Stopped() {
 		return
 	}
 
@@ -126,9 +122,9 @@ func simplifyBoolLiteralOperand(op token.Token, expr ast.Expr, literal bool) ast
 	}
 }
 
-func boolLiteralValue(expr ast.Expr) (bool, bool) {
-	ident, ok := expr.(*ast.Ident)
-	if !ok {
+func boolLiteralValue(expr ast.Expr) (value, ok bool) {
+	ident, isIdent := expr.(*ast.Ident)
+	if !isIdent {
 		return false, false
 	}
 

@@ -15,6 +15,9 @@ const maxBoolDepth = 8
 // A comparison always yields an untyped bool. !x, x && y and x || y take the type of their
 // operands, which may be a named type such as type B bool, so they are bool only when their
 // operands are. An identifier is bool when the declaration it refers to says so.
+// commaOkValues is how many values a comma-ok form gives: the value and the bool.
+const commaOkValues = 2
+
 func isBool(stack []ast.Node, expr ast.Expr) bool {
 	return isBoolAt(stack, expr, 0)
 }
@@ -173,7 +176,7 @@ func declarationIn(stmt ast.Stmt, name string) *declaration {
 			}
 
 			// v, ok := m[k], x.(T) or <-ch: the second value is an untyped bool.
-			return &declaration{commaOk: i == 1 && len(s.Lhs) == 2 && len(s.Rhs) == 1 && isCommaOk(s.Rhs[0])}
+			return &declaration{commaOk: i == 1 && len(s.Lhs) == commaOkValues && len(s.Rhs) == 1 && isCommaOk(s.Rhs[0])}
 		}
 
 	case *ast.LabeledStmt:

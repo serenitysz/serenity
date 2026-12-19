@@ -57,7 +57,7 @@ func createSerenity() error {
 
 	ok, err := config.Exists(path)
 	if err != nil {
-		return err
+		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
 
 	if ok {
@@ -70,12 +70,14 @@ func createSerenity() error {
 	return createConfig(path, cfg)
 }
 
-func createSerenityInteractive(noColor bool) error {
+// promptConfigPath asks for the config format, then for the file path, which defaults to
+// serenity with that format's extension.
+func promptConfigPath(noColor bool) (string, error) {
 	format, err := prompts.Input(
 		"Which config format do you want to use? (JSON, YAML, TOML)", "JSON", noColor)
 
 	if err != nil {
-		return exception.InternalError("could not read the selected config format: %w", err)
+		return "", exception.InternalError("could not read the selected config format: %w", err)
 	}
 
 	ext, ok := map[string]string{
@@ -85,7 +87,7 @@ func createSerenityInteractive(noColor bool) error {
 	}[format]
 
 	if !ok {
-		return exception.CommandError("unsupported config format %q; choose JSON, YAML, or TOML", format)
+		return "", exception.CommandError("unsupported config format %q; choose JSON, YAML, or TOML", format)
 	}
 
 	defaultPath := "serenity" + ext
@@ -97,16 +99,28 @@ func createSerenityInteractive(noColor bool) error {
 	)
 
 	if err != nil {
-		return exception.InternalError("could not read the config path: %w", err)
+		return "", exception.InternalError("could not read the config path: %w", err)
 	}
 
 	if !isSupportedConfig(path) {
-		return exception.CommandError("unsupported config format %q; supported formats: .json, .yaml, .yml, .toml", filepath.Ext(path))
+		return "", exception.CommandError(
+			"unsupported config format %q; supported formats: .json, .yaml, .yml, .toml",
+			filepath.Ext(path),
+		)
 	}
 
-	ok, err = config.Exists(path)
+	return path, nil
+}
+
+func createSerenityInteractive(noColor bool) error {
+	path, err := promptConfigPath(noColor)
 	if err != nil {
-		return err
+		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+	}
+
+	ok, err := config.Exists(path)
+	if err != nil {
+		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
 
 	if ok {
@@ -146,7 +160,7 @@ func createConfig(path string, cfg *rules.LinterOptions) error {
 	render.Infof("creating config file at %s", path)
 
 	if err := config.CreateConfigFile(cfg, path); err != nil {
-		return err
+		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
 
 	render.Successf("config file created at %s", path)

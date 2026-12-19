@@ -12,7 +12,7 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-var CANDIDATES = [4]string{
+var candidates = [...]string{
 	"serenity.json",
 	"serenity.yaml",
 	"serenity.yml",
@@ -57,7 +57,7 @@ func Scan(start string) (string, bool) {
 	dir := start
 
 	for {
-		for _, name := range CANDIDATES {
+		for _, name := range candidates {
 			path := filepath.Join(dir, name)
 
 			ok, err := Exists(path)

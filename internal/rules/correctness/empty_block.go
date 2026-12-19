@@ -19,11 +19,7 @@ func (r *EmptyBlockRule) Targets() []ast.Node {
 }
 
 func (r *EmptyBlockRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.ShouldStop != nil && runner.ShouldStop() {
-		return
-	}
-
-	if runner.ReachedMax() {
+	if runner.Stopped() {
 		return
 	}
 

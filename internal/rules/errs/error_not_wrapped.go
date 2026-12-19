@@ -3,6 +3,7 @@ package errs
 import (
 	"go/ast"
 	"go/token"
+	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -43,11 +44,7 @@ func (r *ErrorNotWrappedRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	if runner.ShouldStop != nil && runner.ShouldStop() {
-		return
-	}
-
-	if runner.ReachedMax() {
+	if runner.Stopped() {
 		return
 	}
 
@@ -85,11 +82,16 @@ func (r *ErrorNotWrappedRule) Run(runner *rules.Runner, node ast.Node) {
 // isSentinelName reports whether name follows the Go convention for sentinel errors, ErrFoo
 // or errFoo. Callers compare sentinels with == or errors.Is; there is nothing to wrap.
 func isSentinelName(name string) bool {
-	if len(name) < 4 || (name[0] != 'E' && name[0] != 'e') || name[1] != 'r' || name[2] != 'r' {
+	rest, ok := strings.CutPrefix(name, "Err")
+	if !ok {
+		rest, ok = strings.CutPrefix(name, "err")
+	}
+
+	if !ok || rest == "" {
 		return false
 	}
 
-	c := name[3]
+	c := rest[0]
 
 	return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
 }
@@ -103,7 +105,7 @@ func nonNilAtReturn(runner *rules.Runner, ret *ast.ReturnStmt, name string) bool
 		return false
 	}
 
-	ifStmt, ok := runner.Ancestor(2).(*ast.IfStmt)
+	ifStmt, ok := runner.Ancestor(rules.Grandparent).(*ast.IfStmt)
 	if !ok || ifStmt.Body != body || !isNotNilCheck(ifStmt.Cond, name) {
 		return false
 	}

@@ -284,7 +284,7 @@ func writeJSON(w io.Writer, r *report) error {
 
 // appendJSONDiagnostic appends one diagnostic. msg is scratch space for the message, returned
 // so the caller can reuse it.
-func (r *report) appendJSONDiagnostic(buf, msg []byte, issue *rules.Issue, paths *relPaths) ([]byte, []byte) {
+func (r *report) appendJSONDiagnostic(buf, msg []byte, issue *rules.Issue, paths *relPaths) (out, scratch []byte) {
 	rule := ruleOut(issue.ID)
 	start, end := issueSpan(issue)
 
@@ -328,7 +328,7 @@ func (r *report) appendJSONDiagnostic(buf, msg []byte, issue *rules.Issue, paths
 // writeJSONError writes the document a failed run leaves on stdout, so a reader that
 // expects JSON always gets JSON.
 func writeJSONError(w io.Writer, err error) error {
-	buf := make([]byte, 0, 256)
+	buf := make([]byte, 0, jsonErrorDocumentSize)
 
 	buf = append(buf, `{"version":`...)
 	buf = strconv.AppendInt(buf, jsonSchemaVersion, 10)
@@ -345,9 +345,11 @@ func writeJSONError(w io.Writer, err error) error {
 	}
 
 	buf = append(buf, "}}\n"...)
-	_, werr := w.Write(buf)
+	if _, err := w.Write(buf); err != nil {
+		return exception.InternalError("could not write the error document: %w", err)
+	}
 
-	return werr
+	return nil
 }
 
 func appendJSONIntField(buf []byte, key string, v int) []byte {
@@ -363,18 +365,49 @@ const hexDigits = "0123456789abcdef"
 const (
 	swarLo = 0x0101010101010101
 	swarHi = 0x8080808080808080
+	// swarWidth is how many bytes one SWAR step tests: the bytes of a uint64.
+	swarWidth = 8
+	// firstPrintable is the lowest byte JSON takes unescaped; those below are control characters.
+	firstPrintable = 0x20
+	// A \u00XX escape writes a byte as two hex digits, one per nibble.
+	nibbleBits = 4
+	nibbleMask = 0xF
+)
+
+// Starting capacities, large enough that the documents rarely grow.
+const (
+	jsonErrorDocumentSize  = 256
+	sarifErrorDocumentSize = 512
+	// typicalReportedRules is how many distinct rules a run usually reports.
+	typicalReportedRules = 16
 )
 
 // plainJSONWord reports whether 8 bytes need no JSON escaping and are all ASCII: no control
 // character, quote or backslash. It tests the 8 bytes at once (SWAR).
 func plainJSONWord(x uint64) bool {
-	ctrl := (x - swarLo*0x20) & ^x & swarHi
+	ctrl := (x - swarLo*firstPrintable) & ^x & swarHi
 	q := x ^ (swarLo * '"')
 	quote := (q - swarLo) & ^q & swarHi
 	b := x ^ (swarLo * '\\')
 	backslash := (b - swarLo) & ^b & swarHi
 
 	return (ctrl | quote | backslash | x&swarHi) == 0
+}
+
+// appendEscapedASCII appends the JSON escape of an ASCII byte that cannot appear as is.
+func appendEscapedASCII(buf []byte, c byte) []byte {
+	switch c {
+	case '"', '\\':
+		return append(buf, '\\', c)
+	case '\n':
+		return append(buf, '\\', 'n')
+	case '\r':
+		return append(buf, '\\', 'r')
+	case '\t':
+		return append(buf, '\\', 't')
+	default:
+		return append(buf, '\\', 'u', '0', '0', hexDigits[c>>nibbleBits], hexDigits[c&nibbleMask])
+	}
 }
 
 // appendJSONString appends s as a JSON string. It escapes quotes, backslashes and control
@@ -386,8 +419,8 @@ func appendJSONString(buf []byte, s string) []byte {
 	i := 0
 
 	for i < len(s) {
-		for i+8 <= len(s) && plainJSONWord(*(*uint64)(unsafe.Pointer(unsafe.StringData(s[i:])))) {
-			i += 8
+		for i+swarWidth <= len(s) && plainJSONWord(*(*uint64)(unsafe.Pointer(unsafe.StringData(s[i:])))) {
+			i += swarWidth
 		}
 
 		if i >= len(s) {
@@ -397,26 +430,12 @@ func appendJSONString(buf []byte, s string) []byte {
 		c := s[i]
 
 		if c < utf8.RuneSelf {
-			if c >= 0x20 && c != '"' && c != '\\' {
+			if c >= firstPrintable && c != '"' && c != '\\' {
 				i++
 				continue
 			}
 
-			buf = append(buf, s[start:i]...)
-
-			switch c {
-			case '"', '\\':
-				buf = append(buf, '\\', c)
-			case '\n':
-				buf = append(buf, '\\', 'n')
-			case '\r':
-				buf = append(buf, '\\', 'r')
-			case '\t':
-				buf = append(buf, '\\', 't')
-			default:
-				buf = append(buf, '\\', 'u', '0', '0', hexDigits[c>>4], hexDigits[c&0xF])
-			}
-
+			buf = appendEscapedASCII(append(buf, s[start:i]...), c)
 			i++
 			start = i
 
@@ -432,7 +451,7 @@ func appendJSONString(buf []byte, s string) []byte {
 			start = i + size
 		case r == '\u2028' || r == '\u2029':
 			buf = append(buf, s[start:i]...)
-			buf = append(buf, '\\', 'u', '2', '0', '2', hexDigits[r&0xF])
+			buf = append(buf, '\\', 'u', '2', '0', '2', hexDigits[r&nibbleMask])
 			start = i + size
 		}
 
@@ -449,11 +468,48 @@ func appendJSONString(buf []byte, s string) []byte {
 // writeSARIF writes a SARIF 2.1.0 log for code scanning. Fixed issues are left out, rules
 // list only the rules that reported, and columns are UTF-16 code units as SARIF requires.
 func writeSARIF(w io.Writer, r *report) error {
-	index := make([]int32, len(ruleOutputs)+1) // rule id -> ruleIndex+1; last slot: unknown ids
-	ids := make([]uint16, 0, 16)
+	index, ids := sarifRuleIndex(r.issues)
+
+	out := newSink(w)
+	out.buf = appendSARIFHeader(out.buf, r.base)
+	out.buf = appendSARIFRules(out.buf, ids)
+	out.buf = append(out.buf, `]}},"columnKind":"utf16CodeUnits","results":[`...)
+
+	results := sarifResults{
+		index: index,
+		cols:  utf16Columns{sources: r.sources},
+		paths: relPaths{base: r.base},
+	}
+	first := true
 
 	for i := range r.issues {
 		issue := &r.issues[i]
+		if issue.WasFixed() {
+			continue
+		}
+
+		if !first {
+			out.buf = append(out.buf, ',')
+		}
+
+		first = false
+		out.buf = results.appendResult(out.buf, issue)
+		out.spill()
+	}
+
+	out.buf = append(out.buf, "\n],\"invocations\":[{\"executionSuccessful\":true}]}]}\n"...)
+
+	return out.close()
+}
+
+// sarifRuleIndex lists the rules that reported, by name, and maps each rule id (the slot
+// past the table: unknown ids) to its place in that list.
+func sarifRuleIndex(issues []rules.Issue) ([]int32, []uint16) {
+	index := make([]int32, len(ruleOutputs)+1)
+	ids := make([]uint16, 0, typicalReportedRules)
+
+	for i := range issues {
+		issue := &issues[i]
 		if issue.WasFixed() {
 			continue
 		}
@@ -473,87 +529,75 @@ func writeSARIF(w io.Writer, r *report) error {
 		index[id] = int32(i)
 	}
 
-	out := newSink(w)
-	out.buf = appendSARIFHeader(out.buf, r.base)
+	return index, ids
+}
 
+func appendSARIFRules(buf []byte, ids []uint16) []byte {
 	for i, id := range ids {
 		if i > 0 {
-			out.buf = append(out.buf, ',')
+			buf = append(buf, ',')
 		}
 
 		rule := sarifRule(id)
 
-		out.buf = append(out.buf, `{"id":`...)
-		out.buf = append(out.buf, rule.jsonName...)
-		out.buf = append(out.buf, `,"helpUri":`...)
-		out.buf = append(out.buf, rule.jsonDocs...)
-		out.buf = append(out.buf, `,"properties":{"serenityId":`...)
-		out.buf = strconv.AppendUint(out.buf, uint64(id), 10)
-		out.buf = append(out.buf, `}}`...)
-	}
-
-	out.buf = append(out.buf, `]}},"columnKind":"utf16CodeUnits","results":[`...)
-
-	cols := utf16Columns{sources: r.sources}
-	paths := relPaths{base: r.base}
-	var uri []byte
-	var uriFor string
-	var msg []byte
-	first := true
-
-	for i := range r.issues {
-		issue := &r.issues[i]
-		if issue.WasFixed() {
-			continue
-		}
-
-		if !first {
-			out.buf = append(out.buf, ',')
-		}
-
-		first = false
-
-		if issue.Path != uriFor || uri == nil {
-			uriFor = issue.Path
-			uri = appendSARIFArtifact(uri[:0], paths.of(issue.Path), issue.Path)
-		}
-
-		slot := min(int(issue.ID), len(ruleOutputs))
-		rule := sarifRule(uint16(slot))
-		start, end := issueSpan(issue)
-		buf := out.buf
-
-		buf = append(buf, "\n"+`{"ruleId":`...)
+		buf = append(buf, `{"id":`...)
 		buf = append(buf, rule.jsonName...)
-		buf = append(buf, `,"ruleIndex":`...)
-		buf = strconv.AppendInt(buf, int64(index[slot]), 10)
-		buf = append(buf, `,"level":"`...)
-		buf = append(buf, sarifLevel(issue.Severity)...)
-
-		msg = rules.AppendMessage(msg[:0], issue)
-		buf = append(buf, `","message":{"text":`...)
-		buf = appendJSONString(buf, unsafe.String(unsafe.SliceData(msg), len(msg)))
-		buf = append(buf, `},"locations":[{"physicalLocation":{"artifactLocation":`...)
-		buf = append(buf, uri...)
-		buf = append(buf, `,"region":{"startLine":`...)
-		buf = strconv.AppendUint(buf, uint64(issue.Line), 10)
-		buf = append(buf, `,"startColumn":`...)
-		buf = strconv.AppendInt(buf, int64(cols.convert(issue.Path, int(issue.Line), start)), 10)
-
-		if end > 0 {
-			buf = append(buf, `,"endColumn":`...)
-			buf = strconv.AppendInt(buf, int64(cols.convert(issue.Path, int(issue.Line), end)), 10)
-		}
-
-		buf = append(buf, `}}}],"properties":{"fix":"`...)
-		buf = append(buf, fixState(issue)...)
-		out.buf = append(buf, `"}}`...)
-		out.spill()
+		buf = append(buf, `,"helpUri":`...)
+		buf = append(buf, rule.jsonDocs...)
+		buf = append(buf, `,"properties":{"serenityId":`...)
+		buf = strconv.AppendUint(buf, uint64(id), 10)
+		buf = append(buf, `}}`...)
 	}
 
-	out.buf = append(out.buf, "\n],\"invocations\":[{\"executionSuccessful\":true}]}]}\n"...)
+	return buf
+}
 
-	return out.close()
+// sarifResults writes SARIF results. It keeps the artifact location of the last path and a
+// message buffer between issues, as consecutive issues mostly share a file.
+type sarifResults struct {
+	index  []int32
+	cols   utf16Columns
+	paths  relPaths
+	uri    []byte
+	uriFor string
+	msg    []byte
+}
+
+func (s *sarifResults) appendResult(buf []byte, issue *rules.Issue) []byte {
+	if issue.Path != s.uriFor || s.uri == nil {
+		s.uriFor = issue.Path
+		s.uri = appendSARIFArtifact(s.uri[:0], s.paths.of(issue.Path), issue.Path)
+	}
+
+	slot := min(int(issue.ID), len(ruleOutputs))
+	start, end := issueSpan(issue)
+
+	buf = append(buf, "\n"+`{"ruleId":`...)
+	buf = append(buf, sarifRule(uint16(slot)).jsonName...)
+	buf = append(buf, `,"ruleIndex":`...)
+	buf = strconv.AppendInt(buf, int64(s.index[slot]), 10)
+	buf = append(buf, `,"level":"`...)
+	buf = append(buf, sarifLevel(issue.Severity)...)
+
+	s.msg = rules.AppendMessage(s.msg[:0], issue)
+	buf = append(buf, `","message":{"text":`...)
+	buf = appendJSONString(buf, unsafe.String(unsafe.SliceData(s.msg), len(s.msg)))
+	buf = append(buf, `},"locations":[{"physicalLocation":{"artifactLocation":`...)
+	buf = append(buf, s.uri...)
+	buf = append(buf, `,"region":{"startLine":`...)
+	buf = strconv.AppendUint(buf, uint64(issue.Line), 10)
+	buf = append(buf, `,"startColumn":`...)
+	buf = strconv.AppendInt(buf, int64(s.cols.convert(issue.Path, int(issue.Line), start)), 10)
+
+	if end > 0 {
+		buf = append(buf, `,"endColumn":`...)
+		buf = strconv.AppendInt(buf, int64(s.cols.convert(issue.Path, int(issue.Line), end)), 10)
+	}
+
+	buf = append(buf, `}}}],"properties":{"fix":"`...)
+	buf = append(buf, fixState(issue)...)
+
+	return append(buf, `"}}`...)
 }
 
 // sarifRule returns the rule for a SARIF slot; the slot past the table holds unknown ids.
@@ -567,9 +611,10 @@ func sarifRule(slot uint16) *ruleOutput {
 
 // writeSARIFError writes a SARIF log with no results whose invocation reports err.
 func writeSARIFError(w io.Writer, err error, base string) error {
-	buf := make([]byte, 0, 512)
+	buf := make([]byte, 0, sarifErrorDocumentSize)
 	buf = appendSARIFHeader(buf, base)
-	buf = append(buf, `]}},"results":[],"invocations":[{"executionSuccessful":false,"toolExecutionNotifications":[{"level":"error","message":{"text":`...)
+	buf = append(buf, `]}},"results":[],"invocations":[{"executionSuccessful":false,`...)
+	buf = append(buf, `"toolExecutionNotifications":[{"level":"error","message":{"text":`...)
 	buf = appendJSONString(buf, exception.Message(err))
 	buf = append(buf, `},"properties":{"kind":`...)
 	buf = appendJSONString(buf, exception.Kind(err))
@@ -580,9 +625,11 @@ func writeSARIFError(w io.Writer, err error, base string) error {
 	}
 
 	buf = append(buf, "}}]}]}]}\n"...)
-	_, werr := w.Write(buf)
+	if _, err := w.Write(buf); err != nil {
+		return exception.InternalError("could not write the error document: %w", err)
+	}
 
-	return werr
+	return nil
 }
 
 // appendSARIFHeader opens the log, the run and the driver's rules array.
@@ -689,7 +736,7 @@ func (c *utf16Columns) convert(path string, line, col int) int {
 
 func isASCII(s string) bool {
 	i := 0
-	for ; i+8 <= len(s); i += 8 {
+	for ; i+swarWidth <= len(s); i += swarWidth {
 		if *(*uint64)(unsafe.Pointer(unsafe.StringData(s[i:])))&swarHi != 0 {
 			return false
 		}

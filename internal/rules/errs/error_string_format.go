@@ -24,69 +24,72 @@ func (r *ErrorStringFormatRule) Targets() []ast.Node {
 }
 
 func (r *ErrorStringFormatRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.ShouldStop != nil && runner.ShouldStop() {
+	if runner.Stopped() {
 		return
 	}
 
-	if runner.ReachedMax() {
+	for _, res := range node.(*ast.ReturnStmt).Results {
+		if lit, msg, ok := errorMessageLiteral(res); ok {
+			r.check(runner, lit, msg)
+		}
+	}
+}
+
+// errorMessageLiteral returns the string literal an error constructor in a return gets as its
+// message, with its value.
+func errorMessageLiteral(res ast.Expr) (*ast.BasicLit, string, bool) {
+	call, ok := res.(*ast.CallExpr)
+	if !ok || len(call.Args) == 0 || !isErrorConstructor(call) {
+		return nil, "", false
+	}
+
+	lit, ok := call.Args[0].(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return nil, "", false
+	}
+
+	msg, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		return nil, "", false
+	}
+
+	return lit, msg, true
+}
+
+func (r *ErrorStringFormatRule) check(runner *rules.Runner, lit *ast.BasicLit, msg string) {
+	capitalized := startsCapitalized(runner.File, msg)
+	punctuated := endsWithPunctuation(msg)
+
+	if !capitalized && !punctuated {
 		return
 	}
 
-	ret := node.(*ast.ReturnStmt)
+	var problems uint32
+	if capitalized {
+		problems |= rules.ErrorStringCapitalized
+	}
+	if punctuated {
+		problems |= rules.ErrorStringPunctuated
+	}
 
-	for _, res := range ret.Results {
-		call, ok := res.(*ast.CallExpr)
-		if !ok || len(call.Args) == 0 || !isErrorConstructor(call) {
-			continue
-		}
+	issue := rules.Issue{
+		ArgStr1:  rules.PackContext2(msg, rules.CurrentFunctionName(runner)),
+		ArgInt1:  problems,
+		ID:       rules.ErrorStringFormatID,
+		Severity: r.Severity,
+	}
 
-		lit, ok := call.Args[0].(*ast.BasicLit)
-		if !ok || lit.Kind != token.STRING {
-			continue
-		}
+	fixed, canFix := fixErrorLiteral(lit.Value, capitalized, punctuated)
 
-		msg, err := strconv.Unquote(lit.Value)
-		if err != nil {
-			continue
-		}
-
-		capitalized := startsCapitalized(runner.File, msg)
-		punctuated := endsWithPunctuation(msg)
-
-		if !capitalized && !punctuated {
-			continue
-		}
-
-		var problems uint32
-		if capitalized {
-			problems |= rules.ErrorStringCapitalized
-		}
-		if punctuated {
-			problems |= rules.ErrorStringPunctuated
-		}
-
-		issue := rules.Issue{
-			ArgStr1:  rules.PackContext2(msg, rules.CurrentFunctionName(runner)),
-			ArgInt1:  problems,
-			ID:       rules.ErrorStringFormatID,
-			Severity: r.Severity,
-		}
-
-		fixed, canFix := fixErrorLiteral(lit.Value, capitalized, punctuated)
-
-		if canFix && runner.CanFix(rules.ErrorStringFormatID, lit.Pos()) {
-			lit.Value = fixed
-			runner.Modified = true
-			runner.ReportFixed(lit.Pos(), issue)
-
-			continue
-		}
-
-		if canFix {
-			runner.ReportFixable(lit.Pos(), issue)
-		} else {
-			runner.Report(lit.Pos(), issue)
-		}
+	switch {
+	case canFix && runner.CanFix(rules.ErrorStringFormatID, lit.Pos()):
+		lit.Value = fixed
+		runner.Modified = true
+		runner.ReportFixed(lit.Pos(), issue)
+	case canFix:
+		runner.ReportFixable(lit.Pos(), issue)
+	default:
+		runner.Report(lit.Pos(), issue)
 	}
 }
 
@@ -154,7 +157,7 @@ func declaresTopLevel(file *ast.File, name string) bool {
 // trailing punctuation byte in the source is always a literal character. It reports false
 // when the fix would leave an empty message or the first letter is written as an escape.
 func fixErrorLiteral(raw string, lower, trim bool) (string, bool) {
-	if len(raw) < 2 {
+	if len(raw) < len(`""`) { // shorter than its own quotes
 		return raw, false
 	}
 

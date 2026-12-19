@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/rules"
@@ -70,5 +71,34 @@ func TestApplyRecommendedPersistsMutations(t *testing.T) {
 
 	if cfg.Linter.Rules.Complexity == nil || !cfg.Linter.Rules.Complexity.Use {
 		t.Fatal("expected complexity recommendations to be enabled")
+	}
+}
+
+func TestReadChecksRuleExcludesAndSetsRoot(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "serenity.json")
+
+	write := func(exclude string) {
+		t.Helper()
+		data := `{"linter":{"use":true,"rules":{"bestPractices":{"use":true,` +
+			`"noMagicNumbers":{"severity":"warn","exclude":["` + exclude + `"]}}}}}`
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write("**/*_test.go")
+	cfg, err := Read(path)
+	if err != nil {
+		t.Fatalf("a valid exclude was rejected: %v", err)
+	}
+	if cfg.Root != dir {
+		t.Fatalf("Root = %q, want the config's directory %q", cfg.Root, dir)
+	}
+
+	write("gen/[a-")
+	_, err = Read(path)
+	if err == nil || !strings.Contains(err.Error(), "linter.rules.bestPractices.noMagicNumbers.exclude") {
+		t.Fatalf("a malformed exclude must fail and name its key, got %v", err)
 	}
 }

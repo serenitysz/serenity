@@ -59,7 +59,7 @@ func direct() {
 		},
 	}
 
-	l := New(false, false, cfg, 0, 0)
+	l := New(cfg, Options{})
 	issues, err := l.ProcessPath(path)
 	if err != nil {
 		t.Fatalf("ProcessPath failed: %v", err)
@@ -96,8 +96,10 @@ import "context"
 type Widget struct{}
 
 func Handle(name string, ctx context.Context) {
-	buf := make([]byte, len(name))
-	_ = buf
+	buf := make([]byte, 0)
+	for i := range name {
+		buf = append(buf, name[i])
+	}
 
 	count := 0
 	count += 1
@@ -139,7 +141,7 @@ func Handle(name string, ctx context.Context) {
 		},
 	}
 
-	l := New(false, false, cfg, 0, 0)
+	l := New(cfg, Options{})
 	issues, err := l.ProcessPath(path)
 	if err != nil {
 		t.Fatalf("ProcessPath failed: %v", err)
@@ -212,7 +214,7 @@ func touch() {
 		},
 	}
 
-	l := New(false, false, cfg, 0, 0)
+	l := New(cfg, Options{})
 	issues, err := l.ProcessPath(dir)
 	if err != nil {
 		t.Fatalf("ProcessPath failed: %v", err)
@@ -280,7 +282,7 @@ func keep() { report++   }
 		},
 	}
 
-	l := New(false, false, cfg, 0, 0)
+	l := New(cfg, Options{})
 
 	firstIssues, err := l.ProcessPath(path)
 	if err != nil {
@@ -343,7 +345,7 @@ func keep() {}
 		},
 	}
 
-	l := New(false, false, cfg, 0, 0)
+	l := New(cfg, Options{})
 
 	if _, err := l.ProcessPath(path); err != nil {
 		t.Fatalf("warm-up ProcessPath failed: %v", err)
@@ -402,7 +404,7 @@ var report = 7
 		},
 	}
 
-	l := New(false, false, cfg, 0, 0)
+	l := New(cfg, Options{})
 
 	firstIssues, err := l.ProcessPath(path)
 	if err != nil {
@@ -497,7 +499,7 @@ func TestProcessPath_WriteIgnoresMaxIssuesAndFixesAllFiles(t *testing.T) {
 		},
 	}
 
-	writeRun := New(true, false, cfg, 1, 0)
+	writeRun := New(cfg, Options{Write: true, MaxIssues: 1})
 	issues, err := writeRun.ProcessPath(dir)
 	if err != nil {
 		t.Fatalf("write ProcessPath failed: %v", err)
@@ -507,7 +509,7 @@ func TestProcessPath_WriteIgnoresMaxIssuesAndFixesAllFiles(t *testing.T) {
 		t.Fatalf("expected write run to report %d issues before applying fixes, got %d", packageCount, len(issues))
 	}
 
-	readRun := New(false, false, cfg, 1, 0)
+	readRun := New(cfg, Options{MaxIssues: 1})
 	followUp, err := readRun.ProcessPath(dir)
 	if err != nil {
 		t.Fatalf("follow-up ProcessPath failed: %v", err)
@@ -562,7 +564,7 @@ func TestProcessPath_MaxIssuesUsesStableTraversalOrder(t *testing.T) {
 	expectedPath := filepath.Join(dir, "pkg001", "sample.go")
 
 	for i := 0; i < 12; i++ {
-		l := New(false, false, cfg, 1, 0)
+		l := New(cfg, Options{MaxIssues: 1})
 		issues, err := l.ProcessPath(dir)
 		if err != nil {
 			t.Fatalf("ProcessPath failed on iteration %d: %v", i, err)
@@ -587,7 +589,10 @@ func TestProcessPath_WriteAppliesSafeAutofixes(t *testing.T) {
 	src := `package sample
 
 func Handle(flag bool, items []int) bool {
-	buf := make([]int, len(items))
+	buf := []int{}
+	for _, item := range items {
+		buf = append(buf, item)
+	}
 	_ = buf
 
 	count := 0
@@ -626,7 +631,7 @@ func Handle(flag bool, items []int) bool {
 		},
 	}
 
-	l := New(true, false, cfg, 0, 0)
+	l := New(cfg, Options{Write: true})
 	issues, err := l.ProcessPath(path)
 	if err != nil {
 		t.Fatalf("ProcessPath failed: %v", err)
@@ -648,7 +653,7 @@ func Handle(flag bool, items []int) bool {
 	}
 
 	got := string(data)
-	if !strings.Contains(got, "make([]int, len(items), len(items))") {
+	if !strings.Contains(got, "buf := make([]int, 0, len(items))") {
 		t.Fatalf("expected slice capacity autofix, got:\n%s", got)
 	}
 	if !strings.Contains(got, "count++") {
@@ -694,7 +699,7 @@ func Handle(name string, ctx context.Context, count int) {
 		},
 	}
 
-	safeRun := New(true, false, cfg, 0, 0)
+	safeRun := New(cfg, Options{Write: true})
 	safeIssues, err := safeRun.ProcessPath(path)
 	if err != nil {
 		t.Fatalf("safe ProcessPath failed: %v", err)
@@ -718,7 +723,7 @@ func Handle(name string, ctx context.Context, count int) {
 		t.Fatalf("expected signature to remain unchanged without --unsafe, got:\n%s", string(data))
 	}
 
-	unsafeRun := New(true, true, cfg, 0, 0)
+	unsafeRun := New(cfg, Options{Write: true, Unsafe: true})
 	unsafeIssues, err := unsafeRun.ProcessPath(path)
 	if err != nil {
 		t.Fatalf("unsafe ProcessPath failed: %v", err)

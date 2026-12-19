@@ -282,7 +282,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 		}
 
 		b.StopTimer()
-		reportBenchmarkMetrics(b, fixture.byteCount, len(fixture.loadedInputs), 1, len(fixture.issues))
+		reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: len(fixture.loadedInputs), packages: 1, issues: len(fixture.issues)})
 	})
 
 	b.Run("validate-header", func(b *testing.B) {
@@ -304,7 +304,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 		}
 
 		b.StopTimer()
-		reportBenchmarkMetrics(b, fixture.byteCount, len(fixture.probedInputs), 1, header.IssueCount)
+		reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: len(fixture.probedInputs), packages: 1, issues: header.IssueCount})
 	})
 
 	b.Run("load-hot/unlimited", func(b *testing.B) {
@@ -326,7 +326,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 		}
 
 		b.StopTimer()
-		reportBenchmarkMetrics(b, fixture.byteCount, len(fixture.probedInputs), 1, len(issues))
+		reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: len(fixture.probedInputs), packages: 1, issues: len(issues)})
 	})
 
 	b.Run("load-hot/limit-32", func(b *testing.B) {
@@ -348,7 +348,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 		}
 
 		b.StopTimer()
-		reportBenchmarkMetrics(b, fixture.byteCount, len(fixture.probedInputs), 1, len(issues))
+		reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: len(fixture.probedInputs), packages: 1, issues: len(issues)})
 	})
 
 	b.Run("decode/unlimited", func(b *testing.B) {
@@ -370,7 +370,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 		}
 
 		b.StopTimer()
-		reportBenchmarkMetrics(b, fixture.byteCount, len(fixture.probedInputs), 1, len(issues))
+		reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: len(fixture.probedInputs), packages: 1, issues: len(issues)})
 	})
 
 	b.Run("decode/limit-32", func(b *testing.B) {
@@ -392,7 +392,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 		}
 
 		b.StopTimer()
-		reportBenchmarkMetrics(b, fixture.byteCount, len(fixture.probedInputs), 1, len(issues))
+		reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: len(fixture.probedInputs), packages: 1, issues: len(issues)})
 	})
 }
 
@@ -419,7 +419,7 @@ func BenchmarkWalkPackagesMatrix(b *testing.B) {
 					}
 
 					cfg := newBenchmarkConfig(benchmarkRuleModeStrict, runtime.GOMAXPROCS(0), cacheEnabled)
-					l := New(false, false, cfg, 0, 0)
+					l := New(cfg, Options{})
 
 					b.ReportAllocs()
 					b.SetBytes(corpus.totalBytes)
@@ -432,17 +432,15 @@ func BenchmarkWalkPackagesMatrix(b *testing.B) {
 						jobCount = 0
 						fileCount = 0
 
-						if err := l.walkPackages(corpus.root, nil, func(job PackageJob) bool {
+						l.walkPackages(corpus.root, nil, func(job PackageJob) bool {
 							jobCount++
 							fileCount += len(job.files)
 							return true
-						}); err != nil {
-							b.Fatalf("walkPackages failed: %v", err)
-						}
+						})
 					}
 
 					b.StopTimer()
-					reportBenchmarkMetrics(b, corpus.totalBytes, fileCount, jobCount, 0)
+					reportBenchmarkMetrics(b, benchmarkWork{bytes: corpus.totalBytes, files: fileCount, packages: jobCount, issues: 0})
 				})
 			}
 		})
@@ -458,7 +456,7 @@ func runProcessPathScenario(b *testing.B, corpus benchmarkCorpus, scenario proce
 	}
 
 	cfg := newBenchmarkConfig(scenario.ruleMode, scenario.workers, scenario.cache)
-	l := New(false, false, cfg, scenario.maxIssues, 0)
+	l := New(cfg, Options{MaxIssues: scenario.maxIssues})
 
 	targetPath, fileCount, packageCount, byteCount := corpus.target(scenario.target)
 	expectedIssues := -1
@@ -496,7 +494,7 @@ func runProcessPathScenario(b *testing.B, corpus benchmarkCorpus, scenario proce
 	}
 
 	b.StopTimer()
-	reportBenchmarkMetrics(b, byteCount, fileCount, packageCount, expectedIssues)
+	reportBenchmarkMetrics(b, benchmarkWork{bytes: byteCount, files: fileCount, packages: packageCount, issues: expectedIssues})
 }
 
 func prepareAnalyzeFixture(b *testing.B, spec benchmarkCorpusSpec, scenario analyzeBenchmarkScenario) analyzeFixture {
@@ -504,7 +502,7 @@ func prepareAnalyzeFixture(b *testing.B, spec benchmarkCorpusSpec, scenario anal
 
 	corpus := writeBenchmarkCorpus(b, spec)
 	cfg := newBenchmarkConfig(scenario.ruleMode, 1, false)
-	l := New(false, false, cfg, scenario.maxIssues, 0)
+	l := New(cfg, Options{MaxIssues: scenario.maxIssues})
 
 	inputs, err := loadPackageInputs(corpus.packageFiles[0])
 	if err != nil {
@@ -568,7 +566,7 @@ func runAnalyzeBenchmark(b *testing.B, fixture analyzeFixture, maxIssues int) {
 	}
 
 	b.StopTimer()
-	reportBenchmarkMetrics(b, fixture.byteCount, fixture.fileCount, 1, expectedIssues)
+	reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: fixture.fileCount, packages: 1, issues: expectedIssues})
 }
 
 func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
@@ -578,7 +576,7 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 	b.Setenv("SERENITY_CACHE_DIR", filepath.Join(b.TempDir(), "cache"))
 
 	cfg := newBenchmarkConfig(benchmarkRuleModeStrict, 1, true)
-	l := New(false, false, cfg, 0, 0)
+	l := New(cfg, Options{})
 
 	loadedInputs, err := loadPackageInputs(corpus.packageFiles[0])
 	if err != nil {
@@ -590,7 +588,12 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 		b.Fatal("expected cache benchmark package to parse without errors")
 	}
 
-	issues, err := l.analyzePackage(pkgFiles, pkgPaths, fset, suppressions, 0, nil)
+	issues, err := l.analyzePackage(AnalysisParams{
+		pkgFiles:     pkgFiles,
+		pkgPaths:     pkgPaths,
+		fset:         fset,
+		suppressions: suppressions,
+	})
 	if err != nil {
 		b.Fatalf("analyzePackage failed: %v", err)
 	}
@@ -644,8 +647,18 @@ func clonePackageInputs(inputs []packageInput) []packageInput {
 	return cloned
 }
 
-func reportBenchmarkMetrics(b *testing.B, byteCount int64, fileCount int, packageCount int, issueCount int) {
+// benchmarkWork is what one benchmark operation goes through.
+type benchmarkWork struct {
+	bytes    int64
+	files    int
+	packages int
+	issues   int
+}
+
+func reportBenchmarkMetrics(b *testing.B, work benchmarkWork) {
 	b.Helper()
+
+	byteCount, fileCount, packageCount, issueCount := work.bytes, work.files, work.packages, work.issues
 
 	if byteCount > 0 {
 		b.ReportMetric(float64(byteCount), "source-bytes/op")
@@ -727,7 +740,7 @@ func writeBenchmarkCorpus(b *testing.B, spec benchmarkCorpusSpec) benchmarkCorpu
 	return corpus
 }
 
-func (c benchmarkCorpus) target(kind string) (string, int, int, int64) {
+func (c benchmarkCorpus) target(kind string) (path string, files, packages int, size int64) {
 	if kind == "file" {
 		return c.singleFile, 1, 1, c.singleFileSize
 	}

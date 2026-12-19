@@ -21,7 +21,7 @@ func readFileStamp(info os.FileInfo) fileStamp {
 	}
 
 	return fileStamp{
-		ChangeTimeUnixNano: stat.Ctim.Sec*1e9 + stat.Ctim.Nsec,
+		ChangeTimeUnixNano: stat.Ctim.Nano(),
 		Device:             uint64(stat.Dev),
 		Inode:              uint64(stat.Ino),
 		FastPathSupported:  true,

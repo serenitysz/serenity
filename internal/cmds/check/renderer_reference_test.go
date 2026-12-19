@@ -134,7 +134,7 @@ func TestFrameHelpersMatchReference(t *testing.T) {
 		window := frameWindowState{startColumn: rng.IntN(120), endColumn: rng.IntN(200)}
 		cutLeft, cutRight := rng.IntN(2) == 0, rng.IntN(2) == 0
 
-		got := string(appendCroppedLine(nil, line, window, cutLeft, cutRight))
+		got := string(appendCroppedLine(nil, cutPiece{text: line, left: cutLeft, right: cutRight}, window))
 		want := perByteValid(refCropExpandedLine(expanded, window, cutLeft, cutRight))
 
 		if got != want {

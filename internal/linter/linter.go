@@ -23,7 +23,19 @@ type Linter struct {
 	commentsOnDemand bool
 }
 
-func New(write, unsafe bool, config *rules.LinterOptions, maxIssues int, maxFileSize int64) *Linter {
+// Options are a run's settings that do not come from the config file.
+type Options struct {
+	// Write applies safe fixes; with Unsafe, unsafe fixes too.
+	Write  bool
+	Unsafe bool
+	// MaxIssues stops the run after that many issues; 0 means no limit.
+	MaxIssues int
+	// MaxFileSize skips larger files; 0 means no limit.
+	MaxFileSize int64
+}
+
+func New(config *rules.LinterOptions, opts Options) *Linter {
+	write, unsafe, maxIssues, maxFileSize := opts.Write, opts.Unsafe, opts.MaxIssues, opts.MaxFileSize
 	workers := runtime.GOMAXPROCS(0)
 	activeRules := BuildActiveRules(config)
 	autofix := write || config.ShouldAutofix()

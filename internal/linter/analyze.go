@@ -19,13 +19,19 @@ type visitFrame struct {
 	enteredConst  bool
 }
 
+// Starting capacities: issues a file usually has, and how deep its syntax tree usually nests.
+const (
+	issuesPerFileHint = 8
+	nestingHint       = 64
+)
+
 func (l *Linter) Analyze(params AnalysisParams) ([]rules.Issue, error) {
 	constCandidates := l.buildConstCandidates(params)
 	n := len(params.pkgFiles)
 
 	// A limited run stops after the first issues in file order, so it stays sequential.
 	if params.shouldStop != nil {
-		allIssues := make([]rules.Issue, 0, n*8)
+		allIssues := make([]rules.Issue, 0, n*issuesPerFileHint)
 
 		for i := range n {
 			issues, err := l.analyzeFile(params, i, constCandidates, len(allIssues))
@@ -75,10 +81,12 @@ func fileSize(params AnalysisParams, i int) int {
 // analyzeFile runs the rules on one file, applies its suppressions and writes it back when a
 // fix changed it. prior is how many issues earlier files of the package reported, for the
 // issue limit.
-func (l *Linter) analyzeFile(params AnalysisParams, i int, constCandidates map[*ast.Ident]struct{}, prior int) ([]rules.Issue, error) {
+func (l *Linter) analyzeFile(
+	params AnalysisParams, i int, constCandidates map[*ast.Ident]struct{}, prior int,
+) ([]rules.Issue, error) {
 	file := params.pkgFiles[i]
 	filePath := params.pkgPaths[i]
-	issues := make([]rules.Issue, 0, FINAL_FILE_ISSUE_CAP)
+	issues := make([]rules.Issue, 0, finalFileIssueCap)
 	suppressions := params.suppressions[filePath]
 
 	runner := rules.Runner{
@@ -102,7 +110,7 @@ func (l *Linter) analyzeFile(params AnalysisParams, i int, constCandidates map[*
 		}
 	}
 
-	l.runFile(&runner, file, params.rules)
+	l.runFile(&runner, file, params.rules.ForFile(filePath))
 	runner.FinishWalk()
 
 	issues = rules.ApplySuppressions(filePath, issues, suppressions)
@@ -122,20 +130,27 @@ func (l *Linter) analyzeFile(params AnalysisParams, i int, constCandidates map[*
 		return issues, exception.InternalError("could not format %q after applying fixes: %w", filePath, err)
 	}
 
-	if err := os.WriteFile(filePath, buf.Bytes(), DEFAULT_FILE_MODE); err != nil {
+	if err := os.WriteFile(filePath, buf.Bytes(), defaultFileMode); err != nil {
 		return issues, exception.InternalError("could not write %q after applying fixes: %w", filePath, err)
 	}
 
 	return issues, nil
 }
 
+// runFile runs the active rules on every node of file, keeping runner's view of the
+// ancestors and of the enclosing function in step with the walk.
+//
+// It stays one closure: ast.Inspect calls it for every node, and moving its paths into
+// helpers (a method value, or calls on leaving a node) made BenchmarkAnalyzeMatrix 2 to 10%
+// slower.
+// @serenity-ignore max-func-lines: the per-node walk, kept whole for speed (see above)
 func (l *Linter) runFile(runner *rules.Runner, file *ast.File, active *ActiveRules) {
 	if active == nil {
 		return
 	}
 
-	stack := make([]visitFrame, 0, 64)
-	nodeStack := make([]ast.Node, 0, 64)
+	stack := make([]visitFrame, 0, nestingHint)
+	nodeStack := make([]ast.Node, 0, nestingHint)
 
 	ast.Inspect(file, func(n ast.Node) bool {
 		if n == nil {

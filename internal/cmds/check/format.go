@@ -77,7 +77,7 @@ func resolveOutputs(flags []string) ([]outputSpec, error) {
 }
 
 func parseOutputs(values []string, source string) ([]outputSpec, error) {
-	specs := make([]outputSpec, 0, 2)
+	specs := make([]outputSpec, 0, len(values))
 
 	for _, value := range values {
 		for item := range strings.SplitSeq(value, ",") {

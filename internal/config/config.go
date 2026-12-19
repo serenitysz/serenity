@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 
@@ -25,7 +26,10 @@ func Read(path string) (*rules.LinterOptions, error) {
 	ext := strings.ToLower(filepath.Ext(path))
 
 	if ext == "" {
-		return nil, exception.WithHint(exception.ConfigError("config file %q has no extension", path), "use serenity.json, serenity.yaml, serenity.yml or serenity.toml")
+		return nil, exception.WithHint(
+			exception.ConfigError("config file %q has no extension", path),
+			"use serenity.json, serenity.yaml, serenity.yml or serenity.toml",
+		)
 	}
 
 	var cfg rules.LinterOptions
@@ -42,6 +46,17 @@ func Read(path string) (*rules.LinterOptions, error) {
 			exception.ConfigError("invalid config file %q: %w", path, err),
 			"patterns use Go regular expression syntax: https://pkg.go.dev/regexp/syntax",
 		)
+	}
+
+	if err := validateExcludes(&cfg); err != nil {
+		return nil, exception.WithHint(
+			exception.ConfigError("invalid config file %q: %w", path, err),
+			"exclude patterns are globs such as **/*_test.go or internal/gen/**",
+		)
+	}
+
+	if abs, err := filepath.Abs(path); err == nil {
+		cfg.Root = filepath.Dir(abs)
 	}
 
 	return &cfg, nil
@@ -93,4 +108,44 @@ func validatePatterns(cfg *rules.LinterOptions) error {
 	}
 
 	return nil
+}
+
+// validateExcludes checks every rule's exclude globs, so a malformed one fails the run
+// instead of silently matching nothing.
+func validateExcludes(cfg *rules.LinterOptions) error {
+	groups := reflect.ValueOf(cfg.Linter.Rules)
+
+	for i := range groups.NumField() {
+		group := groups.Field(i)
+		if group.Kind() != reflect.Pointer || group.IsNil() || group.Elem().Kind() != reflect.Struct {
+			continue
+		}
+
+		for j := range group.Elem().NumField() {
+			rule := group.Elem().Field(j)
+			if rule.Kind() != reflect.Pointer || rule.IsNil() || rule.Elem().Kind() != reflect.Struct {
+				continue
+			}
+
+			exclude := rule.Elem().FieldByName("Exclude")
+			if !exclude.IsValid() || exclude.IsNil() {
+				continue
+			}
+
+			key := "linter.rules." + jsonName(groups.Type().Field(i)) + "." + jsonName(group.Elem().Type().Field(j))
+
+			for _, pattern := range *exclude.Interface().(*[]string) {
+				if err := rules.ValidateExclude(pattern); err != nil {
+					return fmt.Errorf("%s.exclude: %w", key, err)
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func jsonName(field reflect.StructField) string {
+	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+	return name
 }

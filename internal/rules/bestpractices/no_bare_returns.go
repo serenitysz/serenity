@@ -19,11 +19,7 @@ func (n *NoBareReturnsRule) Targets() []ast.Node {
 }
 
 func (n *NoBareReturnsRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.ShouldStop != nil && runner.ShouldStop() {
-		return
-	}
-
-	if runner.ReachedMax() || runner.CurrentFunc == nil || !runner.CurrentFunc.HasNamedResults {
+	if runner.CurrentFunc == nil || !runner.CurrentFunc.HasNamedResults || runner.Stopped() {
 		return
 	}
 

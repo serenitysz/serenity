@@ -32,7 +32,7 @@ func PackContext2(first, second string) string {
 	return first + messageContextSeparator + second
 }
 
-func SplitContext2(value string) (string, string) {
+func SplitContext2(value string) (first, second string) {
 	idx := strings.IndexByte(value, messageContextSeparator[0])
 	if idx < 0 {
 		return value, ""

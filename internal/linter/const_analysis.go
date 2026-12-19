@@ -96,20 +96,22 @@ func (w *constWalker) collectPackageCandidates(file *ast.File) {
 			}
 
 			for i, name := range vs.Names {
-				if !isLiteralValue(vs, i) || name.Name == "_" {
+				// Other packages can assign an exported variable, and the analysis sees one
+				// package; the linker's -X flag also sets such variables, but never constants.
+				if !isLiteralValue(vs, i) || name.Name == "_" || name.IsExported() {
 					continue
 				}
 
 				w.cands = append(w.cands, constCand{ident: name, packageLevel: true})
 
 				if w.pkgCands == nil {
-					w.pkgCands = make(map[*ast.Ident]int32, 8)
+					w.pkgCands = make(map[*ast.Ident]int32, packageVarsHint)
 				}
 
 				w.pkgCands[name] = int32(len(w.cands) - 1)
 
 				if w.pkgNames == nil {
-					w.pkgNames = make(map[string]struct{}, 8)
+					w.pkgNames = make(map[string]struct{}, packageVarsHint)
 				}
 
 				w.pkgNames[name.Name] = struct{}{}
@@ -117,6 +119,9 @@ func (w *constWalker) collectPackageCandidates(file *ast.File) {
 		}
 	}
 }
+
+// packageVarsHint is how many package-level variables a package usually declares.
+const packageVarsHint = 8
 
 func isLiteralValue(vs *ast.ValueSpec, i int) bool {
 	if i >= len(vs.Values) {
@@ -205,7 +210,7 @@ func (w *constWalker) mutate(id *ast.Ident) {
 
 	if w.isPackageName(id.Name) {
 		if w.pkgMutated == nil {
-			w.pkgMutated = make(map[string]struct{}, 8)
+			w.pkgMutated = make(map[string]struct{}, packageVarsHint)
 		}
 
 		w.pkgMutated[id.Name] = struct{}{}
@@ -324,172 +329,40 @@ func (w *constWalker) block(b *ast.BlockStmt) {
 	w.close(mark)
 }
 
-//nolint:gocyclo // One case per statement kind.
 func (w *constWalker) stmt(stmt ast.Stmt) {
 	switch s := stmt.(type) {
 	case *ast.ExprStmt:
 		w.expr(s.X)
 
 	case *ast.AssignStmt:
-		w.exprs(s.Rhs)
-
-		if s.Tok != token.DEFINE {
-			for _, lhs := range s.Lhs {
-				w.mutateExpr(lhs)
-			}
-
-			return
-		}
-
-		// x := v declares x, unless x is already declared in this very scope: then it
-		// assigns it.
-		for _, lhs := range s.Lhs {
-			id, ok := lhs.(*ast.Ident)
-			if !ok || id.Name == "_" {
-				continue
-			}
-
-			if i := w.lookup(id.Name); i >= 0 && w.decls[i].scope == w.scope {
-				w.mutate(id)
-				continue
-			}
-
-			w.declare(id)
-		}
+		w.assign(s)
 
 	case *ast.IncDecStmt:
 		w.mutateExpr(s.X)
 
 	case *ast.DeclStmt:
-		gen, ok := s.Decl.(*ast.GenDecl)
-		if !ok {
-			return
-		}
-
-		for _, spec := range gen.Specs {
-			switch sp := spec.(type) {
-			case *ast.ValueSpec:
-				// A name is in scope from the end of its spec: values first.
-				w.exprs(sp.Values)
-
-				for i, name := range sp.Names {
-					if gen.Tok == token.VAR && name.Name != "_" && isLiteralValue(sp, i) {
-						w.declareCandidate(name)
-						continue
-					}
-
-					w.declare(name)
-				}
-			case *ast.TypeSpec:
-				w.declare(sp.Name)
-			}
-		}
+		w.declStmt(s)
 
 	case *ast.BlockStmt:
 		w.block(s)
 
 	case *ast.IfStmt:
-		mark := w.open()
-		if s.Init != nil {
-			w.stmt(s.Init)
-		}
-		w.expr(s.Cond)
-		w.block(s.Body)
-		if s.Else != nil {
-			w.stmt(s.Else)
-		}
-		w.close(mark)
+		w.ifStmt(s)
 
 	case *ast.ForStmt:
-		mark := w.open()
-		if s.Init != nil {
-			w.stmt(s.Init)
-		}
-		w.expr(s.Cond)
-		if s.Post != nil {
-			w.stmt(s.Post)
-		}
-		w.block(s.Body)
-		w.close(mark)
+		w.forStmt(s)
 
 	case *ast.RangeStmt:
-		w.expr(s.X)
-
-		mark := w.open()
-		switch s.Tok {
-		case token.DEFINE:
-			if id, ok := s.Key.(*ast.Ident); ok {
-				w.declare(id)
-			}
-			if id, ok := s.Value.(*ast.Ident); ok {
-				w.declare(id)
-			}
-		case token.ASSIGN:
-			if s.Key != nil {
-				w.mutateExpr(s.Key)
-			}
-			if s.Value != nil {
-				w.mutateExpr(s.Value)
-			}
-		}
-		w.block(s.Body)
-		w.close(mark)
+		w.rangeStmt(s)
 
 	case *ast.SwitchStmt:
-		mark := w.open()
-		if s.Init != nil {
-			w.stmt(s.Init)
-		}
-		w.expr(s.Tag)
-		for _, c := range s.Body.List {
-			clause := c.(*ast.CaseClause)
-			w.exprs(clause.List)
-
-			inner := w.open()
-			w.stmts(clause.Body)
-			w.close(inner)
-		}
-		w.close(mark)
+		w.switchStmt(s)
 
 	case *ast.TypeSwitchStmt:
-		mark := w.open()
-		if s.Init != nil {
-			w.stmt(s.Init)
-		}
-
-		// switch v := x.(type): v is declared anew in each clause.
-		var symbol *ast.Ident
-		switch a := s.Assign.(type) {
-		case *ast.AssignStmt:
-			w.exprs(a.Rhs)
-			if len(a.Lhs) == 1 {
-				symbol, _ = a.Lhs[0].(*ast.Ident)
-			}
-		case *ast.ExprStmt:
-			w.expr(a.X)
-		}
-
-		for _, c := range s.Body.List {
-			clause := c.(*ast.CaseClause)
-
-			inner := w.open()
-			w.declare(symbol)
-			w.stmts(clause.Body)
-			w.close(inner)
-		}
-		w.close(mark)
+		w.typeSwitch(s)
 
 	case *ast.SelectStmt:
-		for _, c := range s.Body.List {
-			clause := c.(*ast.CommClause)
-
-			inner := w.open()
-			if clause.Comm != nil {
-				w.stmt(clause.Comm)
-			}
-			w.stmts(clause.Body)
-			w.close(inner)
-		}
+		w.selectStmt(s)
 
 	case *ast.LabeledStmt:
 		w.stmt(s.Stmt)
@@ -509,6 +382,173 @@ func (w *constWalker) stmt(stmt ast.Stmt) {
 	}
 }
 
+// assign walks an assignment: x := v declares x unless this very scope already has it.
+func (w *constWalker) assign(s *ast.AssignStmt) {
+	w.exprs(s.Rhs)
+
+	if s.Tok != token.DEFINE {
+		for _, lhs := range s.Lhs {
+			w.mutateExpr(lhs)
+		}
+
+		return
+	}
+
+	// x := v declares x, unless x is already declared in this very scope: then it
+	// assigns it.
+	for _, lhs := range s.Lhs {
+		id, ok := lhs.(*ast.Ident)
+		if !ok || id.Name == "_" {
+			continue
+		}
+
+		if i := w.lookup(id.Name); i >= 0 && w.decls[i].scope == w.scope {
+			w.mutate(id)
+			continue
+		}
+
+		w.declare(id)
+	}
+}
+
+// declStmt walks a var, const or type declaration inside a function.
+func (w *constWalker) declStmt(s *ast.DeclStmt) {
+	gen, ok := s.Decl.(*ast.GenDecl)
+	if !ok {
+		return
+	}
+
+	for _, spec := range gen.Specs {
+		switch sp := spec.(type) {
+		case *ast.ValueSpec:
+			// A name is in scope from the end of its spec: values first.
+			w.exprs(sp.Values)
+
+			for i, name := range sp.Names {
+				if gen.Tok == token.VAR && name.Name != "_" && isLiteralValue(sp, i) {
+					w.declareCandidate(name)
+					continue
+				}
+
+				w.declare(name)
+			}
+		case *ast.TypeSpec:
+			w.declare(sp.Name)
+		}
+	}
+}
+
+func (w *constWalker) ifStmt(s *ast.IfStmt) {
+	mark := w.open()
+	if s.Init != nil {
+		w.stmt(s.Init)
+	}
+	w.expr(s.Cond)
+	w.block(s.Body)
+	if s.Else != nil {
+		w.stmt(s.Else)
+	}
+	w.close(mark)
+}
+
+func (w *constWalker) forStmt(s *ast.ForStmt) {
+	mark := w.open()
+	if s.Init != nil {
+		w.stmt(s.Init)
+	}
+	w.expr(s.Cond)
+	if s.Post != nil {
+		w.stmt(s.Post)
+	}
+	w.block(s.Body)
+	w.close(mark)
+}
+
+// rangeStmt walks a range loop: k, v := range declares, k, v = range assigns.
+func (w *constWalker) rangeStmt(s *ast.RangeStmt) {
+	w.expr(s.X)
+
+	mark := w.open()
+	switch s.Tok {
+	case token.DEFINE:
+		if id, ok := s.Key.(*ast.Ident); ok {
+			w.declare(id)
+		}
+		if id, ok := s.Value.(*ast.Ident); ok {
+			w.declare(id)
+		}
+	case token.ASSIGN:
+		if s.Key != nil {
+			w.mutateExpr(s.Key)
+		}
+		if s.Value != nil {
+			w.mutateExpr(s.Value)
+		}
+	}
+	w.block(s.Body)
+	w.close(mark)
+}
+
+func (w *constWalker) switchStmt(s *ast.SwitchStmt) {
+	mark := w.open()
+	if s.Init != nil {
+		w.stmt(s.Init)
+	}
+	w.expr(s.Tag)
+	for _, c := range s.Body.List {
+		clause := c.(*ast.CaseClause)
+		w.exprs(clause.List)
+
+		inner := w.open()
+		w.stmts(clause.Body)
+		w.close(inner)
+	}
+	w.close(mark)
+}
+
+// typeSwitch walks a type switch, whose symbol is declared anew in each clause.
+func (w *constWalker) typeSwitch(s *ast.TypeSwitchStmt) {
+	mark := w.open()
+	if s.Init != nil {
+		w.stmt(s.Init)
+	}
+
+	// switch v := x.(type): v is declared anew in each clause.
+	var symbol *ast.Ident
+	switch a := s.Assign.(type) {
+	case *ast.AssignStmt:
+		w.exprs(a.Rhs)
+		if len(a.Lhs) == 1 {
+			symbol, _ = a.Lhs[0].(*ast.Ident)
+		}
+	case *ast.ExprStmt:
+		w.expr(a.X)
+	}
+
+	for _, c := range s.Body.List {
+		clause := c.(*ast.CaseClause)
+
+		inner := w.open()
+		w.declare(symbol)
+		w.stmts(clause.Body)
+		w.close(inner)
+	}
+	w.close(mark)
+}
+
+func (w *constWalker) selectStmt(s *ast.SelectStmt) {
+	for _, c := range s.Body.List {
+		clause := c.(*ast.CommClause)
+
+		inner := w.open()
+		if clause.Comm != nil {
+			w.stmt(clause.Comm)
+		}
+		w.stmts(clause.Body)
+		w.close(inner)
+	}
+}
+
 func (w *constWalker) exprs(list []ast.Expr) {
 	for _, e := range list {
 		w.expr(e)
@@ -517,8 +557,6 @@ func (w *constWalker) exprs(list []ast.Expr) {
 
 // expr walks an expression for the changes it can make: &x, x.f and the bodies of function
 // literals. Types cannot change a variable, so they are skipped.
-//
-//nolint:gocyclo // One case per expression kind.
 func (w *constWalker) expr(expr ast.Expr) {
 	switch e := expr.(type) {
 	case nil, *ast.Ident, *ast.BasicLit:
@@ -560,10 +598,7 @@ func (w *constWalker) expr(expr ast.Expr) {
 		w.exprs(e.Indices)
 
 	case *ast.SliceExpr:
-		w.expr(e.X)
-		w.expr(e.Low)
-		w.expr(e.High)
-		w.expr(e.Max)
+		w.exprs([]ast.Expr{e.X, e.Low, e.High, e.Max})
 
 	case *ast.TypeAssertExpr:
 		w.expr(e.X)
@@ -576,10 +611,15 @@ func (w *constWalker) expr(expr ast.Expr) {
 		w.expr(e.Value)
 
 	case *ast.FuncLit:
-		mark := w.open()
-		w.fields(e.Type.Params)
-		w.fields(e.Type.Results)
-		w.stmts(e.Body.List)
-		w.close(mark)
+		w.funcLit(e)
 	}
+}
+
+// funcLit walks a function literal in a scope of its own, with its parameters declared.
+func (w *constWalker) funcLit(e *ast.FuncLit) {
+	mark := w.open()
+	w.fields(e.Type.Params)
+	w.fields(e.Type.Results)
+	w.stmts(e.Body.List)
+	w.close(mark)
 }

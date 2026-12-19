@@ -19,11 +19,7 @@ func (a *AlwaysPreferConstRule) Targets() []ast.Node {
 }
 
 func (a *AlwaysPreferConstRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.ShouldStop != nil && runner.ShouldStop() {
-		return
-	}
-
-	if runner.ReachedMax() {
+	if runner.Stopped() {
 		return
 	}
 

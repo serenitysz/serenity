@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -128,11 +129,14 @@ type fileRun struct {
 // whole runs of one file by path and each run by position, instead of comparing paths
 // O(n log n) times. Already-ordered input costs one pass and no allocation.
 func sortIssues(issues []rules.Issue) []rules.Issue {
-	if len(issues) < 2 {
+	if len(issues) <= 1 {
 		return issues
 	}
 
-	runs := make([]fileRun, 0, 64)
+	// Most runs report on few files; append grows the list for the others.
+	const typicalFiles = 64
+
+	runs := make([]fileRun, 0, typicalFiles)
 	start := 0
 
 	for i := 1; i <= len(issues); i++ {
@@ -381,7 +385,7 @@ func (s *sourceFiles) load(path string) bool {
 	defer f.Close()
 
 	if info, err := f.Stat(); err == nil && int64(cap(s.data)) < info.Size()+1 {
-		s.data = make([]byte, 0, info.Size()+512)
+		s.data = make([]byte, 0, info.Size()+bytes.MinRead)
 	}
 
 	buf := bytes.NewBuffer(s.data)
@@ -392,7 +396,7 @@ func (s *sourceFiles) load(path string) bool {
 	s.data = buf.Bytes()
 
 	// Offsets are int32; a file over 2 GiB gets no frame or source line.
-	if len(s.data) > 1<<31-1 {
+	if len(s.data) > math.MaxInt32 {
 		return false
 	}
 

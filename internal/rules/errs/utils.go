@@ -3,6 +3,7 @@ package errs
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -50,15 +51,21 @@ func ensureImport(runner *rules.Runner, path, name string) (string, bool) {
 		return ref, true
 	}
 
-	quoted := strconv.Quote(path)
 	newSpec := &ast.ImportSpec{
 		Path: &ast.BasicLit{
 			Kind:  token.STRING,
-			Value: quoted,
+			Value: strconv.Quote(path),
 		},
 	}
 	file.Imports = append(file.Imports, newSpec)
+	addImportSpec(runner, file, newSpec)
 
+	return name, true
+}
+
+// addImportSpec adds spec to the first import declaration that can take it, or, after the
+// walk, in a declaration of its own after the existing ones.
+func addImportSpec(runner *rules.Runner, file *ast.File, spec *ast.ImportSpec) {
 	for _, decl := range file.Decls {
 		gen, ok := decl.(*ast.GenDecl)
 		if !ok || gen.Tok != token.IMPORT {
@@ -70,14 +77,14 @@ func ensureImport(runner *rules.Runner, path, name string) (string, bool) {
 			continue
 		}
 
-		gen.Specs = append(gen.Specs, newSpec)
+		gen.Specs = append(gen.Specs, spec)
 
-		return name, true
+		return
 	}
 
 	newDecl := &ast.GenDecl{
 		Tok:   token.IMPORT,
-		Specs: []ast.Spec{newSpec},
+		Specs: []ast.Spec{spec},
 	}
 
 	runner.AfterWalk(func() {
@@ -91,12 +98,8 @@ func ensureImport(runner *rules.Runner, path, name string) (string, bool) {
 			insertAt++
 		}
 
-		file.Decls = append(file.Decls, nil)
-		copy(file.Decls[insertAt+1:], file.Decls[insertAt:])
-		file.Decls[insertAt] = newDecl
+		file.Decls = slices.Insert(file.Decls, insertAt, ast.Decl(newDecl))
 	})
-
-	return name, true
 }
 
 // lookupImport reports how the file can refer to path without changing anything: the spec

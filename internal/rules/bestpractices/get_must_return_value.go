@@ -20,11 +20,7 @@ func (r *GetMustReturnValueRule) Targets() []ast.Node {
 }
 
 func (r *GetMustReturnValueRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.ShouldStop != nil && runner.ShouldStop() {
-		return
-	}
-
-	if runner.ReachedMax() {
+	if runner.Stopped() {
 		return
 	}
 

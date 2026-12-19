@@ -15,6 +15,8 @@ const issueSeparator = "──────────────────"
 const (
 	frameContextLines = 1
 	frameMaxWidth     = 96
+	// frameLeadColumns is how much of a long line the frame shows before the highlight.
+	frameLeadColumns  = 18
 	tabWidth          = 4
 	maxHighlightWidth = 12
 
@@ -171,7 +173,7 @@ func (r *issueRenderer) appendFrame(buf []byte, issue *rules.Issue, sevColor str
 	target := cut.apply(targetRaw)
 	startColumn := displayColumn(target.text, hlStart-target.offset)
 	endColumn := displayColumn(target.text, hlEnd-target.offset)
-	window := cropWindow(expandedWidth(target.text), startColumn, max(1, endColumn-startColumn), target.left, target.right)
+	window := cropWindow(target, startColumn, max(1, endColumn-startColumn))
 
 	for current := startLine; current <= endLine; current++ {
 		piece := cut.apply(strings.TrimRight(r.sources.lineAt(current), "\r"))
@@ -192,30 +194,38 @@ func (r *issueRenderer) appendFrame(buf []byte, issue *rules.Issue, sevColor str
 		buf = append(buf, ' ')
 		buf = r.paint(buf, "│", render.Gray)
 		buf = append(buf, ' ')
-		buf = appendCroppedLine(buf, piece.text, window, piece.left, piece.right)
+		buf = appendCroppedLine(buf, piece, window)
 		buf = append(buf, '\n')
 
 		if current == lineNo {
-			buf = append(buf, ' ', ' ')
-			buf = appendSpaces(buf, gutterWidth)
-			buf = append(buf, ' ')
-			buf = r.paint(buf, "│", render.Gray)
-			buf = append(buf, ' ')
-			buf = appendSpaces(buf, window.highlightColumn-1)
-			buf = r.open(buf, sevColor)
-			buf = appendHighlightMarker(buf, max(window.highlightWidth, 1))
-			buf = r.close(buf, sevColor)
-			buf = append(buf, '\n')
+			buf = r.appendHighlight(buf, gutterWidth, window, sevColor)
 		}
 	}
 
 	return append(buf, '\n')
 }
 
+// appendHighlight appends the line under the issue's line that marks its span.
+func (r *issueRenderer) appendHighlight(buf []byte, gutterWidth int, window frameWindowState, color string) []byte {
+	buf = append(buf, ' ', ' ')
+	buf = appendSpaces(buf, gutterWidth)
+	buf = append(buf, ' ')
+	buf = r.paint(buf, "│", render.Gray)
+	buf = append(buf, ' ')
+	buf = appendSpaces(buf, window.highlightColumn-1)
+	buf = r.open(buf, color)
+	buf = appendHighlightMarker(buf, max(window.highlightWidth, 1))
+	buf = r.close(buf, color)
+
+	return append(buf, '\n')
+}
+
 func decimalWidth(n int) int {
+	const decimal = 10
+
 	w := 1
-	for n >= 10 {
-		n /= 10
+	for n >= decimal {
+		n /= decimal
 		w++
 	}
 
@@ -288,7 +298,7 @@ func (c lineCut) apply(line string) cutPiece {
 	return cutPiece{text: line[start:end], offset: start, left: start > 0, right: end < len(line)}
 }
 
-func severityPresentation(severity rules.Severity) (string, string) {
+func severityPresentation(severity rules.Severity) (label, color string) {
 	switch severity {
 	case rules.SeverityError:
 		return "Error", render.Red
@@ -308,10 +318,10 @@ type frameWindowState struct {
 	highlightWidth  int
 }
 
-// cropWindow picks the display columns to show of a line lineWidth columns wide once tabs
-// are expanded. cutLeft and cutRight say the raw line was already cut, so the window must
-// show an ellipsis on that side.
-func cropWindow(lineWidth, startColumn, highlightWidth int, cutLeft, cutRight bool) frameWindowState {
+// cropWindow picks the display columns to show of the target line once tabs are expanded.
+// When the raw line was already cut on a side, the window must show an ellipsis there.
+func cropWindow(target cutPiece, startColumn, highlightWidth int) frameWindowState {
+	lineWidth, cutLeft, cutRight := expandedWidth(target.text), target.left, target.right
 	if lineWidth == 0 {
 		return frameWindowState{
 			startColumn:     1,
@@ -340,7 +350,7 @@ func cropWindow(lineWidth, startColumn, highlightWidth int, cutLeft, cutRight bo
 		}
 	}
 
-	windowStart := max(1, startColumn-18)
+	windowStart := max(1, startColumn-frameLeadColumns)
 	windowEnd := windowStart + frameMaxWidth - 1
 
 	if windowEnd < endHighlight {
@@ -372,7 +382,7 @@ func cropWindow(lineWidth, startColumn, highlightWidth int, cutLeft, cutRight bo
 func plainEnd(s string, i int) int {
 	const tabs = swarLo * '\t'
 
-	for ; i+8 <= len(s); i += 8 {
+	for ; i+swarWidth <= len(s); i += swarWidth {
 		x := *(*uint64)(unsafe.Pointer(unsafe.StringData(s[i:])))
 		t := x ^ tabs
 
@@ -419,7 +429,8 @@ func expandedWidth(raw string) int {
 
 // appendCroppedLine appends display columns window.startColumn..window.endColumn of raw with
 // tabs expanded and an ellipsis where text is left out. Invalid UTF-8 prints as U+FFFD.
-func appendCroppedLine(buf []byte, raw string, window frameWindowState, cutLeft, cutRight bool) []byte {
+func appendCroppedLine(buf []byte, piece cutPiece, window frameWindowState) []byte {
+	raw, cutLeft, cutRight := piece.text, piece.left, piece.right
 	width := expandedWidth(raw)
 	if width == 0 {
 		return buf

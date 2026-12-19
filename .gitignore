@@ -1,6 +1,8 @@
 test/
-serenity
-serenity*
+# the binary that go build leaves at the root
+/serenity
+/serenity.exe
+/serenity-*
 
 main
 dist/

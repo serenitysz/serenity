@@ -11,7 +11,7 @@ func TestLogfRendersTaggedLineWithoutColor(t *testing.T) {
 	SetNoColor(true)
 	defer SetNoColor(false)
 
-	Logf(&buf, "done", Green, "updated %s", "serenity")
+	Logf(&buf, Success, "updated %s", "serenity")
 
 	if got := buf.String(); got != "done  updated serenity\n" {
 		t.Fatalf("unexpected rendered log line: %q", got)

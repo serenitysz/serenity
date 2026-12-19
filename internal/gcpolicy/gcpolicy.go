@@ -13,7 +13,11 @@ import (
 	"runtime/debug"
 )
 
-const percent = 400
+const (
+	percent = 400
+	// memoryShare: the run may use 1/memoryShare of the memory available.
+	memoryShare = 2
+)
 
 // Tune applies the policy, unless GOGC or GOMEMLIMIT is set, which then win, or the memory
 // available cannot be told.
@@ -28,5 +32,5 @@ func Tune() {
 	}
 
 	debug.SetGCPercent(percent)
-	debug.SetMemoryLimit(int64(available / 2))
+	debug.SetMemoryLimit(int64(available / memoryShare))
 }

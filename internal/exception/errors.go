@@ -1,3 +1,6 @@
+// @serenity-ignore-all error-not-wrapped: this package builds the CLI's errors
+//
+// It hands some errors back unchanged on purpose, so they keep their identity.
 package exception
 
 import (
@@ -188,8 +191,10 @@ func passthroughWrappedError(format string, args ...any) error {
 
 	switch format {
 	case "%v", "%w", "%s":
-		if errors.Is(err, ErrCommand) || errors.Is(err, ErrInternal) || errors.Is(err, ErrConfig) || errors.Is(err, ErrIssues) {
-			return err
+		for _, kind := range [...]error{ErrCommand, ErrInternal, ErrConfig, ErrIssues} {
+			if errors.Is(err, kind) {
+				return err
+			}
 		}
 	}
 

@@ -47,11 +47,7 @@ func (r *PreferIncDecRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	if runner.ShouldStop != nil && runner.ShouldStop() {
-		return
-	}
-
-	if runner.ReachedMax() {
+	if runner.Stopped() {
 		return
 	}
 

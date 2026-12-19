@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -52,6 +54,12 @@ func (r *ExportedIdentifiersRule) Run(runner *rules.Runner, node ast.Node) {
 
 	switch n := node.(type) {
 	case *ast.FuncDecl:
+		// go test finds tests, benchmarks, fuzz targets and examples by name, and examples
+		// need an underscore (ExampleT_Method), so their names are not the author's choice.
+		if n.Recv == nil && isTestEntryPoint(runner, n.Name.Name) {
+			return
+		}
+
 		r.check(runner, "function", n.Name)
 
 	case *ast.TypeSpec:
@@ -80,7 +88,7 @@ func (r *ExportedIdentifiersRule) Run(runner *rules.Runner, node ast.Node) {
 
 		kind := "field"
 
-		switch runner.Ancestor(2).(type) {
+		switch runner.Ancestor(rules.Grandparent).(type) {
 		case *ast.StructType:
 		case *ast.InterfaceType:
 			kind = "method"
@@ -99,11 +107,7 @@ func (r *ExportedIdentifiersRule) check(runner *rules.Runner, kind string, id *a
 		return
 	}
 
-	if runner.ShouldStop != nil && runner.ShouldStop() {
-		return
-	}
-
-	if runner.ReachedMax() {
+	if runner.Stopped() {
 		return
 	}
 
@@ -112,4 +116,25 @@ func (r *ExportedIdentifiersRule) check(runner *rules.Runner, kind string, id *a
 		ID:       rules.ExportedIdentifiersID,
 		Severity: r.Severity,
 	})
+}
+
+// isTestEntryPoint reports whether name is one go test runs from a _test.go file, by the
+// same test as the go command: a prefix, then nothing or a character that is not lowercase.
+func isTestEntryPoint(runner *rules.Runner, name string) bool {
+	for _, prefix := range [...]string{"Test", "Benchmark", "Fuzz", "Example"} {
+		rest, ok := strings.CutPrefix(name, prefix)
+		if !ok {
+			continue
+		}
+
+		if r, _ := utf8.DecodeRuneInString(rest); rest != "" && unicode.IsLower(r) {
+			return false
+		}
+
+		file := runner.Fset.File(runner.File.Pos())
+
+		return file != nil && strings.HasSuffix(file.Name(), "_test.go")
+	}
+
+	return false
 }

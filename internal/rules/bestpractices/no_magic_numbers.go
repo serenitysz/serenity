@@ -12,7 +12,7 @@ type NoMagicNumbersRule struct {
 }
 
 func (n *NoMagicNumbersRule) Name() string {
-	return "no-magic-number"
+	return "no-magic-numbers"
 }
 
 func (n *NoMagicNumbersRule) Targets() []ast.Node {
@@ -35,11 +35,11 @@ func (n *NoMagicNumbersRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	if runner.ShouldStop != nil && runner.ShouldStop() {
+	if call, ok := runner.Parent.(*ast.CallExpr); ok && isConventionalArgument(call) {
 		return
 	}
 
-	if runner.ReachedMax() {
+	if runner.Stopped() {
 		return
 	}
 
@@ -48,4 +48,33 @@ func (n *NoMagicNumbersRule) Run(runner *rules.Runner, node ast.Node) {
 		Severity: n.Severity,
 		ArgStr1:  rules.PackContext2(lit.Value, rules.CurrentFunctionName(runner)),
 	})
+}
+
+// isConventionalArgument reports a call whose numeric arguments name themselves: the base and
+// bit size given to strconv, and the permission bits given to os file functions or FileMode.
+// Naming them, as in strconv.AppendInt(buf, n, decimal), would not say more.
+func isConventionalArgument(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+
+	switch pkg.Name {
+	case "strconv":
+		return true
+	case "os":
+		switch sel.Sel.Name {
+		case "WriteFile", "Mkdir", "MkdirAll", "Chmod", "OpenFile", "FileMode":
+			return true
+		}
+	case "fs":
+		return sel.Sel.Name == "FileMode"
+	}
+
+	return false
 }

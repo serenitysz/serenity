@@ -12,11 +12,12 @@ import (
 	"github.com/serenitysz/serenity/internal/version"
 )
 
-func Get(noColor bool) error {
+// Print writes the version, platform and config status to stdout.
+func Print(noColor bool) error {
 	path, err := config.SearchConfigPath()
 
 	if err != nil {
-		return err
+		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
 
 	status := "Not found"
@@ -27,7 +28,9 @@ func Get(noColor bool) error {
 
 	var b strings.Builder
 
-	b.Grow(256)
+	const statusSize = 256 // the report is a few short lines
+
+	b.Grow(statusSize)
 
 	b.WriteString("Serenity:\n")
 	b.WriteString("  Commit:                       ")

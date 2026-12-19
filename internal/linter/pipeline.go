@@ -17,6 +17,27 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
+const (
+	// jobsPerWorker keeps the walker this many packages ahead of each worker.
+	jobsPerWorker = 2
+	// issuesHint is the starting capacity for a run's issues.
+	issuesHint = 128
+)
+
+// packageRun is the state the workers of one ProcessPath over a directory share.
+type packageRun struct {
+	done     chan struct{}
+	jobs     chan PackageJob
+	results  chan issueBatch
+	stopOnce sync.Once
+	// total counts the issues found so far, for --max-issues.
+	total int64
+}
+
+func (r *packageRun) stop() {
+	r.stopOnce.Do(func() { close(r.done) })
+}
+
 func (l *Linter) ProcessPath(root string) ([]rules.Issue, error) {
 	info, err := os.Stat(root)
 	if err != nil {
@@ -27,74 +48,31 @@ func (l *Linter) ProcessPath(root string) ([]rules.Issue, error) {
 		return l.processFile(root, info.Size())
 	}
 
-	workers := l.Workers
-	if workers < 1 {
-		workers = 1
+	workers := max(l.Workers, 1)
+	run := &packageRun{
+		done:    make(chan struct{}),
+		jobs:    make(chan PackageJob, workers*jobsPerWorker),
+		results: make(chan issueBatch, workers),
 	}
 
-	done := make(chan struct{})
-	pkgJobs := make(chan PackageJob, workers*2)
-	results := make(chan issueBatch, workers)
-
 	var wg sync.WaitGroup
-	var stopOnce sync.Once
-	var totalIssues int64
 
 	wg.Add(workers)
 
 	for range workers {
 		go func() {
 			defer wg.Done()
-
-			for {
-				select {
-				case <-done:
-					return
-				case job, ok := <-pkgJobs:
-					if !ok {
-						return
-					}
-
-					batch, err := l.processPackageJob(job, &totalIssues)
-					if err != nil {
-						render.Warnf("%s  %s", job.dirPath, exception.Message(err))
-						continue
-					}
-					if batch.count() == 0 {
-						continue
-					}
-
-					reachedLimit := false
-					if l.MaxIssues > 0 {
-						reachedLimit = int(atomic.AddInt64(&totalIssues, int64(batch.count()))) >= l.MaxIssues
-					}
-
-					if reachedLimit {
-						select {
-						case results <- batch:
-							stopOnce.Do(func() { close(done) })
-						case <-done:
-						}
-						return
-					}
-
-					select {
-					case results <- batch:
-					case <-done:
-						return
-					}
-				}
-			}
+			l.lintPackages(run)
 		}()
 	}
 
 	go func() {
-		defer close(pkgJobs)
-		_ = l.walkPackages(root, done, func(job PackageJob) bool {
+		defer close(run.jobs)
+		l.walkPackages(root, run.done, func(job PackageJob) bool {
 			select {
-			case pkgJobs <- job:
+			case run.jobs <- job:
 				return true
-			case <-done:
+			case <-run.done:
 				return false
 			}
 		})
@@ -102,76 +80,117 @@ func (l *Linter) ProcessPath(root string) ([]rules.Issue, error) {
 
 	go func() {
 		wg.Wait()
-		close(results)
+		close(run.results)
 	}()
 
-	capHint := 128
-	if l.MaxIssues > 0 && l.MaxIssues < capHint {
-		capHint = l.MaxIssues
+	if l.MaxIssues > 0 {
+		return l.collectFirstIssues(run), nil
 	}
 
-	final := make([]rules.Issue, 0, capHint)
-	batches := make([]issueBatch, 0, workers)
-	totalFinal := 0
+	return collectAllIssues(run.results, workers)
+}
 
-	for batch := range results {
-		if l.MaxIssues == 0 {
-			if batch.count() == 0 {
-				continue
+// lintPackages is one worker: it lints packages until the jobs run out or the run stops.
+func (l *Linter) lintPackages(run *packageRun) {
+	for {
+		select {
+		case <-run.done:
+			return
+		case job, ok := <-run.jobs:
+			if !ok || !l.lintPackage(run, job) {
+				return
 			}
+		}
+	}
+}
 
-			batches = append(batches, batch)
-			totalFinal += batch.count()
-			continue
+// lintPackage lints one package and hands its issues on. It reports whether the worker
+// should go on: not once the run stopped or this package reached --max-issues.
+func (l *Linter) lintPackage(run *packageRun, job PackageJob) bool {
+	batch, err := l.processPackageJob(job, &run.total)
+	if err != nil {
+		render.Warnf("%s  %s", job.dirPath, exception.Message(err))
+		return true
+	}
+
+	if batch.count() == 0 {
+		return true
+	}
+
+	reachedLimit := l.MaxIssues > 0 && int(atomic.AddInt64(&run.total, int64(batch.count()))) >= l.MaxIssues
+
+	select {
+	case run.results <- batch:
+		if reachedLimit {
+			run.stop()
+			return false
 		}
 
+		return true
+	case <-run.done:
+		return false
+	}
+}
+
+// collectFirstIssues keeps the first --max-issues issues the workers send and stops the run
+// once it has them.
+func (l *Linter) collectFirstIssues(run *packageRun) []rules.Issue {
+	final := make([]rules.Issue, 0, min(issuesHint, l.MaxIssues))
+
+	for batch := range run.results {
 		remaining := l.MaxIssues - len(final)
 		if remaining <= 0 {
-			stopOnce.Do(func() { close(done) })
+			run.stop()
 			break
 		}
 
 		if len(batch.issues) > remaining {
 			final = append(final, batch.issues[:remaining]...)
-			stopOnce.Do(func() { close(done) })
+			run.stop()
 			break
 		}
 
 		final = append(final, batch.issues...)
 	}
 
-	if l.MaxIssues == 0 {
-		if len(batches) == 1 {
-			if batches[0].cached != nil {
-				final = make([]rules.Issue, batches[0].cached.issueCount)
-				n, ok := decodeCachedIssuesInto(final, batches[0].cached)
-				if !ok {
-					return nil, exception.InternalError("could not decode cached issues")
-				}
-				return final[:n], nil
-			}
+	return final
+}
 
-			return batches[0].issues, nil
+// collectAllIssues gathers every batch, then copies them into one slice of the exact size,
+// decoding cached batches straight into it.
+func collectAllIssues(results <-chan issueBatch, workers int) ([]rules.Issue, error) {
+	batches := make([]issueBatch, 0, workers)
+	total := 0
+
+	for batch := range results {
+		if batch.count() > 0 {
+			batches = append(batches, batch)
+			total += batch.count()
 		}
-
-		final = make([]rules.Issue, totalFinal)
-		offset := 0
-		for _, batch := range batches {
-			if batch.cached != nil {
-				n, ok := decodeCachedIssuesInto(final[offset:offset+batch.cached.issueCount], batch.cached)
-				if !ok {
-					return nil, exception.InternalError("could not decode cached issues")
-				}
-				offset += n
-				continue
-			}
-
-			offset += copy(final[offset:], batch.issues)
-		}
-		final = final[:offset]
 	}
 
-	return final, nil
+	if len(batches) == 1 && batches[0].cached == nil {
+		return batches[0].issues, nil
+	}
+
+	final := make([]rules.Issue, total)
+	offset := 0
+
+	for _, batch := range batches {
+		if batch.cached == nil {
+			offset += copy(final[offset:], batch.issues)
+			continue
+		}
+
+		n, ok := decodeCachedIssuesInto(final[offset:offset+batch.cached.issueCount], batch.cached)
+		if !ok {
+			return nil, exception.InternalError("could not decode cached issues")
+		}
+
+		offset += n
+	}
+
+	return final[:offset], nil
 }
 
 func (l *Linter) processFile(path string, size int64) ([]rules.Issue, error) {
@@ -180,46 +199,8 @@ func (l *Linter) processFile(path string, size int64) ([]rules.Issue, error) {
 	}
 
 	if l.Cache.enabledForRun() {
-		inputs, err := probePackageInputs([]string{path})
-		if err != nil {
-			return nil, exception.InternalError("could not inspect %q: %w", path, err)
-		}
+		return l.processCachedFile(path)
 
-		if cached, ok := l.Cache.load(inputs, l.MaxIssues); ok {
-			if l.MaxIssues > 0 {
-				return truncateIssues(cached, l.MaxIssues), nil
-			}
-
-			return cached, nil
-		}
-
-		if err := loadPackageSources(inputs); err != nil {
-			return nil, exception.InternalError("could not read %q: %w", path, err)
-		}
-
-		fset := token.NewFileSet()
-		file, err := l.parseFile(fset, path, inputs[0].Src)
-		if err != nil {
-			return rules.ParseErrorIssues(path, err), nil
-		}
-
-		issues, err := l.analyzePackage([]*ast.File{file}, []string{path}, fset, map[string][]rules.Suppression{
-			path: rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package),
-		}, 0, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		issues, err = l.refreshCacheForInputs(inputs, issues)
-		if err != nil {
-			return nil, err
-		}
-
-		if l.MaxIssues > 0 {
-			return truncateIssues(issues, l.MaxIssues), nil
-		}
-
-		return issues, nil
 	}
 
 	fset := token.NewFileSet()
@@ -228,14 +209,71 @@ func (l *Linter) processFile(path string, size int64) ([]rules.Issue, error) {
 		return rules.ParseErrorIssues(path, err), nil
 	}
 
-	issues, err := l.analyzePackage([]*ast.File{file}, []string{path}, fset, map[string][]rules.Suppression{
-		path: rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package),
-	}, l.MaxIssues, l.stopAt())
+	issues, err := l.analyzePackage(AnalysisParams{
+		pkgFiles: []*ast.File{file},
+		pkgPaths: []string{path},
+		fset:     fset,
+		suppressions: map[string][]rules.Suppression{
+			path: rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package),
+		},
+		maxIssues:  l.MaxIssues,
+		shouldStop: l.stopAt(),
+	})
 	if err != nil {
 		return issues, err
 	}
 
 	return l.settleAfterFixes([]string{path}, issues)
+}
+
+// processCachedFile lints one file through the cache: it returns the stored issues when the
+// file is unchanged, and stores the new ones otherwise.
+func (l *Linter) processCachedFile(path string) ([]rules.Issue, error) {
+	inputs, err := probePackageInputs([]string{path})
+	if err != nil {
+		return nil, exception.InternalError("could not inspect %q: %w", path, err)
+	}
+
+	if cached, ok := l.Cache.load(inputs, l.MaxIssues); ok {
+		if l.MaxIssues > 0 {
+			return truncateIssues(cached, l.MaxIssues), nil
+		}
+
+		return cached, nil
+	}
+
+	if err := loadPackageSources(inputs); err != nil {
+		return nil, exception.InternalError("could not read %q: %w", path, err)
+	}
+
+	fset := token.NewFileSet()
+	file, err := l.parseFile(fset, path, inputs[0].Src)
+	if err != nil {
+		return rules.ParseErrorIssues(path, err), nil
+	}
+
+	issues, err := l.analyzePackage(AnalysisParams{
+		pkgFiles: []*ast.File{file},
+		pkgPaths: []string{path},
+		fset:     fset,
+		suppressions: map[string][]rules.Suppression{
+			path: rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package),
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	issues, err = l.refreshCacheForInputs(inputs, issues)
+	if err != nil {
+		return nil, err
+	}
+
+	if l.MaxIssues > 0 {
+		return truncateIssues(issues, l.MaxIssues), nil
+	}
+
+	return issues, nil
 }
 
 func (l *Linter) processPackageJob(job PackageJob, totalIssues *int64) (issueBatch, error) {
@@ -259,7 +297,14 @@ func (l *Linter) processPackageJob(job PackageJob, totalIssues *int64) (issueBat
 		}
 	}
 
-	issues, err := l.analyzePackage(pkgFiles, pkgPaths, fset, suppressions, l.issueBudgetFromTotal(totalIssues), shouldStop)
+	issues, err := l.analyzePackage(AnalysisParams{
+		pkgFiles:     pkgFiles,
+		pkgPaths:     pkgPaths,
+		fset:         fset,
+		suppressions: suppressions,
+		maxIssues:    l.issueBudgetFromTotal(totalIssues),
+		shouldStop:   shouldStop,
+	})
 	if err != nil {
 		return issueBatch{}, err
 	}
@@ -303,7 +348,12 @@ func (l *Linter) processCachedPackageJob(job PackageJob, totalIssues *int64) (is
 		return issueBatch{issues: l.limitIssuesByTotal(parseIssues, totalIssues)}, nil
 	}
 
-	issues, err := l.analyzePackage(pkgFiles, pkgPaths, fset, suppressions, 0, nil)
+	issues, err := l.analyzePackage(AnalysisParams{
+		pkgFiles:     pkgFiles,
+		pkgPaths:     pkgPaths,
+		fset:         fset,
+		suppressions: suppressions,
+	})
 	if err != nil {
 		return issueBatch{}, err
 	}
@@ -323,24 +373,13 @@ func (l *Linter) processCachedPackageJob(job PackageJob, totalIssues *int64) (is
 	return issueBatch{issues: l.limitIssuesByTotal(issues, totalIssues)}, nil
 }
 
-func (l *Linter) analyzePackage(
-	pkgFiles []*ast.File,
-	pkgPaths []string,
-	fset *token.FileSet,
-	suppressions map[string][]rules.Suppression,
-	maxIssues int,
-	shouldStop func(int) bool,
-) ([]rules.Issue, error) {
-	return l.Analyze(AnalysisParams{
-		pkgFiles:     pkgFiles,
-		pkgPaths:     pkgPaths,
-		fset:         fset,
-		maxIssues:    maxIssues,
-		autofix:      l.Write || l.Config.ShouldAutofix(),
-		rules:        l.ActiveRules,
-		suppressions: suppressions,
-		shouldStop:   shouldStop,
-	})
+// analyzePackage lints the files, sources and limits in params with the linter's rules,
+// applying fixes when this run may.
+func (l *Linter) analyzePackage(params AnalysisParams) ([]rules.Issue, error) {
+	params.autofix = l.Write || l.Config.ShouldAutofix()
+	params.rules = l.ActiveRules
+
+	return l.Analyze(params)
 }
 
 func (l *Linter) analyzePackageReadonly(
@@ -435,7 +474,7 @@ func hasFixedIssue(issues []rules.Issue) bool {
 // mergeFixedIssues keeps the fixed issues of the writing pass and every issue of the
 // read-only pass over the rewritten code.
 func mergeFixedIssues(written, fresh []rules.Issue) []rules.Issue {
-	merged := make([]rules.Issue, 0, len(fresh)+8)
+	merged := make([]rules.Issue, 0, len(fresh)+issuesPerFileHint)
 
 	for i := range written {
 		if written[i].WasFixed() {
@@ -448,12 +487,16 @@ func mergeFixedIssues(written, fresh []rules.Issue) []rules.Issue {
 
 // parsePackage parses a package's files. Files that do not parse come back as parse-error
 // issues; the rest of the package is still linted.
-func (l *Linter) parsePackage(paths []string) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue) {
+func (l *Linter) parsePackage(paths []string) (
+	[]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue,
+) {
 	return l.parseSources(paths, make([][]byte, len(paths)))
 }
 
 // parsePackageInputs is parsePackage for inputs whose sources are already loaded.
-func (l *Linter) parsePackageInputs(inputs []packageInput) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue) {
+func (l *Linter) parsePackageInputs(inputs []packageInput) (
+	[]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue,
+) {
 	paths := make([]string, len(inputs))
 	srcs := make([][]byte, len(inputs))
 
@@ -468,7 +511,9 @@ func (l *Linter) parsePackageInputs(inputs []packageInput) ([]*ast.File, []strin
 // parseSources parses the files of a package, several at a time: one large package (the
 // compiler's ssa has 13 MB of Go) would otherwise keep a single worker busy while the others
 // sit idle. A nil source is read from disk. Results keep the order of paths.
-func (l *Linter) parseSources(paths []string, srcs [][]byte) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue) {
+func (l *Linter) parseSources(paths []string, srcs [][]byte) (
+	[]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue,
+) {
 	n := len(paths)
 	fset := token.NewFileSet()
 	files := make([]*ast.File, n)
@@ -575,7 +620,9 @@ func (l *Linter) forEachLargestFirst(n int, size func(int) int, fn func(int)) {
 	wg.Wait()
 }
 
-func (l *Linter) parsePackageInputsStrict(inputs []packageInput) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, error) {
+func (l *Linter) parsePackageInputsStrict(inputs []packageInput) (
+	[]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, error,
+) {
 	fset := token.NewFileSet()
 	pkgFiles := make([]*ast.File, 0, len(inputs))
 	pkgPaths := make([]string, 0, len(inputs))
@@ -616,94 +663,147 @@ func (l *Linter) issueBudgetFromTotal(totalIssues *int64) int {
 	return remaining
 }
 
-func (l *Linter) walkPackages(root string, done <-chan struct{}, enqueue func(PackageJob) bool) error {
-	var walk func(string) error
+// walkPackages sends one job per directory under root that holds Go files, depth first,
+// until enqueue returns false or done closes. A directory it cannot read is skipped.
+func (l *Linter) walkPackages(root string, done <-chan struct{}, enqueue func(PackageJob) bool) {
+	w := packageWalker{l: l, root: root, done: done, enqueue: enqueue}
+	w.walk(root)
+}
 
-	walk = func(dir string) error {
-		select {
-		case <-done:
-			return nil
-		default:
-		}
+type packageWalker struct {
+	l       *Linter
+	root    string
+	done    <-chan struct{}
+	enqueue func(PackageJob) bool
+}
 
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return nil
-		}
+func (w *packageWalker) stopped() bool {
+	select {
+	case <-w.done:
+		return true
+	default:
+		return false
+	}
+}
 
-		files := make([]string, 0, len(entries))
-		inputs := make([]packageInput, 0, len(entries))
-		dirs := make([]string, 0, len(entries))
-
-		for _, entry := range entries {
-			select {
-			case <-done:
-				return nil
-			default:
-			}
-
-			name := entry.Name()
-			path := filepath.Join(dir, name)
-
-			if entry.IsDir() {
-				if name == "vendor" || name == ".git" {
-					continue
-				}
-
-				dirs = append(dirs, path)
-				continue
-			}
-
-			if !strings.HasSuffix(name, ".go") {
-				continue
-			}
-
-			if l.Cache.enabledForRun() {
-				info, err := entry.Info()
-				if err != nil {
-					continue
-				}
-				if l.MaxFileSize > 0 && info.Size() > l.MaxFileSize {
-					continue
-				}
-
-				inputs = append(inputs, packageProbeFromInfo(path, info))
-				files = append(files, path)
-				continue
-			}
-
-			if l.MaxFileSize > 0 {
-				info, err := entry.Info()
-				if err == nil && info.Size() > l.MaxFileSize {
-					continue
-				}
-			}
-
-			files = append(files, path)
-		}
-
-		if len(inputs) > 1 {
-			sort.Slice(inputs, func(i, j int) bool {
-				return inputs[i].NormalizedPath < inputs[j].NormalizedPath
-			})
-		}
-
-		if len(files) > 0 {
-			if !enqueue(PackageJob{dirPath: dir, files: files, inputs: inputs}) {
-				return nil
-			}
-		}
-
-		for _, subdir := range dirs {
-			if err := walk(subdir); err != nil {
-				return err
-			}
-		}
-
-		return nil
+// walk sends the job of dir, then walks its subdirectories. It returns false once the walk
+// must stop.
+func (w *packageWalker) walk(dir string) bool {
+	if w.stopped() {
+		return false
 	}
 
-	return walk(root)
+	entries, err := os.ReadDir(dir)
+	if err != nil || (dir != w.root && isNestedModule(entries)) {
+		return true
+	}
+
+	job, dirs, ok := w.scan(dir, entries)
+	if !ok || (len(job.files) > 0 && !w.enqueue(job)) {
+		return false
+	}
+
+	for _, subdir := range dirs {
+		if !w.walk(subdir) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// scan splits the entries of dir into the job of its Go files and the subdirectories to walk.
+// It reports false when the walk stopped meanwhile.
+func (w *packageWalker) scan(dir string, entries []os.DirEntry) (PackageJob, []string, bool) {
+	caching := w.l.Cache.enabledForRun()
+	files := make([]string, 0, len(entries))
+	inputs := make([]packageInput, 0, len(entries))
+	dirs := make([]string, 0, len(entries))
+
+	for _, entry := range entries {
+		if w.stopped() {
+			return PackageJob{}, nil, false
+		}
+
+		name := entry.Name()
+		path := filepath.Join(dir, name)
+
+		if entry.IsDir() {
+			if !skipDir(name) {
+				dirs = append(dirs, path)
+			}
+
+			continue
+		}
+
+		if !strings.HasSuffix(name, ".go") || ignoredByGo(name) {
+			continue
+		}
+
+		input, ok := w.l.admitFile(path, entry, caching)
+		if !ok {
+			continue
+		}
+
+		if caching {
+			inputs = append(inputs, input)
+		}
+
+		files = append(files, path)
+	}
+
+	if len(inputs) > 1 {
+		sort.Slice(inputs, func(i, j int) bool {
+			return inputs[i].NormalizedPath < inputs[j].NormalizedPath
+		})
+	}
+
+	return PackageJob{dirPath: dir, files: files, inputs: inputs}, dirs, true
+}
+
+// admitFile reports whether a Go file is linted: not when it is over --max-file-size. With
+// the cache on it also returns the file's stamps, which the cache compares.
+func (l *Linter) admitFile(path string, entry os.DirEntry, caching bool) (packageInput, bool) {
+	if caching {
+		info, err := entry.Info()
+		if err != nil || (l.MaxFileSize > 0 && info.Size() > l.MaxFileSize) {
+			return packageInput{}, false
+		}
+
+		return packageProbeFromInfo(path, info), true
+	}
+
+	if l.MaxFileSize > 0 {
+		info, err := entry.Info()
+		if err == nil && info.Size() > l.MaxFileSize {
+			return packageInput{}, false
+		}
+	}
+
+	return packageInput{}, true
+}
+
+// skipDir reports whether walking a directory tree leaves out the directory name, as the go
+// command does for ./...: vendor, testdata, and names starting with "." or "_".
+func skipDir(name string) bool {
+	return name == "vendor" || name == "testdata" || ignoredByGo(name)
+}
+
+// ignoredByGo reports whether the go command ignores a file or directory by its name.
+func ignoredByGo(name string) bool {
+	return name[0] == '.' || name[0] == '_'
+}
+
+// isNestedModule reports whether a directory below the walked root holds its own go.mod: it is
+// another module, which ./... does not enter.
+func isNestedModule(entries []os.DirEntry) bool {
+	for _, entry := range entries {
+		if entry.Name() == "go.mod" && !entry.IsDir() {
+			return true
+		}
+	}
+
+	return false
 }
 
 func reloadPackageInputs(inputs []packageInput) ([]packageInput, bool, error) {

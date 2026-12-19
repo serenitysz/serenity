@@ -43,7 +43,7 @@ func writeFile(t *testing.T, path, content string) {
 }
 
 // runCheck runs the check command in dir and returns stdout, stderr and the error.
-func runCheck(t *testing.T, dir string, opts *CheckOptions, args ...string) (string, string, error) {
+func runCheck(t *testing.T, dir string, opts *CheckOptions, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	chdir(t, dir)
 
@@ -55,11 +55,11 @@ func runCheck(t *testing.T, dir string, opts *CheckOptions, args ...string) (str
 	oldOut, oldErr := os.Stdout, os.Stderr
 	os.Stdout, os.Stderr = outW, errW
 
-	var stdout, stderr bytes.Buffer
+	var outBuf, errBuf bytes.Buffer
 	done := make(chan struct{}, 2)
 
-	go func() { _, _ = io.Copy(&stdout, outR); done <- struct{}{} }()
-	go func() { _, _ = io.Copy(&stderr, errR); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(&outBuf, outR); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(&errBuf, errR); done <- struct{}{} }()
 
 	runErr := Run(cmd, args, opts)
 
@@ -69,7 +69,7 @@ func runCheck(t *testing.T, dir string, opts *CheckOptions, args ...string) (str
 	<-done
 	<-done
 
-	return stdout.String(), stderr.String(), runErr
+	return outBuf.String(), errBuf.String(), runErr
 }
 
 const magicSource = "package sample\n\nfunc F(n int) int {\n\tif n > 42 {\n\t\treturn 7\n\t}\n\n\treturn 0\n}\n"

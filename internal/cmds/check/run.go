@@ -1,3 +1,7 @@
+// @serenity-ignore-all error-not-wrapped: its errors come from the exception constructors
+//
+// This file wires the command together. Every error it passes on was built by the exception
+// constructors, with its kind, context and hint, so wrapping it again would only repeat them.
 package check
 
 import (
@@ -71,13 +75,12 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 		return err
 	}
 
-	l := linter.New(
-		opts.Write,
-		opts.Unsafe,
-		cfg,
-		maxIssues,
-		opts.MaxFileSize,
-	)
+	l := linter.New(cfg, linter.Options{
+		Write:       opts.Write,
+		Unsafe:      opts.Unsafe,
+		MaxIssues:   maxIssues,
+		MaxFileSize: opts.MaxFileSize,
+	})
 
 	// The linter lifts the limit when fixes can rewrite files; report against the limit it uses.
 	effectiveMax := l.MaxIssues
@@ -229,7 +232,7 @@ func (t lintTarget) coveredBy(all []lintTarget, self int) bool {
 			if j < self {
 				return true
 			}
-		case other.isDir && strings.HasPrefix(t.path, strings.TrimSuffix(other.path, string(os.PathSeparator))+string(os.PathSeparator)):
+		case other.isDir && strings.HasPrefix(t.path, withTrailingSeparator(other.path)):
 			return true
 		}
 	}
@@ -437,4 +440,10 @@ func writeErrorDocuments(outs []*output, runErr error) {
 
 		o.written = true
 	}
+}
+
+// withTrailingSeparator returns dir ending in one path separator, so a prefix test against it
+// matches only paths inside dir, never a sibling such as dir2.
+func withTrailingSeparator(dir string) string {
+	return strings.TrimSuffix(dir, string(os.PathSeparator)) + string(os.PathSeparator)
 }

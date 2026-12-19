@@ -20,17 +20,13 @@ func (c *ContextFirstRule) Targets() []ast.Node {
 }
 
 func (c *ContextFirstRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.ShouldStop != nil && runner.ShouldStop() {
-		return
-	}
-
-	if runner.ReachedMax() {
+	if runner.Stopped() {
 		return
 	}
 
 	fn := node.(*ast.FuncDecl)
 
-	if fn.Type.Params == nil || len(fn.Type.Params.List) < 2 {
+	if fn.Type.Params == nil || len(fn.Type.Params.List) <= 1 {
 		return
 	}
 

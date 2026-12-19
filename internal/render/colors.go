@@ -5,8 +5,8 @@ import (
 	"os"
 )
 
-// IS_COLOR_ENABLED follows FORCE_COLOR, then NO_COLOR, then whether stderr is a terminal.
-var IS_COLOR_ENABLED = detectColor(os.Getenv("FORCE_COLOR"), os.Getenv("NO_COLOR"), IsTerminal(os.Stderr))
+// colorEnabled follows FORCE_COLOR, then NO_COLOR, then whether stderr is a terminal.
+var colorEnabled = detectColor(os.Getenv("FORCE_COLOR"), os.Getenv("NO_COLOR"), IsTerminal(os.Stderr))
 var forceNoColor bool
 
 func detectColor(force, noColor string, terminal bool) bool {
@@ -52,7 +52,7 @@ func SetNoColor(noColor bool) {
 }
 
 func NoColor(noColor bool) bool {
-	return noColor || forceNoColor || !IS_COLOR_ENABLED
+	return noColor || forceNoColor || !colorEnabled
 }
 
 func Paint(content, code string, noColor bool) string {

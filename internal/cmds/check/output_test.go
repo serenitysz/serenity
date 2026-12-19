@@ -212,3 +212,21 @@ func testReport(errs, warnings, infos int) *report {
 
 	return newReport(issues, rules.FailOnInfo, 0, false)
 }
+
+func TestJoinSummaryPartsReadsAsAnEnglishList(t *testing.T) {
+	for parts, want := range map[string]string{
+		"":      "",
+		"a":     "a",
+		"a|b":   "a and b",
+		"a|b|c": "a, b, and c",
+	} {
+		var list []string
+		if parts != "" {
+			list = strings.Split(parts, "|")
+		}
+
+		if got := joinSummaryParts(list); got != want {
+			t.Errorf("joinSummaryParts(%q) = %q, want %q", list, got, want)
+		}
+	}
+}

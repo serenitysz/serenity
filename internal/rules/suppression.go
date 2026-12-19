@@ -42,18 +42,10 @@ var ruleIDsByName = func() map[string]uint16 {
 	return ids
 }()
 
-func newSuppression(ruleName, reason string, line int, fileWide, misplaced bool) *Suppression {
-	id, known := ruleIDsByName[ruleName]
-
-	return &Suppression{
-		RuleName:    ruleName,
-		Reason:      reason,
-		Line:        line,
-		IsFileWide:  fileWide,
-		IsMisplaced: misplaced,
-		ruleID:      id,
-		known:       known,
-	}
+// resolved returns s with the rule it names looked up.
+func (s Suppression) resolved() *Suppression {
+	s.ruleID, s.known = ruleIDsByName[s.RuleName]
+	return &s
 }
 
 var (
@@ -61,7 +53,15 @@ var (
 	fileWideRegex = regexp.MustCompile(`@serenity-ignore-all\s+([\w-]+)(?::\s*(.+))?`)
 )
 
-func ProcessSuppressions(comments []*ast.CommentGroup, fset *token.FileSet, decls []ast.Decl, pkgPos token.Pos) []Suppression {
+// The capture groups of both regular expressions. An unmatched reason is empty.
+const (
+	ruleGroup   = 1
+	reasonGroup = 2
+)
+
+func ProcessSuppressions(
+	comments []*ast.CommentGroup, fset *token.FileSet, decls []ast.Decl, pkgPos token.Pos,
+) []Suppression {
 	var suppressions []Suppression
 
 	pkgLine := fset.Position(pkgPos).Line
@@ -92,25 +92,17 @@ func parseSuppression(text string, line int, pkgLine int) *Suppression {
 	text = strings.TrimSpace(text)
 
 	if match := fileWideRegex.FindStringSubmatch(text); match != nil {
-		misplaced := line >= pkgLine
-
-		ruleName := match[1]
-		reason := ""
-		if len(match) > 2 {
-			reason = match[2]
-		}
-
-		return newSuppression(ruleName, reason, line, true, misplaced)
+		return Suppression{
+			RuleName:    match[ruleGroup],
+			Reason:      match[reasonGroup],
+			Line:        line,
+			IsFileWide:  true,
+			IsMisplaced: line >= pkgLine,
+		}.resolved()
 	}
 
 	if match := inlineRegex.FindStringSubmatch(text); match != nil {
-		ruleName := match[1]
-		reason := ""
-		if len(match) > 2 {
-			reason = match[2]
-		}
-
-		return newSuppression(ruleName, reason, line, false, false)
+		return Suppression{RuleName: match[ruleGroup], Reason: match[reasonGroup], Line: line}.resolved()
 	}
 
 	return nil
@@ -164,6 +156,12 @@ func ApplySuppressions(path string, issues []Issue, suppressions []Suppression) 
 		}
 	}
 
+	return appendSuppressionWarnings(kept, path, suppressions, used)
+}
+
+// appendSuppressionWarnings appends a warning for each suppression that is misplaced, or that
+// covered no issue (used[j] is false).
+func appendSuppressionWarnings(kept []Issue, path string, suppressions []Suppression, used []bool) []Issue {
 	for j := range suppressions {
 		sup := &suppressions[j]
 

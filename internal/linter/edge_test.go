@@ -3,6 +3,7 @@ package linter
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,7 +67,7 @@ func TestProcessPath_ReportsParseErrors(t *testing.T) {
 
 			// Run twice so the cached path is exercised on a warm cache too.
 			for run := range 2 {
-				issues, err := New(false, false, magicNumbersConfig(tc.caching), 0, 0).ProcessPath(target)
+				issues, err := New(magicNumbersConfig(tc.caching), Options{}).ProcessPath(target)
 				if err != nil {
 					t.Fatalf("run %d: ProcessPath failed: %v", run, err)
 				}
@@ -157,7 +158,7 @@ func Magic() int { return 42 }
 				}
 
 				// error-not-wrapped's fix changes error identity, so it needs --unsafe.
-				issues, err := New(true, true, cfg, 0, 0).ProcessPath(target)
+				issues, err := New(cfg, Options{Write: true, Unsafe: true}).ProcessPath(target)
 				if err != nil {
 					t.Fatalf("ProcessPath(%s) failed: %v", target, err)
 				}
@@ -197,4 +198,50 @@ func filterByID(issues []rules.Issue, id uint16) []rules.Issue {
 	}
 
 	return out
+}
+
+// A directory is walked as the go command walks ./...: it leaves out vendor, testdata, names
+// starting with "." or "_", and nested modules, which are separate projects.
+func TestProcessPath_WalksLikeGoPackagePatterns(t *testing.T) {
+	const source = "package sample\n\nfunc F() int { return 42 }\n"
+
+	for _, caching := range []bool{false, true} {
+		dir := t.TempDir()
+		t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
+
+		for _, name := range []string{
+			"ok.go", "sub/ok.go", "_hidden.go", ".hidden.go",
+			".work/a.go", "_build/a.go", "testdata/a.go", "vendor/a.go", "nested/a.go", "nested/go.mod",
+		} {
+			path := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		issues, err := New(magicNumbersConfig(caching), Options{}).ProcessPath(dir)
+		if err != nil {
+			t.Fatalf("ProcessPath failed: %v", err)
+		}
+
+		var got []string
+		for _, issue := range issues {
+			rel, _ := filepath.Rel(dir, issue.Path)
+			got = append(got, filepath.ToSlash(rel))
+		}
+
+		slices.Sort(got)
+		if strings.Join(got, " ") != "ok.go sub/ok.go" {
+			t.Fatalf("caching=%v: linted %v, want only ok.go and sub/ok.go", caching, got)
+		}
+
+		// A directory named on the command line is linted even when the walk would skip it.
+		issues, err = New(magicNumbersConfig(caching), Options{}).ProcessPath(filepath.Join(dir, "nested"))
+		if err != nil || len(issues) != 1 {
+			t.Fatalf("caching=%v: linting nested directly: %v, %+v", caching, err, issues)
+		}
+	}
 }

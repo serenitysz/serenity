@@ -15,324 +15,444 @@ func AppendMessage(dst []byte, issue *Issue) []byte {
 		return append(dst, ')')
 	}
 
+	if int(issue.ID) < len(messageAppenders) {
+		if appendMessage := messageAppenders[issue.ID]; appendMessage != nil {
+			return appendMessage(dst, issue, meta.Template)
+		}
+	}
+
+	return append(dst, meta.Template...)
+}
+
+// messageAppenders builds the message of each rule whose issues carry details; the others
+// print their template. Each one gets the rule's template for issues without details.
+var messageAppenders = [...]func(dst []byte, issue *Issue, template string) []byte{
+	ErrorStringFormatID:       appendErrorStringFormatMessage,
+	ErrorNotWrappedID:         appendErrorNotWrappedMessage,
+	NoDotImportsID:            appendNoDotImportsMessage,
+	RedundantImportAliasID:    appendRedundantImportAliasMessage,
+	NoDeferInLoopID:           appendNoDeferInLoopMessage,
+	UseContextInFirstParamID:  appendUseContextInFirstParamMessage,
+	NoBareReturnsID:           appendNoBareReturnsMessage,
+	NoMagicNumbersID:          appendNoMagicNumbersMessage,
+	UseSliceCapacityID:        appendUseSliceCapacityMessage,
+	MaxParamsID:               appendFunctionLimitMessage,
+	MaxFuncLinesID:            appendFunctionLimitMessage,
+	MaxLineLengthID:           appendMaxLineLengthMessage,
+	CyclomaticComplexityID:    appendCyclomaticComplexityMessage,
+	AmbiguousReturnID:         appendAmbiguousReturnMessage,
+	MaxNestingDepthID:         appendMaxNestingDepthMessage,
+	AvoidEmptyStructsID:       appendAvoidEmptyStructsMessage,
+	AlwaysPreferConstID:       appendAlwaysPreferConstMessage,
+	GetMustReturnValueID:      appendGetMustReturnValueMessage,
+	EmptyBlockID:              appendEmptyBlockMessage,
+	BoolLiteralExpressionsID:  appendBoolLiteralExpressionsMessage,
+	ParseErrorID:              appendParseErrorMessage,
+	NoErrorShadowingID:        appendNoErrorShadowingMessage,
+	UnusedReceiverID:          appendUnusedReceiverMessage,
+	UnusedParamsID:            appendUnusedParamsMessage,
+	DisallowedPackagesID:      appendDisallowedPackagesMessage,
+	UnusedSuppressionID:       appendUnusedSuppressionMessage,
+	MisplacedFileWideIgnoreID: appendMisplacedFileWideIgnoreMessage,
+	ReceiverNameID:            appendReceiverNameMessage,
+	ExportedIdentifiersID:     appendExportedIdentifiersMessage,
+	ImportedIdentifiersID:     appendImportedIdentifiersMessage,
+	PreferIncDecID:            appendPreferIncDecMessage,
+}
+
+func appendErrorStringFormatMessage(dst []byte, issue *Issue, template string) []byte {
 	a := issue.ArgStr1
 
-	switch issue.ID {
-	case ErrorStringFormatID:
-		msg, fn := SplitContext2(a)
-		if msg == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "error message "...)
-		dst = strconv.AppendQuote(dst, msg)
-		dst = appendInFunction(dst, fn)
-
-		return append(dst, errorStringProblem(issue.ArgInt1)...)
-
-	case ErrorNotWrappedID:
-		name, fn := SplitContext2(a)
-		if name == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "error value "...)
-		dst = strconv.AppendQuote(dst, name)
-		dst = appendInFunction(dst, fn)
-
-		return append(dst, " should be wrapped before it is returned"...)
-
-	case NoDotImportsID:
-		if a == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "dot import of package "...)
-		dst = strconv.AppendQuote(dst, a)
-
-		return append(dst, " is not allowed"...)
-
-	case RedundantImportAliasID:
-		alias, path := SplitContext2(a)
-		if alias == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "import alias "...)
-		dst = strconv.AppendQuote(dst, alias)
-		dst = append(dst, " is redundant"...)
-
-		if path != "" {
-			dst = append(dst, " for package "...)
-			dst = strconv.AppendQuote(dst, path)
-		}
-
-		return dst
-
-	case NoDeferInLoopID:
-		return appendWithFunction(dst, "avoid defer inside loops", a)
-
-	case UseContextInFirstParamID:
-		return appendContextFirstParam(dst, issue, meta.Template)
-
-	case NoBareReturnsID:
-		return appendWithFunction(dst, "avoid bare returns", a)
-
-	case NoMagicNumbersID:
-		value, fn := SplitContext2(a)
-		if value == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "extract magic number "...)
-		dst = strconv.AppendQuote(dst, value)
-		dst = append(dst, " into a named constant"...)
-
-		return appendInFunction(dst, fn)
-
-	case UseSliceCapacityID:
-		target, fn := SplitContext2(a)
-
-		switch {
-		case target != "":
-			dst = append(dst, "provide slice capacity when initializing "...)
-			dst = strconv.AppendQuote(dst, target)
-
-			return appendInFunction(dst, fn)
-		case fn != "":
-			dst = append(dst, "provide slice capacity in function "...)
-			dst = strconv.AppendQuote(dst, fn)
-
-			return append(dst, " when the length is known upfront"...)
-		default:
-			return append(dst, meta.Template...)
-		}
-
-	case MaxParamsID, MaxFuncLinesID:
-		unit := " parameters; limit is "
-		if issue.ID == MaxFuncLinesID {
-			unit = " lines; limit is "
-		}
-
-		dst = append(dst, "function "...)
-		if a != "" {
-			dst = strconv.AppendQuote(dst, a)
-			dst = append(dst, ' ')
-		}
-
-		dst = append(dst, "has "...)
-		dst = strconv.AppendUint(dst, uint64(issue.ArgInt2), 10)
-		dst = append(dst, unit...)
-
-		return strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
-
-	case MaxLineLengthID:
-		dst = append(dst, "line has "...)
-		dst = strconv.AppendUint(dst, uint64(issue.ArgInt2), 10)
-		dst = append(dst, " characters; limit is "...)
-
-		return strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
-
-	case CyclomaticComplexityID:
-		dst = append(dst, "cyclomatic complexity is "...)
-		dst = strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
-		dst = append(dst, "; limit is "...)
-
-		return strconv.AppendUint(dst, uint64(issue.ArgInt2), 10)
-
-	case AmbiguousReturnID:
-		fn, typ := SplitContext2(a)
-
-		dst = append(dst, "function "...)
-		if fn != "" {
-			dst = strconv.AppendQuote(dst, fn)
-			dst = append(dst, ' ')
-		}
-
-		dst = append(dst, "returns "...)
-		dst = strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
-
-		if fn != "" && typ != "" {
-			dst = append(dst, " unnamed values of type "...)
-			dst = strconv.AppendQuote(dst, typ)
-		} else {
-			dst = append(dst, " unnamed values of the same type"...)
-		}
-
-		dst = append(dst, "; limit is "...)
-
-		return strconv.AppendUint(dst, uint64(issue.ArgInt2), 10)
-
-	case MaxNestingDepthID:
-		dst = append(dst, "nesting depth exceeds the limit of "...)
-
-		return strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
-
-	case AvoidEmptyStructsID:
-		if a == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "struct "...)
-		dst = strconv.AppendQuote(dst, a)
-
-		return append(dst, " is empty; add fields or use an explicit marker type"...)
-
-	case AlwaysPreferConstID:
-		name, fn := SplitContext2(a)
-		if name == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "replace variable "...)
-		dst = strconv.AppendQuote(dst, name)
-		dst = append(dst, " with a constant"...)
-
-		return appendInFunction(dst, fn)
-
-	case GetMustReturnValueID:
-		if a == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "function "...)
-		dst = strconv.AppendQuote(dst, a)
-
-		return append(dst, ` starts with "Get" and should return at least one non-error value`...)
-
-	case EmptyBlockID:
-		if a == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "empty block in function "...)
-		dst = strconv.AppendQuote(dst, a)
-
-		return append(dst, "; remove it or add a clarifying comment"...)
-
-	case BoolLiteralExpressionsID:
-		return appendWithFunction(dst, "simplify boolean literal expressions", a)
-
-	case ParseErrorID:
-		if a == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, a...)
-
-		return append(dst, "; the file was not linted"...)
-
-	case NoErrorShadowingID:
-		dst = append(dst, "identifier "...)
-		dst = strconv.AppendQuote(dst, a)
-
-		return append(dst, " shadows an existing error variable"...)
-
-	case UnusedReceiverID:
-		dst = append(dst, "receiver "...)
-		dst = strconv.AppendQuote(dst, a)
-
-		return append(dst, " is never used"...)
-
-	case UnusedParamsID:
-		dst = append(dst, "parameter "...)
-		dst = strconv.AppendQuote(dst, a)
-
-		return append(dst, " is never used"...)
-
-	case DisallowedPackagesID:
-		dst = append(dst, "package "...)
-		dst = strconv.AppendQuote(dst, a)
-
-		return append(dst, " is disallowed by configuration"...)
-
-	case UnusedSuppressionID:
-		dst = append(dst, "suppression for rule "...)
-		dst = strconv.AppendQuote(dst, a)
-
-		return append(dst, " does not match any issue"...)
-
-	case MisplacedFileWideIgnoreID:
-		dst = append(dst, "file-wide suppression for rule "...)
-		dst = strconv.AppendQuote(dst, a)
-
-		return append(dst, " must appear before the package declaration"...)
-
-	case ReceiverNameID:
-		name, method := SplitContext2(a)
-		if name == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "receiver name "...)
-		dst = strconv.AppendQuote(dst, name)
-
-		if method != "" {
-			dst = append(dst, " in method "...)
-			dst = strconv.AppendQuote(dst, method)
-
-			if issue.ArgInt1 > 0 {
-				dst = append(dst, " exceeds the configured limit of "...)
-				dst = strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
-
-				return append(dst, " characters"...)
-			}
-		}
-
-		return append(dst, " does not follow the configured convention"...)
-
-	case ExportedIdentifiersID:
-		kind, name := SplitContext2(a)
-		if name == "" {
-			name, kind = kind, ""
-		}
-
-		if name == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "exported "...)
-		if kind != "" {
-			dst = append(dst, kind...)
-		} else {
-			dst = append(dst, "identifier"...)
-		}
-
-		dst = append(dst, ' ')
-		dst = strconv.AppendQuote(dst, name)
-
-		return append(dst, " does not match the configured naming pattern"...)
-
-	case ImportedIdentifiersID:
-		alias, path := SplitContext2(a)
-		if alias == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "import alias "...)
-		dst = strconv.AppendQuote(dst, alias)
-
-		if path != "" {
-			dst = append(dst, " for package "...)
-			dst = strconv.AppendQuote(dst, path)
-		}
-
-		return append(dst, " does not match the configured naming rule"...)
-
-	case PreferIncDecID:
-		name, fn := SplitContext2(a)
-		if name == "" {
-			return append(dst, meta.Template...)
-		}
-
-		dst = append(dst, "use ++ or -- instead of += 1 or -= 1 for "...)
-		dst = strconv.AppendQuote(dst, name)
-
-		return appendInFunction(dst, fn)
-
-	default:
-		return append(dst, meta.Template...)
+	msg, fn := SplitContext2(a)
+	if msg == "" {
+		return append(dst, template...)
 	}
+
+	dst = append(dst, "error message "...)
+	dst = strconv.AppendQuote(dst, msg)
+	dst = appendInFunction(dst, fn)
+
+	return append(dst, errorStringProblem(issue.ArgInt1)...)
+}
+
+func appendErrorNotWrappedMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	name, fn := SplitContext2(a)
+	if name == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, "error value "...)
+	dst = strconv.AppendQuote(dst, name)
+	dst = appendInFunction(dst, fn)
+
+	return append(dst, " should be wrapped before it is returned"...)
+}
+
+func appendNoDotImportsMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	if a == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, "dot import of package "...)
+	dst = strconv.AppendQuote(dst, a)
+
+	return append(dst, " is not allowed"...)
+}
+
+func appendRedundantImportAliasMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	alias, path := SplitContext2(a)
+	if alias == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, "import alias "...)
+	dst = strconv.AppendQuote(dst, alias)
+	dst = append(dst, " is redundant"...)
+
+	if path != "" {
+		dst = append(dst, " for package "...)
+		dst = strconv.AppendQuote(dst, path)
+	}
+
+	return dst
+}
+
+func appendNoDeferInLoopMessage(dst []byte, issue *Issue, _ string) []byte {
+	a := issue.ArgStr1
+
+	return appendWithFunction(dst, "avoid defer inside loops", a)
+}
+
+func appendUseContextInFirstParamMessage(dst []byte, issue *Issue, template string) []byte {
+	return appendContextFirstParam(dst, issue, template)
+}
+
+func appendNoBareReturnsMessage(dst []byte, issue *Issue, _ string) []byte {
+	a := issue.ArgStr1
+
+	return appendWithFunction(dst, "avoid bare returns", a)
+}
+
+func appendNoMagicNumbersMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	value, fn := SplitContext2(a)
+	if value == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, "extract magic number "...)
+	dst = strconv.AppendQuote(dst, value)
+	dst = append(dst, " into a named constant"...)
+
+	return appendInFunction(dst, fn)
+}
+
+func appendUseSliceCapacityMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	target, fn := SplitContext2(a)
+
+	switch {
+	case target != "":
+		dst = append(dst, "provide slice capacity when initializing "...)
+		dst = strconv.AppendQuote(dst, target)
+
+		return appendInFunction(dst, fn)
+	case fn != "":
+		dst = append(dst, "provide slice capacity in function "...)
+		dst = strconv.AppendQuote(dst, fn)
+
+		return append(dst, " when the length is known upfront"...)
+	default:
+		return append(dst, template...)
+	}
+}
+
+// appendFunctionLimitMessage serves max-params and max-func-lines: both count something in a function.
+func appendFunctionLimitMessage(dst []byte, issue *Issue, _ string) []byte {
+	a := issue.ArgStr1
+
+	unit := " parameters; limit is "
+	if issue.ID == MaxFuncLinesID {
+		unit = " lines; limit is "
+	}
+
+	dst = append(dst, "function "...)
+	if a != "" {
+		dst = strconv.AppendQuote(dst, a)
+		dst = append(dst, ' ')
+	}
+
+	dst = append(dst, "has "...)
+	dst = strconv.AppendUint(dst, uint64(issue.ArgInt2), 10)
+	dst = append(dst, unit...)
+
+	return strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
+}
+
+func appendMaxLineLengthMessage(dst []byte, issue *Issue, _ string) []byte {
+	dst = append(dst, "line has "...)
+	dst = strconv.AppendUint(dst, uint64(issue.ArgInt2), 10)
+	dst = append(dst, " characters; limit is "...)
+
+	return strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
+}
+
+func appendCyclomaticComplexityMessage(dst []byte, issue *Issue, _ string) []byte {
+	dst = append(dst, "cyclomatic complexity is "...)
+	dst = strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
+	dst = append(dst, "; limit is "...)
+
+	return strconv.AppendUint(dst, uint64(issue.ArgInt2), 10)
+}
+
+func appendAmbiguousReturnMessage(dst []byte, issue *Issue, _ string) []byte {
+	a := issue.ArgStr1
+
+	fn, typ := SplitContext2(a)
+
+	dst = append(dst, "function "...)
+	if fn != "" {
+		dst = strconv.AppendQuote(dst, fn)
+		dst = append(dst, ' ')
+	}
+
+	dst = append(dst, "returns "...)
+	dst = strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
+
+	if fn != "" && typ != "" {
+		dst = append(dst, " unnamed values of type "...)
+		dst = strconv.AppendQuote(dst, typ)
+	} else {
+		dst = append(dst, " unnamed values of the same type"...)
+	}
+
+	dst = append(dst, "; limit is "...)
+
+	return strconv.AppendUint(dst, uint64(issue.ArgInt2), 10)
+}
+
+func appendMaxNestingDepthMessage(dst []byte, issue *Issue, _ string) []byte {
+	dst = append(dst, "nesting depth exceeds the limit of "...)
+
+	return strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
+}
+
+func appendAvoidEmptyStructsMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	if a == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, "struct "...)
+	dst = strconv.AppendQuote(dst, a)
+
+	return append(dst, " is empty; add fields or use an explicit marker type"...)
+}
+
+func appendAlwaysPreferConstMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	name, fn := SplitContext2(a)
+	if name == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, "replace variable "...)
+	dst = strconv.AppendQuote(dst, name)
+	dst = append(dst, " with a constant"...)
+
+	return appendInFunction(dst, fn)
+}
+
+func appendGetMustReturnValueMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	if a == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, "function "...)
+	dst = strconv.AppendQuote(dst, a)
+
+	return append(dst, ` starts with "Get" and should return at least one non-error value`...)
+}
+
+func appendEmptyBlockMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	if a == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, "empty block in function "...)
+	dst = strconv.AppendQuote(dst, a)
+
+	return append(dst, "; remove it or add a clarifying comment"...)
+}
+
+func appendBoolLiteralExpressionsMessage(dst []byte, issue *Issue, _ string) []byte {
+	a := issue.ArgStr1
+
+	return appendWithFunction(dst, "simplify boolean literal expressions", a)
+}
+
+func appendParseErrorMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	if a == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, a...)
+
+	return append(dst, "; the file was not linted"...)
+}
+
+func appendNoErrorShadowingMessage(dst []byte, issue *Issue, _ string) []byte {
+	a := issue.ArgStr1
+
+	dst = append(dst, "identifier "...)
+	dst = strconv.AppendQuote(dst, a)
+
+	return append(dst, " shadows an existing error variable"...)
+}
+
+func appendUnusedReceiverMessage(dst []byte, issue *Issue, _ string) []byte {
+	a := issue.ArgStr1
+
+	dst = append(dst, "receiver "...)
+	dst = strconv.AppendQuote(dst, a)
+
+	return append(dst, " is never used"...)
+}
+
+func appendUnusedParamsMessage(dst []byte, issue *Issue, _ string) []byte {
+	a := issue.ArgStr1
+
+	dst = append(dst, "parameter "...)
+	dst = strconv.AppendQuote(dst, a)
+
+	return append(dst, " is never used"...)
+}
+
+func appendDisallowedPackagesMessage(dst []byte, issue *Issue, _ string) []byte {
+	a := issue.ArgStr1
+
+	dst = append(dst, "package "...)
+	dst = strconv.AppendQuote(dst, a)
+
+	return append(dst, " is disallowed by configuration"...)
+}
+
+func appendUnusedSuppressionMessage(dst []byte, issue *Issue, _ string) []byte {
+	a := issue.ArgStr1
+
+	dst = append(dst, "suppression for rule "...)
+	dst = strconv.AppendQuote(dst, a)
+
+	return append(dst, " does not match any issue"...)
+}
+
+func appendMisplacedFileWideIgnoreMessage(dst []byte, issue *Issue, _ string) []byte {
+	a := issue.ArgStr1
+
+	dst = append(dst, "file-wide suppression for rule "...)
+	dst = strconv.AppendQuote(dst, a)
+
+	return append(dst, " must appear before the package declaration"...)
+}
+
+func appendReceiverNameMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	name, method := SplitContext2(a)
+	if name == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, "receiver name "...)
+	dst = strconv.AppendQuote(dst, name)
+
+	if method != "" {
+		dst = append(dst, " in method "...)
+		dst = strconv.AppendQuote(dst, method)
+
+		if issue.ArgInt1 > 0 {
+			dst = append(dst, " exceeds the configured limit of "...)
+			dst = strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
+
+			return append(dst, " characters"...)
+		}
+	}
+
+	return append(dst, " does not follow the configured convention"...)
+}
+
+func appendExportedIdentifiersMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	kind, name := SplitContext2(a)
+	if name == "" {
+		name, kind = kind, ""
+	}
+
+	if name == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, "exported "...)
+	if kind != "" {
+		dst = append(dst, kind...)
+	} else {
+		dst = append(dst, "identifier"...)
+	}
+
+	dst = append(dst, ' ')
+	dst = strconv.AppendQuote(dst, name)
+
+	return append(dst, " does not match the configured naming pattern"...)
+}
+
+func appendImportedIdentifiersMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	alias, path := SplitContext2(a)
+	if alias == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, "import alias "...)
+	dst = strconv.AppendQuote(dst, alias)
+
+	if path != "" {
+		dst = append(dst, " for package "...)
+		dst = strconv.AppendQuote(dst, path)
+	}
+
+	return append(dst, " does not match the configured naming rule"...)
+}
+
+func appendPreferIncDecMessage(dst []byte, issue *Issue, template string) []byte {
+	a := issue.ArgStr1
+
+	name, fn := SplitContext2(a)
+	if name == "" {
+		return append(dst, template...)
+	}
+
+	dst = append(dst, "use ++ or -- instead of += 1 or -= 1 for "...)
+	dst = strconv.AppendQuote(dst, name)
+
+	return appendInFunction(dst, fn)
 }
 
 // appendInFunction appends ` in function "fn"` when fn is set.

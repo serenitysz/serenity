@@ -20,11 +20,7 @@ func (c *CheckMaxFuncLinesRule) Targets() []ast.Node {
 }
 
 func (c *CheckMaxFuncLinesRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.ShouldStop != nil && runner.ShouldStop() {
-		return
-	}
-
-	if runner.ReachedMax() {
+	if runner.Stopped() {
 		return
 	}
 

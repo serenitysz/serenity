@@ -3,6 +3,7 @@ package check
 import (
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/render"
@@ -18,7 +19,7 @@ func (r *report) footer() string {
 		}
 	}
 
-	parts := make([]string, 0, 3)
+	parts := make([]string, 0, summaryParts)
 
 	if r.fixed > 0 {
 		parts = append(parts, fmt.Sprintf("%s automatically fixed", pluralize(r.fixed, "issue")))
@@ -40,7 +41,7 @@ func (r *report) footer() string {
 }
 
 func (r *report) describe() string {
-	parts := make([]string, 0, 3)
+	parts := make([]string, 0, summaryParts)
 
 	if r.errors > 0 {
 		parts = append(parts, pluralize(r.errors, "error"))
@@ -54,16 +55,11 @@ func (r *report) describe() string {
 		parts = append(parts, pluralize(r.infos, "info diagnostic"))
 	}
 
-	switch len(parts) {
-	case 0:
+	if len(parts) == 0 {
 		return "no issues"
-	case 1:
-		return parts[0]
-	case 2:
-		return parts[0] + " and " + parts[1]
-	default:
-		return parts[0] + ", " + parts[1] + ", and " + parts[2]
 	}
+
+	return joinSummaryParts(parts)
 }
 
 // result returns the error that ends the run: a summaryError when the issues reach the
@@ -100,17 +96,30 @@ func unsafeFixableText(count int) string {
 	return fmt.Sprintf("%d issues require --write --unsafe to apply automatic fixes", count)
 }
 
+// summaryParts is the most a summary line lists: three severities, or three fix states.
+const summaryParts = 3
+
+// joinSummaryParts joins parts as an English list: "a", "a and b", "a, b, and c".
 func joinSummaryParts(parts []string) string {
-	switch len(parts) {
-	case 0:
-		return ""
-	case 1:
-		return parts[0]
-	case 2:
-		return parts[0] + " and " + parts[1]
-	default:
-		return parts[0] + ", " + parts[1] + ", and " + parts[2]
+	last := len(parts) - 1
+
+	var b strings.Builder
+
+	for i, part := range parts {
+		switch {
+		case i == 0:
+		case i < last:
+			b.WriteString(", ")
+		case i == 1:
+			b.WriteString(" and ") // exactly two parts
+		default:
+			b.WriteString(", and ")
+		}
+
+		b.WriteString(part)
 	}
+
+	return b.String()
 }
 
 // summaryError ends a run whose issues reach the fail-on threshold (exit code 1).

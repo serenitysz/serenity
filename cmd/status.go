@@ -16,7 +16,7 @@ var statusCmd = &cobra.Command{
 			return exception.InternalError("could not read --no-color: %w", err)
 		}
 
-		return status.Get(noColor)
+		return status.Print(noColor)
 	},
 }
 

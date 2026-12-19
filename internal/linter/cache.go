@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"unsafe"
 
 	"github.com/serenitysz/serenity/internal/rules"
@@ -22,6 +24,11 @@ const (
 	cacheHashSize      = sha256.Size
 	cacheSampleChunk   = 64
 	cacheSampleWindows = 4
+	// cacheShardChars: entries spread over directories named by their key's first hex digits.
+	cacheShardChars = 2
+	// Bytes an entry usually takes per input (two hashes and the stamps) and per issue.
+	cacheInputSizeHint = 2*cacheHashSize + 64
+	cacheIssueSizeHint = 48
 )
 
 type cacheStore struct {
@@ -51,9 +58,15 @@ type cacheHeader struct {
 	IssueStart   int
 }
 
+// varintContinuation is the bit set in every byte of a varint but its last.
+const varintContinuation = 0x80
+
+// cacheDecoder reads a cache entry. The take methods keep the first error in err and return
+// zero values after it, so a reader checks err once after a group of reads.
 type cacheDecoder struct {
 	data []byte
 	off  int
+	err  error
 }
 
 func newCacheStore(cfg *rules.LinterOptions, mutating, unsafe bool) *cacheStore {
@@ -100,10 +113,17 @@ func cacheConfigHash(cfg *rules.LinterOptions) string {
 		Schema  string
 		Version string
 		Config  rules.LinterOptions
+		// Root decides which files rule exclude patterns match.
+		Root string
+		// Binary identifies the executable: builds without injected version flags, such as
+		// go install or go build, all report the same version, yet their rules can differ.
+		Binary string
 	}{
 		Schema:  cacheSchemaVersion,
 		Version: version.Version,
 		Config:  clone,
+		Root:    cfg.Root,
+		Binary:  binaryIdentity(),
 	}
 
 	data, err := json.Marshal(payload)
@@ -114,6 +134,28 @@ func cacheConfigHash(cfg *rules.LinterOptions) string {
 	sum := sha256.Sum256(data)
 
 	return hex.EncodeToString(sum[:])
+}
+
+// executablePath finds the running binary; tests replace it.
+var executablePath = os.Executable
+
+// binaryIdentity is the running executable's size and modification time: a rebuilt or
+// reinstalled binary gets a new one. It costs a readlink and a stat. Empty when unknown.
+func binaryIdentity() string {
+	exe, err := executablePath()
+	if err != nil {
+		return ""
+	}
+
+	info, err := os.Stat(exe)
+	if err != nil {
+		return ""
+	}
+
+	buf := strconv.AppendInt(nil, info.Size(), 10)
+	buf = append(buf, ':')
+
+	return string(strconv.AppendInt(buf, info.ModTime().UnixNano(), 10))
 }
 
 func (c *cacheStore) enabledForRun() bool {
@@ -132,7 +174,7 @@ func (c *cacheStore) entryPath(inputs []packageInput) (string, error) {
 	}
 
 	sum := hex.EncodeToString(key.Sum(nil))
-	dir := filepath.Join(c.dir, sum[:2])
+	dir := filepath.Join(c.dir, sum[:cacheShardChars])
 
 	return filepath.Join(dir, sum+".bin"), nil
 }
@@ -202,34 +244,31 @@ func (c *cacheStore) save(inputs []packageInput, issues []rules.Issue) error {
 
 	path, err := c.entryPath(inputs)
 	if err != nil {
-		return err
+		return fmt.Errorf("cache key: %w", err)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+		return fmt.Errorf("create cache directory: %w", err)
 	}
 
 	payload := encodeCache(inputs, issues, c.configHash)
 
 	tmp, err := os.CreateTemp(filepath.Dir(path), "*.tmp")
 	if err != nil {
-		return err
+		return fmt.Errorf("create cache entry: %w", err)
 	}
 
 	_, writeErr := tmp.Write(payload)
-	closeErr := tmp.Close()
-	if writeErr != nil {
+	if err := errors.Join(writeErr, tmp.Close()); err != nil {
 		_ = os.Remove(tmp.Name())
-		return writeErr
-	}
-	if closeErr != nil {
-		_ = os.Remove(tmp.Name())
-		return closeErr
+		return fmt.Errorf("write cache entry: %w", err)
 	}
 
+	// Renaming over the entry publishes it whole: a concurrent reader sees the old file or
+	// the new one, never half of it.
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		_ = os.Remove(tmp.Name())
-		return err
+		return fmt.Errorf("store cache entry: %w", err)
 	}
 
 	return nil
@@ -285,7 +324,7 @@ func loadPackageInputs(paths []string) ([]packageInput, error) {
 func loadPackageSources(inputs []packageInput) error {
 	for i := range inputs {
 		if err := loadSourceIntoInput(&inputs[i]); err != nil {
-			return err
+			return err // @serenity-ignore error-not-wrapped: callers add the path and the error kind
 		}
 	}
 
@@ -299,7 +338,7 @@ func loadSourceIntoInput(input *packageInput) error {
 
 	src, err := os.ReadFile(input.Path)
 	if err != nil {
-		return err
+		return err // @serenity-ignore error-not-wrapped: os.ReadFile names the file; callers add the kind
 	}
 
 	input.Src = src
@@ -363,111 +402,77 @@ func encodeCache(inputs []packageInput, issues []rules.Issue, configHash string)
 
 func validateCacheHeader(data []byte, inputs []packageInput, configHash string) (cacheHeader, error) {
 	dec := cacheDecoder{data: data}
-	header := cacheHeader{}
 
-	magic, err := dec.readBytes(len(cacheMagic))
-	if err != nil {
-		return header, err
-	}
-	if string(magic) != cacheMagic {
-		return header, errors.New("invalid cache magic")
+	if string(dec.takeBytes(len(cacheMagic))) != cacheMagic {
+		return cacheHeader{}, errors.New("invalid cache magic")
 	}
 
-	storedConfigHash, err := dec.readString()
-	if err != nil {
-		return header, err
-	}
-	if storedConfigHash != configHash {
-		return header, errors.New("stale cache config")
+	if dec.takeString() != configHash {
+		return cacheHeader{}, errors.New("stale cache config")
 	}
 
-	fileCount64, err := dec.readUvarint()
-	if err != nil {
-		return header, err
-	}
-	if int(fileCount64) != len(inputs) {
-		return header, errors.New("unexpected cache file count")
+	if int(dec.takeUvarint()) != len(inputs) || dec.err != nil {
+		return cacheHeader{}, errors.New("unexpected cache file count")
 	}
 
 	for i := range inputs {
-		input := &inputs[i]
-
-		path, err := dec.readString()
-		if err != nil {
-			return header, err
-		}
-		if path != input.NormalizedPath {
-			return header, errors.New("unexpected cache path")
-		}
-		size, err := dec.readVarint()
-		if err != nil {
-			return header, err
-		}
-		modTime, err := dec.readVarint()
-		if err != nil {
-			return header, err
-		}
-		changeTime, err := dec.readVarint()
-		if err != nil {
-			return header, err
-		}
-		device, err := dec.readUvarint()
-		if err != nil {
-			return header, err
-		}
-		inode, err := dec.readUvarint()
-		if err != nil {
-			return header, err
-		}
-		hash, err := dec.readHash()
-		if err != nil {
-			return header, err
-		}
-		sampleHash, err := dec.readHash()
-		if err != nil {
-			return header, err
+		cached := dec.takeInput()
+		if dec.err != nil {
+			return cacheHeader{}, dec.err
 		}
 
-		cached := packageInput{
-			NormalizedPath:     path,
-			Size:               size,
-			ModTimeUnixNano:    modTime,
-			ChangeTimeUnixNano: changeTime,
-			Device:             device,
-			Inode:              inode,
-			Hash:               hash,
-			SampleHash:         sampleHash,
-		}
-
-		if input.FastPathSupported && matchesFastPath(*input, cached) {
-			currentSampleHash, err := readSampleHash(input.Path, input.Size)
-			if err == nil && currentSampleHash == sampleHash {
-				continue
-			}
-		}
-
-		if err := loadSourceIntoInput(input); err != nil {
-			return header, err
-		}
-		if input.Hash != hash {
-			return header, errors.New("stale cache content")
+		if err := checkCachedInput(&inputs[i], &cached); err != nil {
+			return cacheHeader{}, err
 		}
 	}
 
-	issueCount64, err := dec.readUvarint()
-	if err != nil {
-		return header, err
-	}
-	fixableCount64, err := dec.readUvarint()
-	if err != nil {
-		return header, err
+	header := cacheHeader{
+		IssueCount:   int(dec.takeUvarint()),
+		FixableCount: int(dec.takeUvarint()),
+		IssueStart:   dec.off,
 	}
 
-	header.IssueCount = int(issueCount64)
-	header.FixableCount = int(fixableCount64)
-	header.IssueStart = dec.off
+	return header, dec.err
+}
 
-	return header, nil
+// takeInput reads the path and stamps of one source file, in the order appendCacheEntry
+// writes them.
+func (d *cacheDecoder) takeInput() packageInput {
+	return packageInput{
+		NormalizedPath:     d.takeString(),
+		Size:               d.takeVarint(),
+		ModTimeUnixNano:    d.takeVarint(),
+		ChangeTimeUnixNano: d.takeVarint(),
+		Device:             d.takeUvarint(),
+		Inode:              d.takeUvarint(),
+		Hash:               d.takeHash(),
+		SampleHash:         d.takeHash(),
+	}
+}
+
+// checkCachedInput reports whether a cache entry still describes input. Unchanged stamps
+// and sampled bytes are trusted; otherwise the whole file is read and hashed.
+func checkCachedInput(input, cached *packageInput) error {
+	if cached.NormalizedPath != input.NormalizedPath {
+		return errors.New("unexpected cache path")
+	}
+
+	if input.FastPathSupported && matchesFastPath(*input, *cached) {
+		currentSampleHash, err := readSampleHash(input.Path, input.Size)
+		if err == nil && currentSampleHash == cached.SampleHash {
+			return nil
+		}
+	}
+
+	if err := loadSourceIntoInput(input); err != nil {
+		return fmt.Errorf("check cached file: %w", err)
+	}
+
+	if input.Hash != cached.Hash {
+		return errors.New("stale cache content")
+	}
+
+	return nil
 }
 
 func decodeCachedIssues(data []byte, header cacheHeader, inputs []packageInput, limit int) ([]rules.Issue, bool) {
@@ -476,73 +481,21 @@ func decodeCachedIssues(data []byte, header cacheHeader, inputs []packageInput, 
 	if limit > 0 && limit < target {
 		target = limit
 	}
-	issues := make([]rules.Issue, 0, target)
+	issues := make([]rules.Issue, target)
 
-	for i := 0; i < header.IssueCount; i++ {
-		pathRef, err := dec.readUvarint()
-		if err != nil {
-			return nil, false
-		}
+	// Every issue is decoded, even past the limit, so a damaged entry is never trusted.
+	var skipped rules.Issue
 
-		path := ""
-		if pathRef > 0 {
-			idx := int(pathRef - 1)
-			if idx < 0 || idx >= len(inputs) {
-				return nil, false
-			}
-			path = inputs[idx].Path
-		} else {
-			path, err = dec.readString()
-			if err != nil {
-				return nil, false
-			}
+	for i := range header.IssueCount {
+		dst := &skipped
+		if i < target {
+			dst = &issues[i]
 		}
 
-		line, err := dec.readUvarint()
-		if err != nil {
-			return nil, false
-		}
-		column, err := dec.readUvarint()
-		if err != nil {
-			return nil, false
-		}
-		id, err := dec.readUvarint()
-		if err != nil {
-			return nil, false
-		}
-		flags, err := dec.readByte()
-		if err != nil {
-			return nil, false
-		}
-		severity, err := dec.readByte()
-		if err != nil {
-			return nil, false
-		}
-		argInt1, err := dec.readUvarint()
-		if err != nil {
-			return nil, false
-		}
-		argInt2, err := dec.readUvarint()
-		if err != nil {
-			return nil, false
-		}
-		argStr1, err := dec.readString()
-		if err != nil {
-			return nil, false
-		}
+		dec.takeIssue(inputs, dst)
 
-		if len(issues) < target {
-			issues = append(issues, rules.Issue{
-				Path:     path,
-				Line:     uint32(line),
-				Column:   uint32(column),
-				ID:       uint16(id),
-				Flags:    flags,
-				Severity: rules.Severity(severity),
-				ArgInt1:  uint32(argInt1),
-				ArgInt2:  uint32(argInt2),
-				ArgStr1:  argStr1,
-			})
+		if dec.err != nil {
+			return nil, false
 		}
 	}
 
@@ -557,78 +510,45 @@ func decodeCachedIssuesInto(dst []rules.Issue, batch *cachedBatch) (int, bool) {
 	dec := cacheDecoder{data: batch.data, off: batch.issueStart}
 	count := 0
 
-	for i := 0; i < batch.issueCount; i++ {
-		pathRef, err := dec.readUvarint()
-		if err != nil {
+	for range batch.issueCount {
+		dec.takeIssue(batch.inputs, &dst[count])
+		if dec.err != nil {
 			return count, false
 		}
 
-		path := ""
-		if pathRef > 0 {
-			idx := int(pathRef - 1)
-			if idx < 0 || idx >= len(batch.inputs) {
-				return count, false
-			}
-			path = batch.inputs[idx].Path
-		} else {
-			path, err = dec.readString()
-			if err != nil {
-				return count, false
-			}
-		}
-
-		line, err := dec.readUvarint()
-		if err != nil {
-			return count, false
-		}
-		column, err := dec.readUvarint()
-		if err != nil {
-			return count, false
-		}
-		id, err := dec.readUvarint()
-		if err != nil {
-			return count, false
-		}
-		flags, err := dec.readByte()
-		if err != nil {
-			return count, false
-		}
-		severity, err := dec.readByte()
-		if err != nil {
-			return count, false
-		}
-		argInt1, err := dec.readUvarint()
-		if err != nil {
-			return count, false
-		}
-		argInt2, err := dec.readUvarint()
-		if err != nil {
-			return count, false
-		}
-		argStr1, err := dec.readString()
-		if err != nil {
-			return count, false
-		}
-
-		dst[count] = rules.Issue{
-			Path:     path,
-			Line:     uint32(line),
-			Column:   uint32(column),
-			ID:       uint16(id),
-			Flags:    flags,
-			Severity: rules.Severity(severity),
-			ArgInt1:  uint32(argInt1),
-			ArgInt2:  uint32(argInt2),
-			ArgStr1:  argStr1,
-		}
 		count++
 	}
 
 	return count, true
 }
 
+// takeIssue reads one issue into issue, every field of which it sets. Its path is either a
+// reference to one of inputs, counted from 1, or written out in full.
+func (d *cacheDecoder) takeIssue(inputs []packageInput, issue *rules.Issue) {
+	if ref := d.takeUvarint(); ref > 0 {
+		if ref > uint64(len(inputs)) {
+			d.fail(errors.New("invalid cache path reference"))
+
+			return
+		}
+
+		issue.Path = inputs[ref-1].Path
+	} else {
+		issue.Path = d.takeString()
+	}
+
+	issue.Line = uint32(d.takeUvarint())
+	issue.Column = uint32(d.takeUvarint())
+	issue.ID = uint16(d.takeUvarint())
+	issue.Flags = d.takeByte()
+	issue.Severity = rules.Severity(d.takeByte())
+	issue.ArgInt1 = uint32(d.takeUvarint())
+	issue.ArgInt2 = uint32(d.takeUvarint())
+	issue.ArgStr1 = d.takeString()
+}
+
 func estimateCacheSize(inputs []packageInput, issues []rules.Issue, configHash string) int {
-	size := len(cacheMagic) + len(configHash) + len(inputs)*((cacheHashSize*2)+64) + len(issues)*48
+	size := len(cacheMagic) + len(configHash) + len(inputs)*cacheInputSizeHint + len(issues)*cacheIssueSizeHint
 
 	for _, input := range inputs {
 		size += len(input.NormalizedPath)
@@ -693,6 +613,98 @@ func appendVarint(dst []byte, value int64) []byte {
 func appendString(dst []byte, value string) []byte {
 	dst = appendUvarint(dst, uint64(len(value)))
 	return append(dst, value...)
+}
+
+func (d *cacheDecoder) fail(err error) {
+	if d.err == nil {
+		d.err = err
+	}
+}
+
+func (d *cacheDecoder) takeUvarint() uint64 {
+	if d.err != nil {
+		return 0
+	}
+
+	// Most values (columns, rule ids, small counts) fit in the first byte.
+	if d.off < len(d.data) && d.data[d.off] < varintContinuation {
+		v := uint64(d.data[d.off])
+		d.off++
+
+		return v
+	}
+
+	v, err := d.readUvarint()
+	if err != nil {
+		d.err = err
+	}
+
+	return v
+}
+
+func (d *cacheDecoder) takeVarint() int64 {
+	if d.err != nil {
+		return 0
+	}
+
+	v, err := d.readVarint()
+	if err != nil {
+		d.err = err
+	}
+
+	return v
+}
+
+func (d *cacheDecoder) takeString() string {
+	if d.err != nil {
+		return ""
+	}
+
+	v, err := d.readString()
+	if err != nil {
+		d.err = err
+	}
+
+	return v
+}
+
+func (d *cacheDecoder) takeBytes(length int) []byte {
+	if d.err != nil {
+		return nil
+	}
+
+	v, err := d.readBytes(length)
+	if err != nil {
+		d.err = err
+	}
+
+	return v
+}
+
+func (d *cacheDecoder) takeByte() byte {
+	if d.err != nil {
+		return 0
+	}
+
+	v, err := d.readByte()
+	if err != nil {
+		d.err = err
+	}
+
+	return v
+}
+
+func (d *cacheDecoder) takeHash() [cacheHashSize]byte {
+	if d.err != nil {
+		return [cacheHashSize]byte{}
+	}
+
+	v, err := d.readHash()
+	if err != nil {
+		d.err = err
+	}
+
+	return v
 }
 
 func (d *cacheDecoder) readUvarint() (uint64, error) {
@@ -849,12 +861,12 @@ func sampleWindows(size int64) []sampleWindow {
 		return []sampleWindow{{start: 0, end: int(size)}}
 	}
 
-	offsets := [cacheSampleWindows]int64{
-		0,
-		size / 3,
-		(2 * size) / 3,
-		size - cacheSampleChunk,
+	// The windows start at 0, 1/3 and 2/3 of the file, and the last one ends with it.
+	var offsets [cacheSampleWindows]int64
+	for i := range cacheSampleWindows - 1 {
+		offsets[i] = size * int64(i) / (cacheSampleWindows - 1)
 	}
+	offsets[cacheSampleWindows-1] = size - cacheSampleChunk
 	windows := make([]sampleWindow, 0, cacheSampleWindows)
 	lastEnd := -1
 

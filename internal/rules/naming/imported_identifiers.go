@@ -38,11 +38,7 @@ func (r *ImportedIdentifiersRule) Targets() []ast.Node {
 }
 
 func (r *ImportedIdentifiersRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.ShouldStop != nil && runner.ShouldStop() {
-		return
-	}
-
-	if runner.ReachedMax() {
+	if runner.Stopped() {
 		return
 	}
 
