@@ -157,11 +157,20 @@ func refFormatErrorStringMessage(issue Issue) string {
 	if msg == "" {
 		return registry[ErrorStringFormatID].Template
 	}
-	if fn != "" {
-		return fmt.Sprintf("error message %q in function %q should start with a lowercase letter and should not end with punctuation", msg, fn)
+	problem := "should start with a lowercase letter and should not end with punctuation"
+
+	switch issue.ArgInt1 {
+	case 1:
+		problem = "should start with a lowercase letter"
+	case 2:
+		problem = "should not end with punctuation"
 	}
 
-	return fmt.Sprintf("error message %q should start with a lowercase letter and should not end with punctuation", msg)
+	if fn != "" {
+		return fmt.Sprintf("error message %q in function %q %s", msg, fn, problem)
+	}
+
+	return fmt.Sprintf("error message %q %s", msg, problem)
 }
 
 func refFormatErrorNotWrappedMessage(issue Issue) string {

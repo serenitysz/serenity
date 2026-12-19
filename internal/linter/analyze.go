@@ -86,6 +86,7 @@ func (l *Linter) runFile(runner *rules.Runner, file *ast.File, active *ActiveRul
 			if len(nodeStack) > 0 {
 				nodeStack = nodeStack[:len(nodeStack)-1]
 			}
+			runner.Stack = nodeStack
 			runner.Parent = lastNode(nodeStack)
 			restoreTraversalState(runner, frame)
 
@@ -97,12 +98,14 @@ func (l *Linter) runFile(runner *rules.Runner, file *ast.File, active *ActiveRul
 		frame := applyTraversalState(runner, n)
 		stack = append(stack, frame)
 		nodeStack = append(nodeStack, n)
+		runner.Stack = nodeStack
 
 		active.Run(runner, n)
 
 		if runner.ReachedMax() || (runner.ShouldStop != nil && runner.ShouldStop()) {
 			stack = stack[:len(stack)-1]
 			nodeStack = nodeStack[:len(nodeStack)-1]
+			runner.Stack = nodeStack
 			runner.Parent = lastNode(nodeStack)
 			restoreTraversalState(runner, frame)
 
@@ -164,16 +167,35 @@ func functionContextForDecl(fn *ast.FuncDecl) *rules.FunctionContext {
 	}
 
 	return &rules.FunctionContext{
-		Name:            name,
-		HasNamedResults: hasNamedResults(fn.Type),
+		Name:             name,
+		HasNamedResults:  hasNamedResults(fn.Type),
+		ReturnsOnlyError: returnsOnlyError(fn.Type),
 	}
 }
 
 func functionContextForLit(fn *ast.FuncLit) *rules.FunctionContext {
 	return &rules.FunctionContext{
-		Name:            "anonymous",
-		HasNamedResults: hasNamedResults(fn.Type),
+		Name:             "anonymous",
+		HasNamedResults:  hasNamedResults(fn.Type),
+		ReturnsOnlyError: returnsOnlyError(fn.Type),
 	}
+}
+
+// returnsOnlyError reports whether a function has exactly one result whose type is the
+// predeclared error, as in func() error or func() (err error).
+func returnsOnlyError(fnType *ast.FuncType) bool {
+	if fnType == nil || fnType.Results == nil || len(fnType.Results.List) != 1 {
+		return false
+	}
+
+	field := fnType.Results.List[0]
+	if len(field.Names) > 1 {
+		return false
+	}
+
+	ident, ok := field.Type.(*ast.Ident)
+
+	return ok && ident.Name == "error"
 }
 
 func hasNamedResults(fnType *ast.FuncType) bool {

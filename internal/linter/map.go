@@ -55,7 +55,8 @@ func BuildActiveRules(cfg *rules.LinterOptions) *ActiveRules {
 			active.ReturnStmt = append(active.ReturnStmt, &errs.ErrorNotWrappedRule{
 				Severity: rules.ParseSeverity(errCfg.ErrorNotWrapped.Severity),
 			})
-			active.HasAutofixRules = true
+			// Wrapping changes the error's identity, so its fix needs --unsafe.
+			active.HasUnsafeAutofixRules = true
 		}
 	}
 

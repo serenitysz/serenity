@@ -20,7 +20,11 @@ type Runner struct {
 	Suppressions    []Suppression
 	CurrentFunc     *FunctionContext
 	Parent          ast.Node
-	LoopDepth       int
+	// Stack holds the nodes from the file down to the node being visited, which is last.
+	Stack     []ast.Node
+	LoopDepth int
+	// Memo lets rules keep per-file facts they compute lazily, so each is computed once.
+	Memo map[string]bool
 	// afterWalk holds AST edits that must wait until the walk over File ends, such as
 	// inserting a declaration: shifting File.Decls mid-walk skips or repeats declarations.
 	afterWalk []func()
@@ -43,6 +47,26 @@ func (r *Runner) FinishWalk() {
 type FunctionContext struct {
 	Name            string
 	HasNamedResults bool
+	// ReturnsOnlyError is true when the function has exactly one result, of type error.
+	ReturnsOnlyError bool
+	// Memo lets rules keep per-function facts they compute lazily.
+	Memo map[string]bool
+}
+
+// Remember returns the value memoized under key in memo, computing and storing it on first use.
+func Remember(memo *map[string]bool, key string, compute func() bool) bool {
+	if v, ok := (*memo)[key]; ok {
+		return v
+	}
+
+	if *memo == nil {
+		*memo = make(map[string]bool, 2)
+	}
+
+	v := compute()
+	(*memo)[key] = v
+
+	return v
 }
 
 type LinterOptions struct {
@@ -124,6 +148,15 @@ func (r *Runner) Suppressed(id uint16, pos token.Pos) bool {
 	}
 
 	return false
+}
+
+// Ancestor returns the node n levels above the visited node: 1 is its parent.
+func (r *Runner) Ancestor(n int) ast.Node {
+	if i := len(r.Stack) - 1 - n; i >= 0 && i < len(r.Stack) {
+		return r.Stack[i]
+	}
+
+	return nil
 }
 
 func (r *Runner) Report(pos token.Pos, issue Issue) bool {

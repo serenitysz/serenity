@@ -28,7 +28,7 @@ func AppendMessage(dst []byte, issue *Issue) []byte {
 		dst = strconv.AppendQuote(dst, msg)
 		dst = appendInFunction(dst, fn)
 
-		return append(dst, " should start with a lowercase letter and should not end with punctuation"...)
+		return append(dst, errorStringProblem(issue.ArgInt1)...)
 
 	case ErrorNotWrappedID:
 		name, fn := SplitContext2(a)
@@ -388,5 +388,23 @@ func appendContextFirstParam(dst []byte, issue *Issue, template string) []byte {
 
 	default:
 		return append(dst, template...)
+	}
+}
+
+// Problems error-string-format records in ArgInt1. Zero means both, as issues from before the
+// flags carried no detail.
+const (
+	ErrorStringCapitalized uint32 = 1 << iota
+	ErrorStringPunctuated
+)
+
+func errorStringProblem(flags uint32) string {
+	switch flags {
+	case ErrorStringCapitalized:
+		return " should start with a lowercase letter"
+	case ErrorStringPunctuated:
+		return " should not end with punctuation"
+	default:
+		return " should start with a lowercase letter and should not end with punctuation"
 	}
 }

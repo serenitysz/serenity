@@ -72,6 +72,137 @@ func errorRules(notWrapped, stringFormat bool) rules.LinterRulesGroup {
 	return rules.LinterRulesGroup{Errors: group}
 }
 
+// error-not-wrapped used to flag any `return x`, rewrite `return true` into code that does not
+// compile, and turn a nil error into a non-nil one.
+func TestErrorNotWrapped_OnlyErrorResultsAndNilSafeFixes(t *testing.T) {
+	src := `package sample
+
+import (
+	"errors"
+	"os"
+)
+
+var ErrGone = errors.New("gone")
+
+func ok() bool { return true }
+
+func count(n int) int { return n }
+
+func sentinel() error { return ErrGone }
+
+func unguarded(p string) error {
+	_, err := os.Open(p)
+	return err
+}
+
+func guarded(p string) error {
+	_, err := os.Open(p)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func reassigned(p string) error {
+	_, err := os.Open(p)
+	if err != nil {
+		err = os.ErrClosed
+		return err
+	}
+	return nil
+}
+`
+
+	report := lintFile(t, src, errorRules(true, false), false, false)
+
+	var flagged []string
+	for _, issue := range report.issues {
+		if issue.ID != rules.ErrorNotWrappedID {
+			continue
+		}
+
+		fn := strings.SplitN(rules.FormatMessage(issue), `in function "`, 2)[1]
+		fn = fn[:strings.IndexByte(fn, '"')]
+
+		state := "manual"
+		if issue.RequiresUnsafeFix() {
+			state = "unsafe"
+		}
+
+		flagged = append(flagged, fn+":"+state)
+	}
+
+	want := "unguarded:manual guarded:unsafe reassigned:manual"
+	if got := strings.Join(flagged, " "); got != want {
+		t.Fatalf("flagged %q, want %q", got, want)
+	}
+
+	// Without --unsafe the file stays as written.
+	if run := lintFile(t, src, errorRules(true, false), true, false); run.src != src {
+		t.Fatalf("--write without --unsafe changed the file:\n%s", run.src)
+	}
+
+	fixed := lintFile(t, src, errorRules(true, false), true, true).src
+
+	if strings.Count(fixed, `fmt.Errorf("%w", err)`) != 1 || !strings.Contains(fixed, "\t\"fmt\"\n") {
+		t.Fatalf("expected only the guarded return to be wrapped:\n%s", fixed)
+	}
+
+	for _, keep := range []string{"return true", "return n", "return ErrGone", "\treturn err\n}\n\nfunc guarded", "err = os.ErrClosed\n\t\treturn err"} {
+		if !strings.Contains(fixed, keep) {
+			t.Fatalf("the fix changed %q:\n%s", keep, fixed)
+		}
+	}
+}
+
+func TestErrorNotWrapped_FixReferencesFmtSafely(t *testing.T) {
+	guarded := "\nfunc F(err error) error {\n\tif err != nil {\n\t\treturn err\n\t}\n\treturn nil\n}\n"
+
+	cases := []struct {
+		name   string
+		header string
+		want   string // "" means the fix must not apply
+	}{
+		{"no imports", "package sample\n", "import \"fmt\"\n"},
+		{"single import", "package sample\n\nimport \"os\"\n\nvar _ = os.Args\n", "import (\n\t\"os\"\n\t\"fmt\"\n)"},
+		{"alias", "package sample\n\nimport f \"fmt\"\n\nvar _ = f.Sprint\n", `f.Errorf("%w", err)`},
+		{"dot import", "package sample\n\nimport . \"fmt\"\n\nvar _ = Sprint\n", `return Errorf("%w", err)`},
+		{"another package named fmt", "package sample\n\nimport fmt \"example.com/notfmt\"\n\nvar _ = fmt.X\n", ""},
+		{"package-level fmt", "package sample\n\nvar fmt = 1\n", ""},
+		{"local fmt", "package sample\n\nfunc F(err error) error {\n\tfmt := 1\n\t_ = fmt\n\tif err != nil {\n\t\treturn err\n\t}\n\treturn nil\n}\n", ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := tc.header
+			if !strings.Contains(src, "func F") {
+				src += guarded
+			}
+
+			report := lintFile(t, src, errorRules(true, false), false, false)
+			wrapped := lintFile(t, src, errorRules(true, false), true, true)
+
+			for _, issue := range report.issues {
+				if issue.ID == rules.ErrorNotWrappedID && issue.RequiresUnsafeFix() != (tc.want != "") {
+					t.Fatalf("issue %q marked unsafe fix = %v", rules.FormatMessage(issue), issue.RequiresUnsafeFix())
+				}
+			}
+
+			if tc.want == "" {
+				if strings.Contains(wrapped.src, "Errorf") {
+					t.Fatalf("expected no fix:\n%s", wrapped.src)
+				}
+
+				return
+			}
+
+			if !strings.Contains(wrapped.src, tc.want) {
+				t.Fatalf("expected %q in:\n%s", tc.want, wrapped.src)
+			}
+		})
+	}
+}
+
 // A suppression on the line above used to hide the issue and still be reported as unused,
 // and --write fixed suppressed issues anyway.
 func TestSuppressionsCoverTheNextLineAndStopFixes(t *testing.T) {
@@ -108,6 +239,49 @@ func F(x int) int {
 	}
 }
 
+// error-string-format used to lowercase acronyms and escape backslashes twice.
+func TestErrorStringFormat_KeepsAcronymsAndEscapes(t *testing.T) {
+	src := "package sample\n\nimport \"errors\"\n\n" +
+		"func A() error { return errors.New(\"HTTP request failed.\") }\n" +
+		"func B() error { return errors.New(\"Line one\\nline two.\") }\n" +
+		"func C() error { return errors.New(`Raw string.`) }\n" +
+		"func D() error { return errors.New(\"Read() failed\") }\n" +
+		"func E() error { return errors.New(\"Ação falhou!\") }\n" +
+		"func F() error { return errors.New(\".\") }\n" +
+		"func G() error { return errors.New(\"Bad thing\") }\n"
+
+	report := lintFile(t, src, errorRules(false, true), false, false)
+
+	want := []string{
+		`error message "HTTP request failed." in function "A" should not end with punctuation`,
+		`error message "Line one\nline two." in function "B" should start with a lowercase letter and should not end with punctuation`,
+		`error message "Raw string." in function "C" should start with a lowercase letter and should not end with punctuation`,
+		`error message "Ação falhou!" in function "E" should start with a lowercase letter and should not end with punctuation`,
+		`error message "." in function "F" should not end with punctuation`,
+		`error message "Bad thing" in function "G" should start with a lowercase letter`,
+	}
+
+	if got := messages(report.issues, rules.ErrorStringFormatID); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("messages:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	fixed := lintFile(t, src, errorRules(false, true), true, false).src
+
+	for _, line := range []string{
+		`errors.New("HTTP request failed")`,
+		`errors.New("line one\nline two")`,
+		"errors.New(`raw string`)",
+		`errors.New("Read() failed")`,
+		`errors.New("ação falhou")`,
+		`errors.New(".")`,
+		`errors.New("bad thing")`,
+	} {
+		if !strings.Contains(fixed, line) {
+			t.Fatalf("expected %s in:\n%s", line, fixed)
+		}
+	}
+}
+
 func fixStateName(issue rules.Issue) string {
 	switch {
 	case issue.RequiresUnsafeFix():
@@ -116,5 +290,22 @@ func fixStateName(issue rules.Issue) string {
 		return "safe"
 	default:
 		return "none"
+	}
+}
+
+// The pronoun I is always capitalized: lowercasing it is wrong.
+func TestErrorStringFormat_KeepsThePronounI(t *testing.T) {
+	src := `package sample
+
+import "errors"
+
+func A() error { return errors.New("I can't open it") }
+func B() error { return errors.New("I failed") }
+func C() error { return errors.New("I’m stuck") }
+func D() error { return errors.New("Invalid input") }
+`
+	got := messages(lintFile(t, src, errorRules(false, true), false, false).issues, rules.ErrorStringFormatID)
+	if len(got) != 1 || !strings.Contains(got[0], "Invalid input") {
+		t.Fatalf("only \"Invalid input\" should be reported, got %q", got)
 	}
 }

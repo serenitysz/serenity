@@ -14,7 +14,7 @@ func TestAppendMessageMatchesReference(t *testing.T) {
 		`quote " and \ backslash`, "ação ✓ 😀", "tab\tnew\nline\x00", "bad \xff utf8",
 		"func" + sep + "[]map[string]int",
 	}
-	ints := []uint32{0, 1, 7, 42, math.MaxUint32}
+	ints := []uint32{0, 1, 2, 3, 7, 42, math.MaxUint32}
 
 	checked := 0
 

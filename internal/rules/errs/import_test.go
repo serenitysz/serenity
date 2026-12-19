@@ -22,13 +22,13 @@ func ensureImportResult(t *testing.T, src string) string {
 
 	runner := &rules.Runner{File: file, Fset: fset}
 
-	if name := ensureImport(runner, "fmt"); name != "fmt" {
-		t.Fatalf("ensureImport returned %q", name)
+	if name, ok := ensureImport(runner, "fmt", "fmt"); !ok || name != "fmt" {
+		t.Fatalf("ensureImport returned %q, %v", name, ok)
 	}
 
 	// A second call must reuse the pending import, not add another.
-	if name := ensureImport(runner, "fmt"); name != "fmt" {
-		t.Fatalf("second ensureImport returned %q", name)
+	if name, ok := ensureImport(runner, "fmt", "fmt"); !ok || name != "fmt" {
+		t.Fatalf("second ensureImport returned %q, %v", name, ok)
 	}
 
 	runner.FinishWalk()
@@ -81,5 +81,46 @@ func TestEnsureImportLeavesCgoImportAlone(t *testing.T) {
 
 	if strings.Contains(out, "import (\n\t\"C\"") {
 		t.Fatalf("fmt was grouped with import \"C\":\n%s", out)
+	}
+}
+
+func TestEnsureImportHandlesExistingImports(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		imports  string
+		wantName string
+		wantOK   bool
+	}{
+		{"plain", `"fmt"`, "fmt", true},
+		{"alias", `f "fmt"`, "f", true},
+		{"dot", `. "fmt"`, "", true},
+		{"blank", `_ "fmt"`, "fmt", true},
+		{"other package named fmt", `fmt "example.com/fmt"`, "", false},
+		{"other package ending in fmt", `"example.com/x/fmt"`, "", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := "package x\n\nimport " + tc.imports + "\n"
+			fset := token.NewFileSet()
+
+			file, err := parser.ParseFile(fset, "x.go", src, 0)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+
+			name, ok := ensureImport(&rules.Runner{File: file, Fset: fset}, "fmt", "fmt")
+			if name != tc.wantName || ok != tc.wantOK {
+				t.Fatalf("got %q, %v; want %q, %v", name, ok, tc.wantName, tc.wantOK)
+			}
+
+			if !ok && len(file.Imports) != 1 {
+				t.Fatalf("a refused import must leave the file alone, got %d imports", len(file.Imports))
+			}
+		})
 	}
 }

@@ -11,7 +11,7 @@ var registry = map[uint16]RuleMetadata{
 	// --- ERRORS ---
 	NoErrorShadowingID:  {ID: NoErrorShadowingID, Name: "no-error-shadowing", Template: "identifier %q shadows an existing error variable"},
 	ErrorStringFormatID: {ID: ErrorStringFormatID, Name: "error-string-format", Template: "error message should start with a lowercase letter and should not end with punctuation", Fixable: true},
-	ErrorNotWrappedID:   {ID: ErrorNotWrappedID, Name: "error-not-wrapped", Template: "error should be wrapped before it is returned", Fixable: true},
+	ErrorNotWrappedID:   {ID: ErrorNotWrappedID, Name: "error-not-wrapped", Template: "error should be wrapped before it is returned"},
 
 	// --- IMPORTS ---
 	NoDotImportsID:         {ID: NoDotImportsID, Name: "no-dot-imports", Template: "dot import is not allowed"},

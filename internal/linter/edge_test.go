@@ -115,7 +115,10 @@ func Magic() int { return 42 }
 	withoutImport := `package sample
 
 func Pass(err error) error {
-	return err
+	if err != nil {
+		return err
+	}
+	return nil
 }
 
 func Magic() int { return 42 }
@@ -153,7 +156,8 @@ func Magic() int { return 42 }
 					t.Fatalf("reset fixture: %v", err)
 				}
 
-				issues, err := New(true, false, cfg, 0, 0).ProcessPath(target)
+				// error-not-wrapped's fix changes error identity, so it needs --unsafe.
+				issues, err := New(true, true, cfg, 0, 0).ProcessPath(target)
 				if err != nil {
 					t.Fatalf("ProcessPath(%s) failed: %v", target, err)
 				}

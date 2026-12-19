@@ -5,7 +5,6 @@ import (
 	"go/token"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -22,65 +21,36 @@ func isErrorConstructor(call *ast.CallExpr) bool {
 	return false
 }
 
-func isValidErrorString(s string) bool {
-	if s == "" {
-		return true
-	}
-
-	last := s[len(s)-1]
-
-	if strings.ContainsRune(".!?:;", rune(last)) {
-		return false
-	}
-
-	first := rune(s[0])
-
-	if unicode.IsUpper(first) && !isAllCapsWord(s) {
-		return false
-	}
-
-	return true
-}
-
-func isAllCapsWord(s string) bool {
-	for _, r := range s {
-		if unicode.IsLetter(r) && !unicode.IsUpper(r) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// ensureImport returns the name under which path is imported in the runner's file, adding
-// the import when it is missing. It never shifts File.Decls during the walk: a new spec joins
-// the first import declaration, and a file without one gets its declaration after the walk.
-func ensureImport(runner *rules.Runner, path string) string {
+// ensureImport returns the name under which path is referenced in the runner's file, adding
+// an import when it is missing; "" means the package is dot-imported and its names are used
+// unqualified. It reports false when the package cannot be referenced without breaking the
+// file: another import already takes the name.
+//
+// It never shifts File.Decls during the walk: a new spec joins the first import declaration,
+// and a file without one gets its declaration after the walk.
+func ensureImport(runner *rules.Runner, path, name string) (string, bool) {
 	if runner == nil || runner.File == nil {
-		return ""
+		return "", false
 	}
 
 	file := runner.File
-	quoted := strconv.Quote(path)
 
-	for _, spec := range file.Imports {
-		if spec.Path == nil || spec.Path.Value != quoted {
-			continue
-		}
-
-		if spec.Name == nil {
-			return importDefaultName(path)
-		}
-
-		switch spec.Name.Name {
-		case ".", "_":
-			spec.Name = nil
-			return importDefaultName(path)
-		default:
-			return spec.Name.Name
-		}
+	existing, ref, ok := lookupImport(file, path, name)
+	if !ok {
+		return "", false
 	}
 
+	if existing != nil {
+		// A blank import only runs the package's init; naming it keeps that and lets the
+		// file refer to it.
+		if existing.Name != nil && existing.Name.Name == "_" {
+			existing.Name = nil
+		}
+
+		return ref, true
+	}
+
+	quoted := strconv.Quote(path)
 	newSpec := &ast.ImportSpec{
 		Path: &ast.BasicLit{
 			Kind:  token.STRING,
@@ -102,7 +72,7 @@ func ensureImport(runner *rules.Runner, path string) string {
 
 		gen.Specs = append(gen.Specs, newSpec)
 
-		return importDefaultName(path)
+		return name, true
 	}
 
 	newDecl := &ast.GenDecl{
@@ -125,6 +95,58 @@ func ensureImport(runner *rules.Runner, path string) string {
 		copy(file.Decls[insertAt+1:], file.Decls[insertAt:])
 		file.Decls[insertAt] = newDecl
 	})
+
+	return name, true
+}
+
+// lookupImport reports how the file can refer to path without changing anything: the spec
+// that already imports it (nil when an import must be added), the name to qualify with ("" for
+// a dot import), and false when another import already takes name.
+func lookupImport(file *ast.File, path, name string) (*ast.ImportSpec, string, bool) {
+	quoted := strconv.Quote(path)
+	var existing *ast.ImportSpec
+
+	for _, spec := range file.Imports {
+		if spec.Path == nil {
+			continue
+		}
+
+		if spec.Path.Value == quoted {
+			existing = spec
+			continue
+		}
+
+		if importName(spec) == name {
+			return nil, "", false
+		}
+	}
+
+	if existing == nil || existing.Name == nil || existing.Name.Name == "_" {
+		return existing, name, true
+	}
+
+	if existing.Name.Name == "." {
+		return existing, "", true
+	}
+
+	return existing, existing.Name.Name, true
+}
+
+// importName is the name an import spec binds: its alias, or the last element of its path.
+// Blank and dot imports bind no name.
+func importName(spec *ast.ImportSpec) string {
+	if spec.Name != nil {
+		if spec.Name.Name == "_" || spec.Name.Name == "." {
+			return ""
+		}
+
+		return spec.Name.Name
+	}
+
+	path, err := strconv.Unquote(spec.Path.Value)
+	if err != nil {
+		return ""
+	}
 
 	return importDefaultName(path)
 }
