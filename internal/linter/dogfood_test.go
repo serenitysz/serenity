@@ -398,7 +398,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 
 	issues := []rules.Issue{
 		{Path: path, Line: 300, Column: 2, ID: 3, ArgStr1: "x", ArgInt1: 1 << 20},
-		{Path: "/elsewhere.go", Line: 1, Column: 1, ID: 4},
+		{Path: filepath.Join(t.TempDir(), "elsewhere.go"), Line: 1, Column: 1, ID: 4},
 	}
 	data := encodeCache(inputs, issues, "config")
 
