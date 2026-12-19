@@ -184,6 +184,8 @@ func BuildActiveRules(cfg *rules.LinterOptions) *ActiveRules {
 				Severity: rules.ParseSeverity(crr.BoolLiteralExpressions.Severity),
 			})
 			active.HasAutofixRules = true
+			// Operands not provably bool need --unsafe.
+			active.HasUnsafeAutofixRules = true
 		}
 	}
 

@@ -1,8 +1,10 @@
 package linter
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"strings"
@@ -362,6 +364,43 @@ func F() int {
 	}
 }
 
+// bool-literal-expressions rewrote m["b"] != true into !m["b"], which does not compile when
+// m holds interface values. Operands not provably bool now need --unsafe.
+func TestBoolLiteralExpressions_RewritesOnlyProvablyBoolOperandsSafely(t *testing.T) {
+	src := `package sample
+
+func F(m map[string]any, a, b int) bool {
+	if m["b"] != true {
+		return false
+	}
+
+	return (a < b) == false
+}
+`
+	group := rules.LinterRulesGroup{Correctness: &rules.CorrectnessRulesGroup{
+		Use:                    true,
+		BoolLiteralExpressions: &rules.LinterBaseRule{Severity: "warn"},
+	}}
+
+	report := lintFile(t, src, group, false, false)
+
+	var states []string
+	for _, issue := range report.issues {
+		if issue.ID == rules.BoolLiteralExpressionsID {
+			states = append(states, fixStateName(issue))
+		}
+	}
+
+	if got := strings.Join(states, " "); got != "unsafe safe" {
+		t.Fatalf("fix states %q, want %q", got, "unsafe safe")
+	}
+
+	fixed := lintFile(t, src, group, true, false).src
+	if !strings.Contains(fixed, `m["b"] != true`) || !strings.Contains(fixed, "return !(a < b)") {
+		t.Fatalf("expected only the comparison to be rewritten:\n%s", fixed)
+	}
+}
+
 func fixStateName(issue rules.Issue) string {
 	switch {
 	case issue.RequiresUnsafeFix():
@@ -371,6 +410,121 @@ func fixStateName(issue rules.Issue) string {
 	default:
 		return "none"
 	}
+}
+
+// Which operands of == true / == false the safe fix may rewrite, decided from syntax alone.
+func TestBoolLiteralExpressions_ResolvesBoolIdentsLexically(t *testing.T) {
+	src := `package sample
+
+var enabled bool
+
+var loose = 1
+
+func F(flag bool, v any, m map[string]int, xs []bool, s struct{ on bool }) {
+	_ = flag == true // safe: bool parameter
+	{
+		flag := v
+		_ = flag == true // unsafe: shadowed by an any
+	}
+	_, ok := m["k"]
+	_ = ok == false // safe: comma-ok
+	var set bool
+	_ = set != true // safe: var of type bool
+	less := 1 < 2
+	_ = less == true // safe: comparison
+	_ = enabled == false // safe: package-level bool
+	_ = loose == true // unsafe: package-level int (does not compile anyway)
+	_ = other == true // unsafe: declared in another file
+	_ = s.on == true // unsafe: selector
+	for _, x := range xs {
+		_ = x == true // unsafe: range variable
+	}
+	if cond := v != nil; cond == true { // safe: if init
+	}
+	func(flag any) {
+		_ = flag == true // unsafe: closure parameter shadows
+	}(nil)
+}
+`
+	group := rules.LinterRulesGroup{Correctness: &rules.CorrectnessRulesGroup{
+		Use:                    true,
+		BoolLiteralExpressions: &rules.LinterBaseRule{Severity: "warn"},
+	}}
+
+	var states []string
+	for _, issue := range lintFile(t, src, group, false, false).issues {
+		if issue.ID == rules.BoolLiteralExpressionsID {
+			states = append(states, fixStateName(issue))
+		}
+	}
+
+	want := "safe unsafe safe safe safe safe unsafe unsafe unsafe unsafe safe unsafe"
+	if got := strings.Join(states, " "); got != want {
+		t.Fatalf("fix states:\n got  %s\n want %s", got, want)
+	}
+}
+
+// typeCheck fails the test when src, a file without imports, does not compile.
+func typeCheck(t *testing.T, src string) {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "sample.go", src, 0)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+
+	if _, err := (&types.Config{}).Check("sample", fset, []*ast.File{file}, nil); err != nil {
+		t.Fatalf("a safe fix produced code that does not compile: %v\n%s", err, src)
+	}
+}
+
+// A safe fix must never break the build. !x, && and || have the type of their operands,
+// which may be a named bool type, and a variable is in scope only after the statement that
+// declares it: flag := flag == true reads the outer flag.
+func TestBoolLiteralExpressions_SafeFixesAlwaysCompile(t *testing.T) {
+	src := `package sample
+
+type B bool
+
+func NamedNot(b B) bool       { return !b == true }
+func NamedAnd(a, b B) bool    { return (a && b) == true }
+func NamedVar(a B) bool       { c := !a; return c == true }
+func MixedAnd(a B, x int) bool { return (a && x > 0) == true }
+
+func SelfShadow(flag any) bool {
+	{
+		flag := flag == true
+		return flag
+	}
+}
+
+func IfInit(x any) {
+	if x := x == true; x {
+	}
+}
+
+func Plain(p bool, q int) bool {
+	r := !p && q > 1
+	return (!p || q < 0) == true && r == false
+}
+`
+	group := rules.LinterRulesGroup{Correctness: &rules.CorrectnessRulesGroup{
+		Use:                    true,
+		BoolLiteralExpressions: &rules.LinterBaseRule{Severity: "warn"},
+	}}
+
+	var states []string
+	for _, issue := range lintFile(t, src, group, false, false).issues {
+		states = append(states, fixStateName(issue))
+	}
+
+	want := "unsafe unsafe unsafe unsafe unsafe unsafe safe safe"
+	if got := strings.Join(states, " "); got != want {
+		t.Fatalf("fix states:\n got  %s\n want %s", got, want)
+	}
+
+	typeCheck(t, lintFile(t, src, group, true, false).src)
 }
 
 // The pronoun I is always capitalized: lowercasing it is wrong.

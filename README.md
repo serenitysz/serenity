@@ -634,7 +634,7 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
     <td>Correctness</td>
     <td><code>boolLiteralExpressions</code></td>
     <td><code>boolean-literal-expressions</code></td>
-    <td>Safe</td>
+    <td>Safe; unsafe when the operand may not be a <code>bool</code></td>
   </tr>
   <tr>
     <td>Complexity</td>
