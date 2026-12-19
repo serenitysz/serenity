@@ -21,50 +21,112 @@ type visitFrame struct {
 
 func (l *Linter) Analyze(params AnalysisParams) ([]rules.Issue, error) {
 	constCandidates := l.buildConstCandidates(params)
+	n := len(params.pkgFiles)
 
-	estimatedIssues := len(params.pkgFiles) * 8
-	allIssues := make([]rules.Issue, 0, estimatedIssues)
+	// A limited run stops after the first issues in file order, so it stays sequential.
+	if params.shouldStop != nil {
+		allIssues := make([]rules.Issue, 0, n*8)
 
-	for i, file := range params.pkgFiles {
-		filePath := params.pkgPaths[i]
-		issues := make([]rules.Issue, 0, FINAL_FILE_ISSUE_CAP)
-		suppressions := params.suppressions[filePath]
+		for i := range n {
+			issues, err := l.analyzeFile(params, i, constCandidates, len(allIssues))
+			allIssues = append(allIssues, issues...)
 
-		runner := rules.Runner{
-			File:            file,
-			Fset:            params.fset,
-			Cfg:             l.Config,
-			Unsafe:          l.Unsafe,
-			Issues:          &issues,
-			IssuesCount:     new(uint16),
-			ConstCandidates: constCandidates,
-			Autofix:         params.autofix,
-			ShouldStop: func() bool {
-				return params.shouldStop != nil && params.shouldStop(len(allIssues)+len(issues))
-			},
-			Suppressions: suppressions,
-			MaxIssues:    params.maxIssues,
+			if err != nil {
+				return allIssues, err
+			}
 		}
 
-		l.runFile(&runner, file, params.rules)
-		runner.FinishWalk()
+		return allIssues, nil
+	}
 
-		issues = rules.ApplySuppressions(filePath, issues, suppressions)
-		allIssues = append(allIssues, issues...)
+	results := make([][]rules.Issue, n)
+	errs := make([]error, n)
 
-		if runner.Modified {
-			var buf bytes.Buffer
+	l.forEachLargestFirst(n, func(i int) int { return fileSize(params, i) }, func(i int) {
+		results[i], errs[i] = l.analyzeFile(params, i, constCandidates, 0)
+	})
 
-			if err := format.Node(&buf, params.fset, file); err != nil {
-				return allIssues, exception.InternalError("could not format %q after applying fixes: %w", filePath, err)
-			}
-			if err := os.WriteFile(filePath, buf.Bytes(), DEFAULT_FILE_MODE); err != nil {
-				return allIssues, exception.InternalError("could not write %q after applying fixes: %w", filePath, err)
-			}
+	total := 0
+	for i := range results {
+		total += len(results[i])
+	}
+
+	allIssues := make([]rules.Issue, 0, total)
+
+	for i := range results {
+		allIssues = append(allIssues, results[i]...)
+
+		if errs[i] != nil {
+			return allIssues, errs[i]
 		}
 	}
 
 	return allIssues, nil
+}
+
+func fileSize(params AnalysisParams, i int) int {
+	if f := params.fset.File(params.pkgFiles[i].Pos()); f != nil {
+		return f.Size()
+	}
+
+	return 0
+}
+
+// analyzeFile runs the rules on one file, applies its suppressions and writes it back when a
+// fix changed it. prior is how many issues earlier files of the package reported, for the
+// issue limit.
+func (l *Linter) analyzeFile(params AnalysisParams, i int, constCandidates map[*ast.Ident]struct{}, prior int) ([]rules.Issue, error) {
+	file := params.pkgFiles[i]
+	filePath := params.pkgPaths[i]
+	issues := make([]rules.Issue, 0, FINAL_FILE_ISSUE_CAP)
+	suppressions := params.suppressions[filePath]
+
+	runner := rules.Runner{
+		File:            file,
+		Fset:            params.fset,
+		Cfg:             l.Config,
+		Unsafe:          l.Unsafe,
+		Issues:          &issues,
+		IssuesCount:     new(uint16),
+		ConstCandidates: constCandidates,
+		Autofix:         params.autofix,
+		Suppressions:    suppressions,
+		MaxIssues:       params.maxIssues,
+	}
+
+	// Without a limit there is nothing to stop for: a nil ShouldStop keeps a closure call off
+	// every node.
+	if params.shouldStop != nil {
+		runner.ShouldStop = func() bool {
+			return params.shouldStop(prior + len(issues))
+		}
+	}
+
+	l.runFile(&runner, file, params.rules)
+	runner.FinishWalk()
+
+	issues = rules.ApplySuppressions(filePath, issues, suppressions)
+
+	if !runner.Modified {
+		return issues, nil
+	}
+
+	if l.commentsOnDemand {
+		// The file may have been parsed without its comments: writing it would delete them.
+		return issues, exception.InternalError("a fix changed %q in a run that cannot write", filePath)
+	}
+
+	var buf bytes.Buffer
+
+	if err := format.Node(&buf, params.fset, file); err != nil {
+		return issues, exception.InternalError("could not format %q after applying fixes: %w", filePath, err)
+	}
+
+	if err := os.WriteFile(filePath, buf.Bytes(), DEFAULT_FILE_MODE); err != nil {
+		return issues, exception.InternalError("could not write %q after applying fixes: %w", filePath, err)
+	}
+
+	return issues, nil
 }
 
 func (l *Linter) runFile(runner *rules.Runner, file *ast.File, active *ActiveRules) {
@@ -93,6 +155,28 @@ func (l *Linter) runFile(runner *rules.Runner, file *ast.File, active *ActiveRul
 			restoreTraversalState(runner, frame)
 
 			return true
+		}
+
+		// Leaves have no children and change no traversal state. Returning false skips the
+		// nil callback ast.Walk makes after a node's children, and with it a frame. They are
+		// about half the nodes of a file.
+		switch n.(type) {
+		case *ast.Ident:
+			// No rule looks at identifiers alone.
+			return false
+		case *ast.BasicLit:
+			parent := lastNode(nodeStack)
+			runner.Parent = parent
+			nodeStack = append(nodeStack, n)
+			runner.Stack = nodeStack
+
+			active.Run(runner, n)
+
+			nodeStack = nodeStack[:len(nodeStack)-1]
+			runner.Stack = nodeStack
+			runner.Parent = parent
+
+			return false
 		}
 
 		runner.Parent = lastNode(nodeStack)

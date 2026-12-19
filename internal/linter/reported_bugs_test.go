@@ -14,6 +14,9 @@ import (
 	"github.com/serenitysz/serenity/internal/utils"
 )
 
+// Regression tests for problems found while documenting the rules. Each one runs the whole
+// pipeline on a real file, in report mode and with --write.
+
 type lintRun struct {
 	issues []rules.Issue
 	src    string // the file after the run
@@ -648,6 +651,31 @@ func Bump() int {
 	got := messages(lintFile(t, src, group, false, false).issues, rules.AlwaysPreferConstID)
 	if len(got) != 1 || !strings.Contains(got[0], `"untouched"`) {
 		t.Fatalf("only untouched should be reported, got %q", got)
+	}
+}
+
+// Read-only runs skip comments in files without a suppression marker. A run that writes must
+// still parse them, or the rewritten file loses every comment.
+func TestWriteKeepsCommentsInFilesWithoutSuppressions(t *testing.T) {
+	src := `// Package sample has comments.
+package sample
+
+// Count counts.
+func Count(n int) int {
+	n += 1 // bump
+	return n
+}
+`
+	group := rules.LinterRulesGroup{Style: &rules.StyleRulesGroup{
+		Use:          true,
+		PreferIncDec: &rules.LinterBaseRule{Severity: "warn"},
+	}}
+
+	got := lintFile(t, src, group, true, false).src
+	for _, want := range []string{"// Package sample has comments.", "// Count counts.", "n++ // bump"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q after --write:\n%s", want, got)
+		}
 	}
 }
 

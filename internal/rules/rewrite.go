@@ -10,6 +10,10 @@ func ReplaceNode(parent ast.Node, oldNode, newNode ast.Node) bool {
 		return false
 	}
 
+	if done, ok := replaceDirect(parent, oldNode, newNode); ok {
+		return done
+	}
+
 	value := reflect.ValueOf(parent)
 	if value.Kind() != reflect.Pointer || value.IsNil() {
 		return false
@@ -72,6 +76,49 @@ func replaceInValue(value reflect.Value, oldNode, newNode ast.Node) bool {
 				return true
 			}
 		}
+	}
+
+	return false
+}
+
+// replaceDirect handles the parents fixes meet most, without reflection. ok is false when it
+// does not know the parent's type.
+func replaceDirect(parent, oldNode, newNode ast.Node) (done, ok bool) {
+	if stmt, isStmt := newNode.(ast.Stmt); isStmt {
+		switch p := parent.(type) {
+		case *ast.BlockStmt:
+			return replaceInList(p.List, oldNode, stmt), true
+		case *ast.CaseClause:
+			return replaceInList(p.Body, oldNode, stmt), true
+		case *ast.CommClause:
+			return replaceInList(p.Body, oldNode, stmt), true
+		case *ast.ForStmt:
+			return replaceStmt(&p.Init, oldNode, stmt) || replaceStmt(&p.Post, oldNode, stmt), true
+		case *ast.IfStmt:
+			return replaceStmt(&p.Init, oldNode, stmt), true
+		case *ast.LabeledStmt:
+			return replaceStmt(&p.Stmt, oldNode, stmt), true
+		}
+	}
+
+	return false, false
+}
+
+func replaceInList(list []ast.Stmt, oldNode ast.Node, newStmt ast.Stmt) bool {
+	for i, s := range list {
+		if s == oldNode {
+			list[i] = newStmt
+			return true
+		}
+	}
+
+	return false
+}
+
+func replaceStmt(slot *ast.Stmt, oldNode ast.Node, newStmt ast.Stmt) bool {
+	if *slot != nil && *slot == oldNode {
+		*slot = newStmt
+		return true
 	}
 
 	return false

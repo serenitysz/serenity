@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -197,7 +198,7 @@ func (l *Linter) processFile(path string, size int64) ([]rules.Issue, error) {
 		}
 
 		fset := token.NewFileSet()
-		file, err := parser.ParseFile(fset, path, inputs[0].Src, l.ParseMode)
+		file, err := l.parseFile(fset, path, inputs[0].Src)
 		if err != nil {
 			return rules.ParseErrorIssues(path, err), nil
 		}
@@ -222,16 +223,14 @@ func (l *Linter) processFile(path string, size int64) ([]rules.Issue, error) {
 	}
 
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, path, nil, l.ParseMode)
+	file, err := l.parseFile(fset, path, nil)
 	if err != nil {
 		return rules.ParseErrorIssues(path, err), nil
 	}
 
 	issues, err := l.analyzePackage([]*ast.File{file}, []string{path}, fset, map[string][]rules.Suppression{
 		path: rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package),
-	}, l.MaxIssues, func(current int) bool {
-		return l.MaxIssues > 0 && current >= l.MaxIssues
-	})
+	}, l.MaxIssues, l.stopAt())
 	if err != nil {
 		return issues, err
 	}
@@ -253,13 +252,14 @@ func (l *Linter) processPackageJob(job PackageJob, totalIssues *int64) (issueBat
 		return issueBatch{issues: l.limitIssuesByTotal(parseIssues, totalIssues)}, nil
 	}
 
-	issues, err := l.analyzePackage(pkgFiles, pkgPaths, fset, suppressions, l.issueBudgetFromTotal(totalIssues), func(current int) bool {
-		if l.MaxIssues <= 0 {
-			return false
+	var shouldStop func(int) bool
+	if l.MaxIssues > 0 {
+		shouldStop = func(current int) bool {
+			return int(atomic.LoadInt64(totalIssues))+current >= l.MaxIssues
 		}
+	}
 
-		return int(atomic.LoadInt64(totalIssues))+current >= l.MaxIssues
-	})
+	issues, err := l.analyzePackage(pkgFiles, pkgPaths, fset, suppressions, l.issueBudgetFromTotal(totalIssues), shouldStop)
 	if err != nil {
 		return issueBatch{}, err
 	}
@@ -449,48 +449,130 @@ func mergeFixedIssues(written, fresh []rules.Issue) []rules.Issue {
 // parsePackage parses a package's files. Files that do not parse come back as parse-error
 // issues; the rest of the package is still linted.
 func (l *Linter) parsePackage(paths []string) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue) {
-	fset := token.NewFileSet()
-	pkgFiles := make([]*ast.File, 0, len(paths))
-	pkgPaths := make([]string, 0, len(paths))
-	suppressions := make(map[string][]rules.Suppression, len(paths))
-	var parseIssues []rules.Issue
+	return l.parseSources(paths, make([][]byte, len(paths)))
+}
 
-	for _, path := range paths {
-		file, err := parser.ParseFile(fset, path, nil, l.ParseMode)
-		if err != nil {
-			parseIssues = append(parseIssues, rules.ParseErrorIssues(path, err)...)
+// parsePackageInputs is parsePackage for inputs whose sources are already loaded.
+func (l *Linter) parsePackageInputs(inputs []packageInput) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue) {
+	paths := make([]string, len(inputs))
+	srcs := make([][]byte, len(inputs))
+
+	for i := range inputs {
+		paths[i] = inputs[i].Path
+		srcs[i] = inputs[i].Src
+	}
+
+	return l.parseSources(paths, srcs)
+}
+
+// parseSources parses the files of a package, several at a time: one large package (the
+// compiler's ssa has 13 MB of Go) would otherwise keep a single worker busy while the others
+// sit idle. A nil source is read from disk. Results keep the order of paths.
+func (l *Linter) parseSources(paths []string, srcs [][]byte) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue) {
+	n := len(paths)
+	fset := token.NewFileSet()
+	files := make([]*ast.File, n)
+	sups := make([][]rules.Suppression, n)
+	errs := make([]error, n)
+
+	for i := range srcs {
+		if srcs[i] != nil {
 			continue
 		}
 
-		suppressions[path] = rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package)
-		pkgFiles = append(pkgFiles, file)
+		data, err := os.ReadFile(paths[i])
+		if err != nil {
+			errs[i] = err
+			continue
+		}
+
+		srcs[i] = data
+	}
+
+	l.forEachLargestFirst(n, func(i int) int { return len(srcs[i]) }, func(i int) {
+		if errs[i] != nil {
+			return
+		}
+
+		file, err := l.parseFile(fset, paths[i], srcs[i])
+		if err != nil {
+			errs[i] = err
+			return
+		}
+
+		files[i] = file
+		sups[i] = rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package)
+	})
+
+	pkgFiles := make([]*ast.File, 0, n)
+	pkgPaths := make([]string, 0, n)
+	suppressions := make(map[string][]rules.Suppression, n)
+	var parseIssues []rules.Issue
+
+	for i, path := range paths {
+		if errs[i] != nil {
+			parseIssues = append(parseIssues, rules.ParseErrorIssues(path, errs[i])...)
+			continue
+		}
+
+		suppressions[path] = sups[i]
+		pkgFiles = append(pkgFiles, files[i])
 		pkgPaths = append(pkgPaths, path)
 	}
 
 	return pkgFiles, pkgPaths, fset, suppressions, parseIssues
 }
 
-// parsePackageInputs is parsePackage for inputs whose sources are already loaded.
-func (l *Linter) parsePackageInputs(inputs []packageInput) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue) {
-	fset := token.NewFileSet()
-	pkgFiles := make([]*ast.File, 0, len(inputs))
-	pkgPaths := make([]string, 0, len(inputs))
-	suppressions := make(map[string][]rules.Suppression, len(inputs))
-	var parseIssues []rules.Issue
+// parallelPackageBytes is the size from which a package's files are parsed and analyzed in
+// parallel. Only a few packages are this large, and they are the ones that would otherwise
+// finish last with a single worker.
+const parallelPackageBytes = 1 << 20
 
-	for _, input := range inputs {
-		file, err := parser.ParseFile(fset, input.Path, input.Src, l.ParseMode)
-		if err != nil {
-			parseIssues = append(parseIssues, rules.ParseErrorIssues(input.Path, err)...)
-			continue
-		}
+// forEachLargestFirst calls fn for 0..n-1 on up to l.Workers goroutines, starting with the
+// largest items so a big file does not end up alone at the tail. It runs inline for small
+// packages, one item or one worker.
+func (l *Linter) forEachLargestFirst(n int, size func(int) int, fn func(int)) {
+	workers := min(l.Workers, n)
 
-		suppressions[input.Path] = rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package)
-		pkgFiles = append(pkgFiles, file)
-		pkgPaths = append(pkgPaths, input.Path)
+	total := 0
+	for i := 0; i < n && total < parallelPackageBytes; i++ {
+		total += size(i)
 	}
 
-	return pkgFiles, pkgPaths, fset, suppressions, parseIssues
+	// Small packages gain nothing: the other workers are busy with other packages, and extra
+	// goroutines only add contention and live memory.
+	if workers <= 1 || total < parallelPackageBytes {
+		for i := range n {
+			fn(i)
+		}
+
+		return
+	}
+
+	order := make([]int, n)
+	for i := range order {
+		order[i] = i
+	}
+
+	sort.SliceStable(order, func(a, b int) bool { return size(order[a]) > size(order[b]) })
+
+	var next atomic.Int64
+	var wg sync.WaitGroup
+
+	for range workers {
+		wg.Go(func() {
+			for {
+				k := int(next.Add(1)) - 1
+				if k >= n {
+					return
+				}
+
+				fn(order[k])
+			}
+		})
+	}
+
+	wg.Wait()
 }
 
 func (l *Linter) parsePackageInputsStrict(inputs []packageInput) ([]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, error) {
@@ -500,7 +582,7 @@ func (l *Linter) parsePackageInputsStrict(inputs []packageInput) ([]*ast.File, [
 	suppressions := make(map[string][]rules.Suppression, len(inputs))
 
 	for _, input := range inputs {
-		file, err := parser.ParseFile(fset, input.Path, input.Src, l.ParseMode)
+		file, err := l.parseFile(fset, input.Path, input.Src)
 		if err != nil {
 			return nil, nil, nil, nil, exception.InternalError("applied fixes left %q invalid: %w", input.Path, err)
 		}
@@ -651,3 +733,36 @@ func packageInputsChanged(before, after []packageInput) bool {
 
 	return false
 }
+
+// stopAt is the stop check for a single-file run: nil without a limit.
+func (l *Linter) stopAt() func(int) bool {
+	if l.MaxIssues <= 0 {
+		return nil
+	}
+
+	return func(current int) bool { return current >= l.MaxIssues }
+}
+
+// parseFile parses one file, reading it when src is nil. Comments only matter to
+// suppressions and to the files a fix rewrites, since format.Node drops comments it was not
+// given. A run that cannot write skips them in files without a suppression marker: a
+// substring search is far cheaper than building every comment group.
+func (l *Linter) parseFile(fset *token.FileSet, path string, src []byte) (*ast.File, error) {
+	if src == nil {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+
+		src = data
+	}
+
+	mode := l.ParseMode
+	if l.commentsOnDemand && !bytes.Contains(src, suppressionMarker) {
+		mode &^= parser.ParseComments
+	}
+
+	return parser.ParseFile(fset, path, src, mode)
+}
+
+var suppressionMarker = []byte(rules.SuppressionMarker)

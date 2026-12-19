@@ -18,8 +18,9 @@ type Suppression struct {
 	known  bool
 }
 
-// suppressionMarker starts every suppression comment; comments without it skip the regexps.
-const suppressionMarker = "@serenity-ignore"
+// SuppressionMarker starts every suppression comment; comments without it skip the regexps.
+// SuppressionMarker starts every suppression comment.
+const SuppressionMarker = "@serenity-ignore"
 
 // Covers reports whether the suppression applies to an issue of rule id on line. An inline
 // suppression covers its own line and the next one, so it works at the end of the line or on
@@ -71,7 +72,7 @@ func ProcessSuppressions(comments []*ast.CommentGroup, fset *token.FileSet, decl
 		}
 
 		for _, comment := range cg.List {
-			if comment == nil || !strings.Contains(comment.Text, suppressionMarker) {
+			if comment == nil || !strings.Contains(comment.Text, SuppressionMarker) {
 				continue
 			}
 

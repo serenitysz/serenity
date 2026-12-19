@@ -17,6 +17,10 @@ type Linter struct {
 	ParseMode   parser.Mode
 	ActiveRules *ActiveRules
 	Cache       *cacheStore
+
+	// commentsOnDemand parses comments only in files that have a suppression marker. Off
+	// when fixes may rewrite files: they must keep their comments.
+	commentsOnDemand bool
 }
 
 func New(write, unsafe bool, config *rules.LinterOptions, maxIssues int, maxFileSize int64) *Linter {
@@ -53,5 +57,7 @@ func New(write, unsafe bool, config *rules.LinterOptions, maxIssues int, maxFile
 		ParseMode:   parseMode,
 		ActiveRules: activeRules,
 		Cache:       newCacheStore(config, mutating, unsafe),
+
+		commentsOnDemand: !mutating,
 	}
 }
