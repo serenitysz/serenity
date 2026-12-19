@@ -20,25 +20,26 @@ func (n *NoMagicNumbersRule) Targets() []ast.Node {
 }
 
 func (n *NoMagicNumbersRule) Run(runner *rules.Runner, node ast.Node) {
+	lit := node.(*ast.BasicLit)
+
+	if lit == nil || (lit.Kind != token.INT && lit.Kind != token.FLOAT) {
+		return
+	}
+
+	// A constant declaration is where a number gets its name.
+	if runner.ConstDepth > 0 {
+		return
+	}
+
+	if lit.Value == "0" || lit.Value == "1" {
+		return
+	}
+
 	if runner.ShouldStop != nil && runner.ShouldStop() {
 		return
 	}
 
 	if runner.ReachedMax() {
-		return
-	}
-
-	lit := node.(*ast.BasicLit)
-
-	if lit == nil {
-		return
-	}
-
-	if lit.Kind != token.INT && lit.Kind != token.FLOAT {
-		return
-	}
-
-	if lit.Value == "0" || lit.Value == "1" || lit.Value == "-1" {
 		return
 	}
 

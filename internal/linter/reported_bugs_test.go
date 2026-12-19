@@ -326,6 +326,42 @@ func Good_Func(Bad_Param int) {
 	}
 }
 
+// prefer-inc-dec used to flag x := 1 and x = 1 as fixable; no-magic-numbers flagged the
+// constant that names the number.
+func TestPreferIncDecAndMagicNumbersFalsePositives(t *testing.T) {
+	src := `package sample
+
+const maxAttempts = 5
+
+const (
+	small = 2 * maxAttempts
+	big   = iota + 10
+)
+
+func F() int {
+	x := 1
+	x = 1
+	x += 1
+	return x * 7
+}
+`
+
+	group := rules.LinterRulesGroup{
+		Style:         &rules.StyleRulesGroup{Use: true, PreferIncDec: &rules.LinterBaseRule{Severity: "warn"}},
+		BestPractices: &rules.BestPracticesRulesGroup{Use: true, NoMagicNumbers: &rules.LinterBaseRule{Severity: "warn"}},
+	}
+
+	run := lintFile(t, src, group, false, false)
+
+	if got := messages(run.issues, rules.PreferIncDecID); len(got) != 1 {
+		t.Fatalf("expected only x += 1, got %q", got)
+	}
+
+	if got := messages(run.issues, rules.NoMagicNumbersID); len(got) != 1 || !strings.Contains(got[0], `"7"`) {
+		t.Fatalf("expected only 7, got %q", got)
+	}
+}
+
 func fixStateName(issue rules.Issue) string {
 	switch {
 	case issue.RequiresUnsafeFix():

@@ -20,27 +20,38 @@ func (r *PreferIncDecRule) Targets() []ast.Node {
 }
 
 func (r *PreferIncDecRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.ShouldStop != nil && runner.ShouldStop() {
-		return
-	}
-
-	if runner.ReachedMax() {
-		return
-	}
-
 	stmt := node.(*ast.AssignStmt)
+
+	// Only x += 1 and x -= 1 have an ++ or -- form; x = 1 and x := 1 set a value.
+	var op token.Token
+
+	switch stmt.Tok {
+	case token.ADD_ASSIGN:
+		op = token.INC
+	case token.SUB_ASSIGN:
+		op = token.DEC
+	default:
+		return
+	}
 
 	if len(stmt.Lhs) != 1 || len(stmt.Rhs) != 1 {
 		return
 	}
 
 	lit, ok := stmt.Rhs[0].(*ast.BasicLit)
-
 	if !ok || lit.Kind != token.INT || lit.Value != "1" {
 		return
 	}
 
 	if _, ok := stmt.Lhs[0].(*ast.IndexExpr); ok {
+		return
+	}
+
+	if runner.ShouldStop != nil && runner.ShouldStop() {
+		return
+	}
+
+	if runner.ReachedMax() {
 		return
 	}
 
@@ -51,18 +62,6 @@ func (r *PreferIncDecRule) Run(runner *rules.Runner, node ast.Node) {
 	}
 
 	if runner.CanFix(rules.PreferIncDecID, stmt.Pos()) {
-		var op token.Token
-
-		switch stmt.Tok {
-		case token.ADD_ASSIGN:
-			op = token.INC
-		case token.SUB_ASSIGN:
-			op = token.DEC
-		default:
-			runner.Report(stmt.Pos(), issue)
-			return
-		}
-
 		replacement := &ast.IncDecStmt{
 			X:      stmt.Lhs[0],
 			TokPos: stmt.TokPos,

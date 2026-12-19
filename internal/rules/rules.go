@@ -23,6 +23,8 @@ type Runner struct {
 	// Stack holds the nodes from the file down to the node being visited, which is last.
 	Stack     []ast.Node
 	LoopDepth int
+	// ConstDepth is above zero inside a const declaration.
+	ConstDepth int
 	// Memo lets rules keep per-file facts they compute lazily, so each is computed once.
 	Memo map[string]bool
 	// afterWalk holds AST edits that must wait until the walk over File ends, such as

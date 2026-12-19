@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"go/ast"
 	"go/format"
+	"go/token"
 	"os"
 
 	"github.com/serenitysz/serenity/internal/exception"
@@ -15,6 +16,7 @@ type visitFrame struct {
 	prevLoopDepth int
 	switchedFunc  bool
 	enteredLoop   bool
+	enteredConst  bool
 }
 
 func (l *Linter) Analyze(params AnalysisParams) ([]rules.Issue, error) {
@@ -143,6 +145,11 @@ func applyTraversalState(runner *rules.Runner, node ast.Node) visitFrame {
 	case *ast.ForStmt, *ast.RangeStmt:
 		frame.enteredLoop = true
 		runner.LoopDepth++
+	case *ast.GenDecl:
+		if n.Tok == token.CONST {
+			frame.enteredConst = true
+			runner.ConstDepth++
+		}
 	}
 
 	return frame
@@ -151,6 +158,10 @@ func applyTraversalState(runner *rules.Runner, node ast.Node) visitFrame {
 func restoreTraversalState(runner *rules.Runner, frame visitFrame) {
 	if frame.enteredLoop {
 		runner.LoopDepth--
+	}
+
+	if frame.enteredConst {
+		runner.ConstDepth--
 	}
 
 	if frame.switchedFunc {
