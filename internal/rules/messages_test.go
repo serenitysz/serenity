@@ -43,12 +43,12 @@ func TestFormatMessageUsesReadableTemplates(t *testing.T) {
 		{
 			name:  "exported identifier rule",
 			issue: Issue{ID: ExportedIdentifiersID, ArgStr1: PackContext2("type", "Widget")},
-			want:  "exported type \"Widget\" should have a doc comment",
+			want:  "exported type \"Widget\" does not match the configured naming pattern",
 		},
 		{
 			name:  "backward compatible exported identifier rule",
 			issue: Issue{ID: ExportedIdentifiersID, ArgStr1: "Widget"},
-			want:  "exported identifier \"Widget\" should have a doc comment",
+			want:  "exported identifier \"Widget\" does not match the configured naming pattern",
 		},
 		{
 			name:  "error string format",

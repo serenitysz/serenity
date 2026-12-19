@@ -301,7 +301,7 @@ func AppendMessage(dst []byte, issue *Issue) []byte {
 		dst = append(dst, ' ')
 		dst = strconv.AppendQuote(dst, name)
 
-		return append(dst, " should have a doc comment"...)
+		return append(dst, " does not match the configured naming pattern"...)
 
 	case ImportedIdentifiersID:
 		alias, path := SplitContext2(a)

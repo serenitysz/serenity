@@ -294,10 +294,10 @@ func refFormatExportedIdentifierMessage(issue Issue) string {
 	}
 
 	if kind != "" && name != "" {
-		return fmt.Sprintf("exported %s %q should have a doc comment", kind, name)
+		return fmt.Sprintf("exported %s %q does not match the configured naming pattern", kind, name)
 	}
 	if name != "" {
-		return fmt.Sprintf("exported identifier %q should have a doc comment", name)
+		return fmt.Sprintf("exported identifier %q does not match the configured naming pattern", name)
 	}
 
 	return registry[ExportedIdentifiersID].Template

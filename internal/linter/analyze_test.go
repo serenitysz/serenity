@@ -83,6 +83,9 @@ func direct() {
 func TestProcessPath_ContextRichMessages(t *testing.T) {
 	t.Parallel()
 
+	// Widget does not match, so exported-identifiers reports it.
+	exportedPattern := "^X"
+
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sample.go")
 
@@ -122,6 +125,7 @@ func Handle(name string, ctx context.Context) {
 					Use: true,
 					ExportedIdentifiers: &rules.AnyPatternBasedRule{
 						Severity: "warn",
+						Pattern:  &exportedPattern,
 					},
 				},
 				Style: &rules.StyleRulesGroup{
@@ -162,7 +166,7 @@ func Handle(name string, ctx context.Context) {
 		t.Fatalf("unexpected prefer-inc-dec message: %q", got[rules.PreferIncDecID])
 	}
 
-	if got[rules.ExportedIdentifiersID] != `exported type "Widget" should have a doc comment` {
+	if got[rules.ExportedIdentifiersID] != `exported type "Widget" does not match the configured naming pattern` {
 		t.Fatalf("unexpected exported-identifiers message: %q", got[rules.ExportedIdentifiersID])
 	}
 }

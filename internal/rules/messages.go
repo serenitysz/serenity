@@ -44,7 +44,7 @@ var registry = map[uint16]RuleMetadata{
 
 	// --- NAMING ---
 	ReceiverNameID:        {ID: ReceiverNameID, Name: "receiver-name", Template: "receiver name does not follow the configured convention"},
-	ExportedIdentifiersID: {ID: ExportedIdentifiersID, Name: "exported-identifiers", Template: "exported identifier should have a doc comment"},
+	ExportedIdentifiersID: {ID: ExportedIdentifiersID, Name: "exported-identifiers", Template: "exported identifier does not match the configured naming pattern"},
 	ImportedIdentifiersID: {ID: ImportedIdentifiersID, Name: "imported-identifiers", Template: "import alias does not match the configured naming rule"},
 
 	// ---- STYLE ---

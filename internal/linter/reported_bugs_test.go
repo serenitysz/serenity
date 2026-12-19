@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/utils"
 )
 
 type lintRun struct {
@@ -279,6 +280,49 @@ func TestErrorStringFormat_KeepsAcronymsAndEscapes(t *testing.T) {
 		if !strings.Contains(fixed, line) {
 			t.Fatalf("expected %s in:\n%s", line, fixed)
 		}
+	}
+}
+
+// exported-identifiers used to ask for a doc comment, flag everything without a pattern and
+// check parameters and local declarations.
+func TestExportedIdentifiers_ChecksOnlyExportedNamesAgainstPattern(t *testing.T) {
+	src := `package sample
+
+type Bad_Type struct {
+	Bad_Field int
+	Good      int
+}
+
+type Shape interface{ Bad_Method() }
+
+func Good_Func(Bad_Param int) {
+	type Local_Type struct{ Local_Field int }
+	var Local_Var = Local_Type{}
+	_ = Local_Var
+}
+`
+
+	rule := func(pattern *string) rules.LinterRulesGroup {
+		return rules.LinterRulesGroup{Naming: &rules.NamingRulesGroup{
+			Use:                 true,
+			ExportedIdentifiers: &rules.AnyPatternBasedRule{Severity: "warn", Pattern: pattern},
+		}}
+	}
+
+	if got := messages(lintFile(t, src, rule(nil), false, false).issues, rules.ExportedIdentifiersID); len(got) != 0 {
+		t.Fatalf("without a pattern nothing should be flagged, got %q", got)
+	}
+
+	got := messages(lintFile(t, src, rule(utils.Ptr("^[A-Z][A-Za-z0-9]*$")), false, false).issues, rules.ExportedIdentifiersID)
+	want := []string{
+		`exported type "Bad_Type" does not match the configured naming pattern`,
+		`exported field "Bad_Field" does not match the configured naming pattern`,
+		`exported method "Bad_Method" does not match the configured naming pattern`,
+		`exported function "Good_Func" does not match the configured naming pattern`,
+	}
+
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

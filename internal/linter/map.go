@@ -204,8 +204,7 @@ func BuildActiveRules(cfg *rules.LinterOptions) *ActiveRules {
 			active.ImportSpec = append(active.ImportSpec, naming.NewImportedIdentifiersRule(n.ImportedIdentifiers))
 		}
 
-		if n.ExportedIdentifiers != nil {
-			rule := naming.NewExportedIdentifiersRule(n.ExportedIdentifiers)
+		if rule := naming.NewExportedIdentifiersRule(n.ExportedIdentifiers); rule != nil {
 			active.FuncDecl = append(active.FuncDecl, rule)
 			active.TypeSpec = append(active.TypeSpec, rule)
 			active.ValueSpec = append(active.ValueSpec, rule)
