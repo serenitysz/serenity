@@ -2,8 +2,10 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -35,6 +37,13 @@ func Read(path string) (*rules.LinterOptions, error) {
 		)
 	}
 
+	if err := validatePatterns(&cfg); err != nil {
+		return nil, exception.WithHint(
+			exception.ConfigError("invalid config file %q: %w", path, err),
+			"patterns use Go regular expression syntax: https://pkg.go.dev/regexp/syntax",
+		)
+	}
+
 	return &cfg, nil
 }
 
@@ -55,4 +64,33 @@ func unmarshalByExt(ext string, data []byte, out any) error {
 			ext,
 		)
 	}
+}
+
+// validatePatterns compiles every naming pattern, so a typo fails the run instead of
+// silently turning the rule off.
+func validatePatterns(cfg *rules.LinterOptions) error {
+	naming := cfg.Linter.Rules.Naming
+	if naming == nil {
+		return nil
+	}
+
+	patterns := []struct {
+		key  string
+		rule *rules.AnyPatternBasedRule
+	}{
+		{"linter.rules.naming.exportedIdentifiers.pattern", naming.ExportedIdentifiers},
+		{"linter.rules.naming.importedIdentifiers.pattern", naming.ImportedIdentifiers},
+	}
+
+	for _, p := range patterns {
+		if p.rule == nil || p.rule.Pattern == nil {
+			continue
+		}
+
+		if _, err := regexp.Compile(*p.rule.Pattern); err != nil {
+			return fmt.Errorf("%s %q is not a valid regular expression: %w", p.key, *p.rule.Pattern, err)
+		}
+	}
+
+	return nil
 }
