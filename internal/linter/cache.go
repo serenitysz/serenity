@@ -1,13 +1,11 @@
 package linter
 
 import (
-	"bufio"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,7 +23,6 @@ import (
 const (
 	// v11: entries have the files next to the package that its issues depend on.
 	cacheSchemaVersion = "v11"
-	cacheMagic         = "SRC7"
 	cacheHashSize      = sha256.Size
 	// racyWindow is how long before a run a file must have last changed for the run to store
 	// its stamps, like git's racy index entries: another change within the same clock tick
@@ -40,9 +37,6 @@ const (
 
 // cacheStore keeps the issues of every package of a project in one index file, read whole when
 // a run starts and replaced when it ends, if a package changed.
-//
-// The file is the magic, the build, the number of entries, their keys and sizes, sorted by key,
-// and then the entries themselves in the same order.
 type cacheStore struct {
 	enabled bool
 	// path names the index after the project and its config, so configs do not evict each other.
@@ -107,7 +101,7 @@ func newCacheStore(cfg *rules.LinterOptions, mutating, unsafe bool) *cacheStore 
 
 	return &cacheStore{
 		enabled:  true,
-		path:     filepath.Join(dir, cacheConfigHash(cfg)+".idx"),
+		path:     filepath.Join(dir, cacheConfigHash(cfg)+cacheIndexExt),
 		build:    version.Version + ":" + binaryIdentity(),
 		mutating: mutating,
 
@@ -187,34 +181,7 @@ func (c *cacheStore) open() {
 
 	c.entries, c.saved = nil, nil
 
-	data, err := readfile.Into(nil, c.path)
-	if err != nil {
-		return
-	}
-
-	dec := cacheDecoder{data: data}
-	if string(dec.takeBytes(len(cacheMagic))) != cacheMagic || dec.takeString() != c.build {
-		return
-	}
-
-	count := dec.takeUvarint()
-	if count > uint64(len(data)) {
-		return
-	}
-
-	entries := make([]cacheEntry, count)
-	sizes := make([]int, count)
-
-	for i := range entries {
-		entries[i].key = dec.takeString()
-		sizes[i] = int(dec.takeUvarint())
-	}
-
-	for i := range entries {
-		entries[i].body = dec.takeBytes(sizes[i])
-	}
-
-	if dec.err == nil && dec.off == len(data) {
+	if build, entries, ok := readCacheIndex(c.path); ok && build == c.build {
 		c.entries = entries
 	}
 }
@@ -231,12 +198,18 @@ func (c *cacheStore) close() error {
 		return nil
 	}
 
-	byKey := func(a, b cacheEntry) int { return strings.Compare(a.key, b.key) }
-	slices.SortFunc(c.saved, byKey)
+	slices.SortFunc(c.saved, func(a, b cacheEntry) int { return strings.Compare(a.key, b.key) })
 
-	all := c.saved
+	all := make([]cacheEntry, 0, len(c.saved)+len(c.entries))
+	saved := c.saved
+
+	// Both are sorted. A saved entry replaces the one with its key.
 	for _, entry := range c.entries {
-		if _, replaced := slices.BinarySearchFunc(c.saved, entry, byKey); replaced {
+		for len(saved) > 0 && saved[0].key < entry.key {
+			all, saved = append(all, saved[0]), saved[1:]
+		}
+
+		if len(saved) > 0 && saved[0].key == entry.key {
 			continue
 		}
 
@@ -245,51 +218,7 @@ func (c *cacheStore) close() error {
 		}
 	}
 
-	slices.SortFunc(all, byKey)
-
-	return c.write(all)
-}
-
-// write replaces the index file. entries are sorted by key.
-func (c *cacheStore) write(entries []cacheEntry) error {
-	head := appendString([]byte(cacheMagic), c.build)
-	head = binary.AppendUvarint(head, uint64(len(entries)))
-
-	for _, entry := range entries {
-		head = appendString(head, entry.key)
-		head = binary.AppendUvarint(head, uint64(len(entry.body)))
-	}
-
-	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
-		return fmt.Errorf("create cache directory: %w", err)
-	}
-
-	tmp, err := os.CreateTemp(filepath.Dir(c.path), "*.tmp")
-	if err != nil {
-		return fmt.Errorf("create cache index: %w", err)
-	}
-
-	out := bufio.NewWriterSize(tmp, cacheWriteBuffer)
-	_, _ = out.Write(head) // Flush returns the first error
-
-	for _, entry := range entries {
-		_, _ = out.Write(entry.body)
-	}
-
-	err = errors.Join(out.Flush(), tmp.Close())
-
-	// Renaming over the index publishes it whole: a concurrent reader sees the old file or the
-	// new one, never half of it. Of two runs that end together, the last one wins.
-	if err == nil {
-		err = os.Rename(tmp.Name(), c.path)
-	}
-
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("write cache index: %w", err)
-	}
-
-	return nil
+	return writeCacheIndex(c.path, c.build, append(all, saved...))
 }
 
 // load appends the stored issues of key to dst when its files are still the ones in inputs.
@@ -662,19 +591,6 @@ func (d *cacheDecoder) takeString() string {
 	}
 
 	v, err := d.readString()
-	if err != nil {
-		d.err = err
-	}
-
-	return v
-}
-
-func (d *cacheDecoder) takeBytes(length int) []byte {
-	if d.err != nil {
-		return nil
-	}
-
-	v, err := d.readBytes(length)
 	if err != nil {
 		d.err = err
 	}

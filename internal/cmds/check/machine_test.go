@@ -357,8 +357,8 @@ func TestErrorDocuments(t *testing.T) {
 	err := exception.WithHint(exception.ConfigError("config file %q does not exist", "x.json"), "run serenity init")
 
 	var jsonBuf bytes.Buffer
-	if werr := writeJSONError(&jsonBuf, err); werr != nil {
-		t.Fatalf("writeJSONError: %v", werr)
+	if werr := WriteJSONError(&jsonBuf, err); werr != nil {
+		t.Fatalf("WriteJSONError: %v", werr)
 	}
 
 	var doc struct {

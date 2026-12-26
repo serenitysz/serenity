@@ -302,9 +302,9 @@ func (d *jsonDiagnostics) sourceField(n int) []byte {
 	return d.source
 }
 
-// writeJSONError writes the document a failed run leaves on stdout, so a reader that
+// WriteJSONError writes the document a failed run leaves on stdout, so a reader that
 // expects JSON always gets JSON.
-func writeJSONError(w io.Writer, err error) error {
+func WriteJSONError(w io.Writer, err error) error {
 	buf := make([]byte, 0, jsonErrorDocumentSize)
 
 	buf = append(buf, `{"version":`...)

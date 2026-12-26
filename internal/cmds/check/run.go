@@ -382,7 +382,7 @@ func writeErrorDocuments(outs []*output, runErr error) {
 		}
 
 		if o.spec.format == formatJSON {
-			_ = writeJSONError(o.w, runErr)
+			_ = WriteJSONError(o.w, runErr)
 		} else {
 			_ = writeSARIFError(o.w, runErr, ciBase(cwd))
 		}
