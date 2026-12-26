@@ -81,7 +81,7 @@ func ruleFixtures(tb testing.TB, src string) []*ruleFixture {
 	cfg.Performance.Caching = new(bool)
 	l := New(cfg, Options{})
 
-	pkg, parseIssues := l.parseSources([]string{"bench.go"}, [][]byte{[]byte(src)})
+	pkg, parseIssues := l.parseSources([]string{"bench.go"}, [][]byte{[]byte(src)}, nil)
 	if len(parseIssues) > 0 {
 		tb.Fatalf("the source does not parse: %+v", parseIssues)
 	}
