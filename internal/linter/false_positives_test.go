@@ -33,6 +33,21 @@ func countIssues(t *testing.T, cfg *rules.LinterOptions, opts Options, target st
 	return len(issues)
 }
 
+// cacheHit reports whether the cache on disk answers for the file at path.
+func cacheHit(t *testing.T, l *Linter, path string) bool {
+	t.Helper()
+
+	inputs, err := probePackageInputs([]string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l.Cache.open()
+	_, hit := l.Cache.load(path, inputs, nil)
+
+	return hit
+}
+
 // What changes a package-level variable may be in a file that the run does not lint.
 func TestAlwaysPreferConst_ReadsTheFilesTheRunLeavesOut(t *testing.T) {
 	const declares = "package p\n\nvar level = 3\n\nfunc get() int { return level }\n"

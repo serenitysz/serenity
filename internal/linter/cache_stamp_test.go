@@ -88,18 +88,3 @@ func TestCache_StoresStampsOnlyOfSettledFiles(t *testing.T) {
 		t.Fatal("trusted a file that replaced another")
 	}
 }
-
-// cacheHit reports whether the cache on disk answers for the file at path.
-func cacheHit(t *testing.T, l *Linter, path string) bool {
-	t.Helper()
-
-	inputs, err := probePackageInputs([]string{path})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	l.Cache.open()
-	_, hit := l.Cache.load(path, inputs, nil)
-
-	return hit
-}
