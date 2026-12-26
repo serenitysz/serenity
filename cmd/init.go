@@ -39,29 +39,16 @@ func init() {
 	rootCmd.AddCommand(initCmd)
 }
 
-var supportedConfigExts = map[string]struct{}{
-	".json": {},
-	".yaml": {},
-	".yml":  {},
-	".toml": {},
-}
-
-func isSupportedConfig(path string) bool {
-	_, ok := supportedConfigExts[filepath.Ext(path)]
-
-	return ok
-}
-
 func createSerenity() error {
 	path := "serenity.json"
 
-	ok, err := config.Exists(path)
+	existing, err := config.InDir(".")
 	if err != nil {
 		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
 
-	if ok {
-		return exception.CommandError("config file %q already exists", path)
+	if existing != "" {
+		return exception.CommandError("config file %q already exists", existing)
 	}
 
 	autofix := false
@@ -70,69 +57,18 @@ func createSerenity() error {
 	return createConfig(path, cfg)
 }
 
-// promptConfigPath asks for the config format, then for the file path, which defaults to
-// serenity with that format's extension.
-func promptConfigPath(noColor bool) (string, error) {
-	format, err := prompts.Input(
-		"Which config format do you want to use? (JSON, YAML, TOML)", "JSON", noColor)
-
-	if err != nil {
-		return "", exception.InternalError("could not read the selected config format: %w", err)
-	}
-
-	ext, ok := map[string]string{
-		"JSON": ".json",
-		"YAML": ".yaml",
-		"TOML": ".toml",
-	}[format]
-
-	if !ok {
-		return "", exception.CommandError("unsupported config format %q; choose JSON, YAML, or TOML", format)
-	}
-
-	defaultPath := "serenity" + ext
-
-	path, err := prompts.Input(
-		"Config file path",
-		defaultPath,
-		noColor,
-	)
-
-	if err != nil {
-		return "", exception.InternalError("could not read the config path: %w", err)
-	}
-
-	if !isSupportedConfig(path) {
-		return "", exception.CommandError(
-			"unsupported config format %q; supported formats: .json, .yaml, .yml, .toml",
-			filepath.Ext(path),
-		)
-	}
-
-	return path, nil
-}
-
 func createSerenityInteractive(noColor bool) error {
-	path, err := promptConfigPath(noColor)
+	path, err := prompts.Input("Config file path (.json or .jsonc)", "serenity.json", noColor)
 	if err != nil {
+		return exception.InternalError("could not read the config path: %w", err)
+	}
+
+	if err := config.CheckFormat(path); err != nil {
 		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
 
-	ok, err := config.Exists(path)
-	if err != nil {
+	if ok, err := confirmPath(path, noColor); err != nil || !ok {
 		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
-	}
-
-	if ok {
-		overwrite, err := prompts.Confirm("Config already exists. Overwrite?", noColor)
-
-		if err != nil {
-			return exception.InternalError("could not confirm whether to overwrite %q: %w", path, err)
-		}
-
-		if !overwrite {
-			return nil
-		}
 	}
 
 	strict, err := prompts.Confirm("Enable strict preset?", noColor)
@@ -154,6 +90,31 @@ func createSerenityInteractive(noColor bool) error {
 	}
 
 	return createConfig(path, cfg)
+}
+
+// confirmPath reports whether to write the config to path, asking before it overwrites one. A
+// second config next to another would leave the folder with two, which no command accepts.
+func confirmPath(path string, noColor bool) (bool, error) {
+	existing, err := config.InDir(filepath.Dir(path))
+	if err != nil {
+		return false, err
+	}
+
+	if existing != "" && filepath.Base(existing) != filepath.Base(path) {
+		return false, exception.CommandError("config file %q already exists", existing)
+	}
+
+	ok, err := config.Exists(path)
+	if err != nil || !ok {
+		return err == nil, err
+	}
+
+	overwrite, err := prompts.Confirm("Config already exists. Overwrite?", noColor)
+	if err != nil {
+		return false, exception.InternalError("could not confirm whether to overwrite %q: %w", path, err)
+	}
+
+	return overwrite, nil
 }
 
 func createConfig(path string, cfg *rules.LinterOptions) error {

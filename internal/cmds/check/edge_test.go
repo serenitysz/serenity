@@ -288,6 +288,28 @@ func TestCheckWithoutWriteNeverEditsFiles(t *testing.T) {
 	}
 }
 
+// A folder with two configs has none in use, and an output must not erase either of them.
+func TestCheckRefusesOutputsOverOneOfTwoConfigs(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SERENITY_CONFIG_PATH", "")
+	t.Chdir(dir)
+
+	for _, name := range []string{"serenity.json", "serenity.jsonc", "serenity.yaml"} {
+		writeFile(t, filepath.Join(dir, name), "{}")
+	}
+
+	for _, name := range []string{"serenity.json", "serenity.jsonc", "serenity.yaml"} {
+		err := guardOutputs([]outputSpec{{path: name}}, "")
+		if err == nil || !strings.Contains(err.Error(), "is the configuration file") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+
+	if err := guardOutputs([]outputSpec{{path: "report.json"}}, ""); err != nil {
+		t.Errorf("a report next to the configs was refused: %v", err)
+	}
+}
+
 // Outputs are created before the config is read, so -f json=serenity.json used to erase the
 // config, and -f json=main.go a source file. Both are usage errors now and touch nothing.
 func TestCheckRefusesOutputsThatOverwriteConfigOrSource(t *testing.T) {
