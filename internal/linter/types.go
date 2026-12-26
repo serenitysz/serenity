@@ -41,15 +41,39 @@ func (b issueBatch) count() int {
 	return len(b.issues)
 }
 
-type AnalysisParams struct {
+// parsedPackage holds the files of a package that parsed. pkgFiles, pkgPaths and pkgSrcs
+// are parallel.
+type parsedPackage struct {
 	pkgFiles     []*ast.File
 	pkgPaths     []string
+	pkgSrcs      [][]byte
 	fset         *token.FileSet
-	maxIssues    int
-	autofix      bool
-	shouldStop   func(int) bool
-	rules        *ActiveRules
 	suppressions map[string][]rules.Suppression
+}
+
+func newParsedPackage(fset *token.FileSet, files int) parsedPackage {
+	return parsedPackage{
+		pkgFiles:     make([]*ast.File, 0, files),
+		pkgPaths:     make([]string, 0, files),
+		pkgSrcs:      make([][]byte, 0, files),
+		fset:         fset,
+		suppressions: make(map[string][]rules.Suppression, files),
+	}
+}
+
+func (p *parsedPackage) add(path string, src []byte, file *ast.File, suppressions []rules.Suppression) {
+	p.pkgFiles = append(p.pkgFiles, file)
+	p.pkgPaths = append(p.pkgPaths, path)
+	p.pkgSrcs = append(p.pkgSrcs, src)
+	p.suppressions[path] = suppressions
+}
+
+type AnalysisParams struct {
+	parsedPackage
+	maxIssues  int
+	autofix    bool
+	shouldStop func(int) bool
+	rules      *ActiveRules
 }
 
 type ActiveRules struct {

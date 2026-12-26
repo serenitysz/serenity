@@ -91,6 +91,7 @@ func (l *Linter) analyzeFile(
 
 	runner := rules.Runner{
 		File:            file,
+		Src:             params.pkgSrcs[i],
 		Fset:            params.fset,
 		Cfg:             l.Config,
 		Unsafe:          l.Unsafe,

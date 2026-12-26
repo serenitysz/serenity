@@ -203,21 +203,15 @@ func (l *Linter) processFile(path string, size int64) ([]rules.Issue, error) {
 
 	}
 
-	fset := token.NewFileSet()
-	file, err := l.parseFile(fset, path, nil)
-	if err != nil {
-		return rules.ParseErrorIssues(path, err), nil
+	pkg, parseIssues := l.parsePackage([]string{path})
+	if len(parseIssues) > 0 {
+		return parseIssues, nil
 	}
 
 	issues, err := l.analyzePackage(AnalysisParams{
-		pkgFiles: []*ast.File{file},
-		pkgPaths: []string{path},
-		fset:     fset,
-		suppressions: map[string][]rules.Suppression{
-			path: rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package),
-		},
-		maxIssues:  l.MaxIssues,
-		shouldStop: l.stopAt(),
+		parsedPackage: pkg,
+		maxIssues:     l.MaxIssues,
+		shouldStop:    l.stopAt(),
 	})
 	if err != nil {
 		return issues, err
@@ -246,20 +240,12 @@ func (l *Linter) processCachedFile(path string) ([]rules.Issue, error) {
 		return nil, exception.InternalError("could not read %q: %w", path, err)
 	}
 
-	fset := token.NewFileSet()
-	file, err := l.parseFile(fset, path, inputs[0].Src)
-	if err != nil {
-		return rules.ParseErrorIssues(path, err), nil
+	pkg, parseIssues := l.parsePackageInputs(inputs)
+	if len(parseIssues) > 0 {
+		return parseIssues, nil
 	}
 
-	issues, err := l.analyzePackage(AnalysisParams{
-		pkgFiles: []*ast.File{file},
-		pkgPaths: []string{path},
-		fset:     fset,
-		suppressions: map[string][]rules.Suppression{
-			path: rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package),
-		},
-	})
+	issues, err := l.analyzePackage(AnalysisParams{parsedPackage: pkg})
 	if err != nil {
 		return nil, err
 	}
@@ -285,8 +271,8 @@ func (l *Linter) processPackageJob(job PackageJob, totalIssues *int64) (issueBat
 		return l.processCachedPackageJob(job, totalIssues)
 	}
 
-	pkgFiles, pkgPaths, fset, suppressions, parseIssues := l.parsePackage(job.files)
-	if len(pkgFiles) == 0 {
+	pkg, parseIssues := l.parsePackage(job.files)
+	if len(pkg.pkgFiles) == 0 {
 		return issueBatch{issues: l.limitIssuesByTotal(parseIssues, totalIssues)}, nil
 	}
 
@@ -298,18 +284,15 @@ func (l *Linter) processPackageJob(job PackageJob, totalIssues *int64) (issueBat
 	}
 
 	issues, err := l.analyzePackage(AnalysisParams{
-		pkgFiles:     pkgFiles,
-		pkgPaths:     pkgPaths,
-		fset:         fset,
-		suppressions: suppressions,
-		maxIssues:    l.issueBudgetFromTotal(totalIssues),
-		shouldStop:   shouldStop,
+		parsedPackage: pkg,
+		maxIssues:     l.issueBudgetFromTotal(totalIssues),
+		shouldStop:    shouldStop,
 	})
 	if err != nil {
 		return issueBatch{}, err
 	}
 
-	issues, err = l.settleAfterFixes(pkgPaths, issues)
+	issues, err = l.settleAfterFixes(pkg.pkgPaths, issues)
 	if err != nil {
 		return issueBatch{}, err
 	}
@@ -343,17 +326,12 @@ func (l *Linter) processCachedPackageJob(job PackageJob, totalIssues *int64) (is
 		return issueBatch{}, exception.InternalError("could not read package sources in %q: %w", job.dirPath, err)
 	}
 
-	pkgFiles, pkgPaths, fset, suppressions, parseIssues := l.parsePackageInputs(inputs)
-	if len(pkgFiles) == 0 {
+	pkg, parseIssues := l.parsePackageInputs(inputs)
+	if len(pkg.pkgFiles) == 0 {
 		return issueBatch{issues: l.limitIssuesByTotal(parseIssues, totalIssues)}, nil
 	}
 
-	issues, err := l.analyzePackage(AnalysisParams{
-		pkgFiles:     pkgFiles,
-		pkgPaths:     pkgPaths,
-		fset:         fset,
-		suppressions: suppressions,
-	})
+	issues, err := l.analyzePackage(AnalysisParams{parsedPackage: pkg})
 	if err != nil {
 		return issueBatch{}, err
 	}
@@ -362,7 +340,7 @@ func (l *Linter) processCachedPackageJob(job PackageJob, totalIssues *int64) (is
 		issues, err = l.refreshCacheForInputs(inputs, issues)
 	} else {
 		// A package with a file that does not parse is never cached.
-		issues, err = l.settleAfterFixes(pkgPaths, issues)
+		issues, err = l.settleAfterFixes(pkg.pkgPaths, issues)
 		issues = append(parseIssues, issues...)
 	}
 
@@ -382,21 +360,8 @@ func (l *Linter) analyzePackage(params AnalysisParams) ([]rules.Issue, error) {
 	return l.Analyze(params)
 }
 
-func (l *Linter) analyzePackageReadonly(
-	pkgFiles []*ast.File,
-	pkgPaths []string,
-	fset *token.FileSet,
-	suppressions map[string][]rules.Suppression,
-) ([]rules.Issue, error) {
-	return l.Analyze(AnalysisParams{
-		pkgFiles:     pkgFiles,
-		pkgPaths:     pkgPaths,
-		fset:         fset,
-		maxIssues:    0,
-		autofix:      false,
-		rules:        l.ActiveRules,
-		suppressions: suppressions,
-	})
+func (l *Linter) analyzePackageReadonly(pkg parsedPackage) ([]rules.Issue, error) {
+	return l.Analyze(AnalysisParams{parsedPackage: pkg, rules: l.ActiveRules})
 }
 
 func (l *Linter) refreshCacheForInputs(inputs []packageInput, issues []rules.Issue) ([]rules.Issue, error) {
@@ -419,12 +384,12 @@ func (l *Linter) refreshCacheForInputs(inputs []packageInput, issues []rules.Iss
 		return issues, nil
 	}
 
-	pkgFiles, pkgPaths, fset, suppressions, err := l.parsePackageInputsStrict(refreshedInputs)
+	pkg, err := l.parsePackageInputsStrict(refreshedInputs)
 	if err != nil {
 		return issues, err
 	}
 
-	finalIssues, err := l.analyzePackageReadonly(pkgFiles, pkgPaths, fset, suppressions)
+	finalIssues, err := l.analyzePackageReadonly(pkg)
 	if err != nil {
 		return issues, err
 	}
@@ -448,12 +413,12 @@ func (l *Linter) settleAfterFixes(paths []string, issues []rules.Issue) ([]rules
 		return issues, exception.InternalError("could not reload files after applying fixes: %w", err)
 	}
 
-	pkgFiles, pkgPaths, fset, suppressions, err := l.parsePackageInputsStrict(inputs)
+	pkg, err := l.parsePackageInputsStrict(inputs)
 	if err != nil {
 		return issues, err
 	}
 
-	fresh, err := l.analyzePackageReadonly(pkgFiles, pkgPaths, fset, suppressions)
+	fresh, err := l.analyzePackageReadonly(pkg)
 	if err != nil {
 		return issues, err
 	}
@@ -487,16 +452,12 @@ func mergeFixedIssues(written, fresh []rules.Issue) []rules.Issue {
 
 // parsePackage parses a package's files. Files that do not parse come back as parse-error
 // issues; the rest of the package is still linted.
-func (l *Linter) parsePackage(paths []string) (
-	[]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue,
-) {
+func (l *Linter) parsePackage(paths []string) (parsedPackage, []rules.Issue) {
 	return l.parseSources(paths, make([][]byte, len(paths)))
 }
 
 // parsePackageInputs is parsePackage for inputs whose sources are already loaded.
-func (l *Linter) parsePackageInputs(inputs []packageInput) (
-	[]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue,
-) {
+func (l *Linter) parsePackageInputs(inputs []packageInput) (parsedPackage, []rules.Issue) {
 	paths := make([]string, len(inputs))
 	srcs := make([][]byte, len(inputs))
 
@@ -511,9 +472,7 @@ func (l *Linter) parsePackageInputs(inputs []packageInput) (
 // parseSources parses the files of a package, several at a time: one large package (the
 // compiler's ssa has 13 MB of Go) would otherwise keep a single worker busy while the others
 // sit idle. A nil source is read from disk. Results keep the order of paths.
-func (l *Linter) parseSources(paths []string, srcs [][]byte) (
-	[]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue,
-) {
+func (l *Linter) parseSources(paths []string, srcs [][]byte) (parsedPackage, []rules.Issue) {
 	n := len(paths)
 	fset := token.NewFileSet()
 	files := make([]*ast.File, n)
@@ -549,9 +508,7 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte) (
 		sups[i] = rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package)
 	})
 
-	pkgFiles := make([]*ast.File, 0, n)
-	pkgPaths := make([]string, 0, n)
-	suppressions := make(map[string][]rules.Suppression, n)
+	pkg := newParsedPackage(fset, n)
 	var parseIssues []rules.Issue
 
 	for i, path := range paths {
@@ -560,12 +517,10 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte) (
 			continue
 		}
 
-		suppressions[path] = sups[i]
-		pkgFiles = append(pkgFiles, files[i])
-		pkgPaths = append(pkgPaths, path)
+		pkg.add(path, srcs[i], files[i], sups[i])
 	}
 
-	return pkgFiles, pkgPaths, fset, suppressions, parseIssues
+	return pkg, parseIssues
 }
 
 // parallelPackageBytes is the size from which a package's files are parsed and analyzed in
@@ -620,26 +575,20 @@ func (l *Linter) forEachLargestFirst(n int, size func(int) int, fn func(int)) {
 	wg.Wait()
 }
 
-func (l *Linter) parsePackageInputsStrict(inputs []packageInput) (
-	[]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, error,
-) {
+func (l *Linter) parsePackageInputsStrict(inputs []packageInput) (parsedPackage, error) {
 	fset := token.NewFileSet()
-	pkgFiles := make([]*ast.File, 0, len(inputs))
-	pkgPaths := make([]string, 0, len(inputs))
-	suppressions := make(map[string][]rules.Suppression, len(inputs))
+	pkg := newParsedPackage(fset, len(inputs))
 
 	for _, input := range inputs {
 		file, err := l.parseFile(fset, input.Path, input.Src)
 		if err != nil {
-			return nil, nil, nil, nil, exception.InternalError("applied fixes left %q invalid: %w", input.Path, err)
+			return parsedPackage{}, exception.InternalError("applied fixes left %q invalid: %w", input.Path, err)
 		}
 
-		suppressions[input.Path] = rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package)
-		pkgFiles = append(pkgFiles, file)
-		pkgPaths = append(pkgPaths, input.Path)
+		pkg.add(input.Path, input.Src, file, rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package))
 	}
 
-	return pkgFiles, pkgPaths, fset, suppressions, nil
+	return pkg, nil
 }
 
 func (l *Linter) limitIssuesByTotal(issues []rules.Issue, totalIssues *int64) []rules.Issue {
@@ -843,20 +792,11 @@ func (l *Linter) stopAt() func(int) bool {
 	return func(current int) bool { return current >= l.MaxIssues }
 }
 
-// parseFile parses one file, reading it when src is nil. Comments only matter to
+// parseFile parses one file from its source. Comments only matter to
 // suppressions and to the files a fix rewrites, since format.Node drops comments it was not
 // given. A run that cannot write skips them in files without a suppression marker: a
 // substring search is far cheaper than building every comment group.
 func (l *Linter) parseFile(fset *token.FileSet, path string, src []byte) (*ast.File, error) {
-	if src == nil {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-
-		src = data
-	}
-
 	mode := l.ParseMode
 	if l.commentsOnDemand && !bytes.Contains(src, suppressionMarker) {
 		mode &^= parser.ParseComments
