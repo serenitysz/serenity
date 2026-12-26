@@ -70,9 +70,14 @@ func (r *ErrorNotWrappedRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
+	// The printer places comments by position, so the call takes that of the identifier: a
+	// comment before or after the identifier stays outside the call.
+	pos := ident.Pos()
 	ret.Results[0] = &ast.CallExpr{
-		Fun:  selectorForImport(name, "Errorf"),
-		Args: []ast.Expr{&ast.BasicLit{Kind: token.STRING, Value: `"%w"`}, ident},
+		Fun:    selectorForImport(name, "Errorf", pos),
+		Lparen: pos,
+		Args:   []ast.Expr{&ast.BasicLit{ValuePos: pos, Kind: token.STRING, Value: `"%w"`}, ident},
+		Rparen: ident.End(),
 	}
 
 	runner.Modified = true
@@ -285,13 +290,11 @@ func enclosingFuncNode(runner *rules.Runner) ast.Node {
 	return nil
 }
 
-func selectorForImport(importName, ident string) ast.Expr {
+func selectorForImport(importName, ident string, pos token.Pos) ast.Expr {
+	sel := &ast.Ident{NamePos: pos, Name: ident}
 	if importName == "" {
-		return ast.NewIdent(ident)
+		return sel
 	}
 
-	return &ast.SelectorExpr{
-		X:   ast.NewIdent(importName),
-		Sel: ast.NewIdent(ident),
-	}
+	return &ast.SelectorExpr{X: &ast.Ident{NamePos: pos, Name: importName}, Sel: sel}
 }

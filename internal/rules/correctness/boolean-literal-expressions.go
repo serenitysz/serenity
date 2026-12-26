@@ -3,6 +3,7 @@ package correctness
 import (
 	"go/ast"
 	"go/token"
+	"strconv"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -26,11 +27,7 @@ func (r *BooleanLiteralExpressionsRule) Run(runner *rules.Runner, node ast.Node)
 
 	expr := node.(*ast.BinaryExpr)
 
-	if expr.Op != token.EQL && expr.Op != token.NEQ {
-		return
-	}
-
-	if !hasBoolLiteral(expr.X) && !hasBoolLiteral(expr.Y) {
+	if !comparesBoolLiteral(expr) {
 		return
 	}
 
@@ -40,27 +37,9 @@ func (r *BooleanLiteralExpressionsRule) Run(runner *rules.Runner, node ast.Node)
 		Severity: r.Severity,
 	}
 
-	replacement, ok := simplifyBoolLiteralExpression(expr)
-	if !ok {
-		runner.Report(expr.Pos(), issue)
-		return
-	}
+	safe, canFix := boolLiteralFix(runner, expr)
 
-	// Without type information only some operands are known to be bool. x == false on an
-	// interface value compiles, but !x does not, so those rewrites need --unsafe.
-	operand := expr.X
-	if _, isLiteral := boolLiteralValue(expr.X); isLiteral {
-		operand = expr.Y
-	}
-
-	safe := isBool(runner.Stack, operand)
-
-	canFix := runner.CanFixUnsafe(rules.BoolLiteralExpressionsID, expr.Pos())
-	if safe {
-		canFix = runner.CanFix(rules.BoolLiteralExpressionsID, expr.Pos())
-	}
-
-	if canFix && rules.ReplaceNode(runner.Parent, expr, replacement) {
+	if canFix && rules.ReplaceNode(runner.Parent, expr, simplifyBoolLiteral(runner, expr)) {
 		runner.Modified = true
 
 		if safe {
@@ -79,47 +58,69 @@ func (r *BooleanLiteralExpressionsRule) Run(runner *rules.Runner, node ast.Node)
 	}
 }
 
-func hasBoolLiteral(expr ast.Expr) bool {
-	ident, ok := expr.(*ast.Ident)
+// comparesBoolLiteral reports whether expr is a comparison with true or false.
+func comparesBoolLiteral(expr *ast.BinaryExpr) bool {
+	if expr.Op != token.EQL && expr.Op != token.NEQ {
+		return false
+	}
 
-	return ok && (ident.Name == "true" || ident.Name == "false")
+	_, left := boolLiteralValue(expr.X)
+	_, right := boolLiteralValue(expr.Y)
+
+	return left || right
 }
 
-func simplifyBoolLiteralExpression(expr *ast.BinaryExpr) (ast.Expr, bool) {
-	leftValue, leftBool := boolLiteralValue(expr.X)
-	rightValue, rightBool := boolLiteralValue(expr.Y)
-
-	switch {
-	case leftBool && rightBool:
-		value := leftValue == rightValue
-		if expr.Op == token.NEQ {
-			value = !value
-		}
-
-		if value {
-			return ast.NewIdent("true"), true
-		}
-
-		return ast.NewIdent("false"), true
-	case leftBool:
-		return simplifyBoolLiteralOperand(expr.Op, expr.Y, leftValue), true
-	case rightBool:
-		return simplifyBoolLiteralOperand(expr.Op, expr.X, rightValue), true
-	default:
-		return nil, false
+// boolLiteralFix reports whether the fix of expr is safe, and whether this run applies it.
+//
+// Without type information only some operands are known to be bool. x == false on an
+// interface value compiles, but !x does not, so those rewrites need --unsafe.
+func boolLiteralFix(runner *rules.Runner, expr *ast.BinaryExpr) (safe, canFix bool) {
+	operand := expr.X
+	if _, isLiteral := boolLiteralValue(expr.X); isLiteral {
+		operand = expr.Y
 	}
+
+	if isBool(runner.Stack, operand) {
+		return true, runner.CanFix(rules.BoolLiteralExpressionsID, expr.Pos())
+	}
+
+	return false, runner.CanFixUnsafe(rules.BoolLiteralExpressionsID, expr.Pos())
 }
 
-func simplifyBoolLiteralOperand(op token.Token, expr ast.Expr, literal bool) ast.Expr {
-	if (op == token.EQL && literal) || (op == token.NEQ && !literal) {
-		return expr
+// simplifyBoolLiteral returns what replaces expr, a comparison with a literal.
+//
+// In a chain such as ok == true == true the operand is itself one. It is simplified here too:
+// the walk still visits it, and reports it, but under expr, which is no longer in the file.
+func simplifyBoolLiteral(runner *rules.Runner, expr *ast.BinaryExpr) ast.Expr {
+	operand := expr.X
+
+	literal, ok := boolLiteralValue(expr.Y)
+	if !ok {
+		operand = expr.Y
+		literal, _ = boolLiteralValue(expr.X)
 	}
 
-	return &ast.UnaryExpr{
-		OpPos: expr.Pos(),
-		Op:    token.NOT,
-		X:     expr,
+	if inner, ok := operand.(*ast.BinaryExpr); ok && comparesBoolLiteral(inner) {
+		if _, canFix := boolLiteralFix(runner, inner); canFix {
+			operand = simplifyBoolLiteral(runner, inner)
+		}
 	}
+
+	keep := literal == (expr.Op == token.EQL)
+
+	if value, ok := boolLiteralValue(operand); ok {
+		return &ast.Ident{NamePos: expr.Pos(), Name: strconv.FormatBool(value == keep)}
+	}
+
+	if keep {
+		return operand
+	}
+
+	if not, ok := operand.(*ast.UnaryExpr); ok && not.Op == token.NOT {
+		return not.X
+	}
+
+	return &ast.UnaryExpr{OpPos: operand.Pos(), Op: token.NOT, X: operand}
 }
 
 func boolLiteralValue(expr ast.Expr) (value, ok bool) {

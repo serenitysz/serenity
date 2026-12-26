@@ -4,11 +4,9 @@ import (
 	"os"
 )
 
-// The wants sit above the returns: the fix moves a comment after the return into the call.
 func guarded(path string) error {
 	if err := os.Remove(path); err != nil {
-		// want `error value "err" in function "guarded" should be wrapped before it is returned`
-		return err
+		return err // want `error value "err" in function "guarded" should be wrapped before it is returned`
 	}
 
 	return nil
