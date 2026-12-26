@@ -16,20 +16,22 @@ import (
 )
 
 // lintPackage lints files, a package or one file alone, through the cache when it is on, and
-// returns their issues in output order, in dst when they fit. path names them in the cache.
+// returns their issues in output order, in dst when they fit, and whether the cache had them.
+// path names them there.
 func (l *Linter) lintPackage(path string, files []string, first *firstIssues, dst []rules.Issue) (
-	[]rules.Issue, error,
+	issues []rules.Issue, cached bool, err error,
 ) {
 	if l.Cache.enabledForRun() {
 		if inputs, err := probePackageInputs(files); err == nil {
 			if issues, ok := l.Cache.load(path, inputs, dst); ok {
 				first.addAll(issues)
-				return issues, nil
+				return issues, true, nil
 			}
 
 			// A file that cannot be read is reported below, like one that does not parse.
 			if loadPackageSources(inputs) == nil {
-				return l.lintInputs(path, inputs, first)
+				issues, err = l.lintInputs(path, inputs, first)
+				return issues, false, err
 			}
 		}
 	}
@@ -37,12 +39,12 @@ func (l *Linter) lintPackage(path string, files []string, first *firstIssues, ds
 	pkg, parseIssues := l.parsePackage(files, first)
 	first.addAll(parseIssues)
 
-	issues, err := l.analyzePackage(AnalysisParams{parsedPackage: pkg, first: first})
+	issues, err = l.analyzePackage(AnalysisParams{parsedPackage: pkg, first: first})
 	if err == nil {
 		issues, err = l.settleAfterFixes(pkg.pkgPaths, pkg.generated, issues)
 	}
 
-	return inOutputOrder(parseIssues, issues), err
+	return inOutputOrder(parseIssues, issues), false, err
 }
 
 // lintInputs lints a package the cache has no answer for and stores its issues. It always lints

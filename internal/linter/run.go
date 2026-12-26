@@ -21,10 +21,13 @@ const (
 	segmentsAhead = 1024
 	// maxPendingIssues is how many rendered issues may wait for a slow package or a slow reader
 	// before the walker stops handing out work. It bounds the memory of the output.
-	maxPendingIssues = 64 << 10
+	maxPendingIssues = 16 << 10
 	// issuesPerChunk makes a chunk about 200 KB of output: large writes, and buffers that fit a
 	// core's cache.
 	issuesPerChunk = 1024
+	// maxCachedWorkers is enough for packages the cache answers: reading and rendering issues is
+	// bound by memory, and more workers only add CPU time.
+	maxCachedWorkers = 6
 )
 
 // Renderer prepares the output of a few issues, sorted by path and position, and returns the
@@ -124,10 +127,12 @@ func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 	return err // @serenity-ignore error-not-wrapped: the caller's own error, passed back
 }
 
-// startWorkers starts one worker, and another for each package linted while the limit is not
-// reached, up to workers. A limit often falls in the first packages, and the packages other
-// workers would have started by then are wasted CPU. Without that, the workers double with
-// every round, so a run that never reaches its limit soon uses all of them.
+// startWorkers starts the first workers, and another for each package linted, up to workers.
+//
+// With a limit it starts one, and stops adding them once the limit is reached: a limit often
+// falls in the first packages, and the packages other workers would have started by then are
+// wasted CPU. With a filled cache it starts maxCachedWorkers, and only packages that changed add
+// more. The workers can double with every round, so a run that needs all of them soon has them.
 func (r *run) startWorkers(wg *sync.WaitGroup, workers int, newRenderer func() Renderer) {
 	var started, linting atomic.Int64
 	var work func()
@@ -136,9 +141,12 @@ func (r *run) startWorkers(wg *sync.WaitGroup, workers int, newRenderer func() R
 		w := worker{run: r, render: newRenderer()}
 
 		for job := w.next(); job != nil; job = w.next() {
-			w.lint(job)
+			most := int64(workers)
+			if cached := w.lint(job); cached {
+				most = min(most, maxCachedWorkers)
+			}
 
-			if started.Load() < int64(workers) && !r.first.reached() && started.Add(1) <= int64(workers) {
+			if n := started.Load(); n < most && !r.first.reached() && started.CompareAndSwap(n, n+1) {
 				linting.Add(1)
 				wg.Go(work)
 			}
@@ -155,8 +163,12 @@ func (r *run) startWorkers(wg *sync.WaitGroup, workers int, newRenderer func() R
 	}
 
 	initial := workers
-	if r.l.MaxIssues > 0 {
+
+	switch {
+	case r.l.MaxIssues > 0:
 		initial = 1
+	case r.l.Cache.filled():
+		initial = min(workers, maxCachedWorkers)
 	}
 
 	started.Store(int64(initial))
@@ -186,29 +198,29 @@ func (w *worker) next() *packageJob {
 	}
 }
 
-// lint lints one package and renders its issues.
-func (w *worker) lint(job *packageJob) {
+// lint lints one package and renders its issues. It reports whether the cache had them.
+func (w *worker) lint(job *packageJob) (cached bool) {
 	defer close(job.done)
 
 	r, l := w.run, w.run.l
 
 	// Files come in path order: when the first one is excluded, so is the package.
 	if r.first.excludes(job.files[0]) {
-		return
+		return cached
 	}
 
 	files := job.files
 	if l.MaxFileSize > 0 {
 		files = slices.DeleteFunc(slices.Clone(files), l.tooLarge)
 		if len(files) == 0 {
-			return
+			return cached
 		}
 	}
 
-	issues, err := l.lintPackage(job.path, files, r.first, w.scratch[:0])
+	issues, cached, err := l.lintPackage(job.path, files, r.first, w.scratch[:0])
 	if err != nil {
 		render.Warnf("%s  %s", job.path, exception.Message(err))
-		return
+		return cached
 	}
 
 	if l.MaxIssues == 0 {
@@ -217,6 +229,8 @@ func (w *worker) lint(job *packageJob) {
 
 	w.renderChunks(job, issues)
 	r.addPending(job.issues)
+
+	return cached
 }
 
 // renderChunks renders the issues of a job in chunks, some on idle workers when there are many.

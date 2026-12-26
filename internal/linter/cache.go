@@ -219,6 +219,11 @@ func (c *cacheStore) open() {
 	}
 }
 
+// filled reports whether the index held any entry.
+func (c *cacheStore) filled() bool {
+	return c != nil && len(c.entries) > 0
+}
+
 // close replaces the index when this run saved an entry. Entries it did not touch stay, unless
 // what they describe is gone.
 func (c *cacheStore) close() error {
