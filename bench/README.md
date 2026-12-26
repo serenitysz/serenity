@@ -36,8 +36,10 @@ implements, configured alike (`bench/same-rules/`).
 | `no-bare-returns` | `bare-return` | |
 | `max-func-lines` | `function-length` | 20 lines, no statement limit |
 
-golangci-lint runs them through its Revive linter, the only way it can run these rules, with
-generated files linted as the other two do. The rules are equivalent, not identical: they
+golangci-lint runs them through its Revive linter, the only way it can run these rules. No tool
+lints generated files: Serenity and golangci-lint (`generated: strict`) skip those with a
+`// Code generated ... DO NOT EDIT.` line before the package clause, Revive those with it
+anywhere. The rules are equivalent, not identical: they
 count function lines slightly differently, and Revive skips every `var` declaration where
 Serenity only skips constants, so the issue counts are close but not equal.
 

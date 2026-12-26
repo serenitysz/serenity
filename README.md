@@ -481,6 +481,15 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   </tr>
 </table>
 
+<h3>Generated files</h3>
+
+<p>
+  Files with a <code>// Code generated ... DO NOT EDIT.</code> line before the
+  <code>package</code> clause are skipped without being parsed. Set
+  <code>go.generated</code> to <code>"lint"</code> to check them
+  (<code>"skip"</code> is the default). Fixes are never written to them.
+</p>
+
 <h3>Performance config</h3>
 
 <p>

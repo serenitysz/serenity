@@ -48,6 +48,8 @@ type parsedPackage struct {
 	pkgSrcs      [][]byte
 	fset         *token.FileSet
 	suppressions map[string][]rules.Suppression
+	// generated holds the sources of the package's generated files, which are not parsed.
+	generated [][]byte
 }
 
 func newParsedPackage(fset *token.FileSet, files int) parsedPackage {

@@ -61,6 +61,17 @@ func Read(path string) (*rules.LinterOptions, error) {
 		)
 	}
 
+	if cfg.File != nil {
+		switch cfg.File.Generated {
+		case "", rules.GeneratedSkip, rules.GeneratedLint:
+		default:
+			return nil, exception.WithHint(
+				exception.ConfigError("invalid config file %q: unknown go.generated value %q", path, cfg.File.Generated),
+				"use skip or lint",
+			)
+		}
+	}
+
 	if abs, err := filepath.Abs(path); err == nil {
 		cfg.Root = filepath.Dir(abs)
 	}
