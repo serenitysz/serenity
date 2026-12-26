@@ -2,8 +2,29 @@ package rules
 
 import (
 	"go/ast"
+	"go/token"
 	"reflect"
 )
+
+// MoveTo gives every token under node the position pos. Tokens that node does not have, such as
+// the parentheses of an ungrouped declaration, stay absent.
+func MoveTo(node ast.Node, pos token.Pos) {
+	ast.Inspect(node, func(n ast.Node) bool {
+		if n == nil {
+			return false
+		}
+
+		value := reflect.ValueOf(n).Elem()
+
+		for i := range value.NumField() {
+			if at, ok := value.Field(i).Addr().Interface().(*token.Pos); ok && at.IsValid() {
+				*at = pos
+			}
+		}
+
+		return true
+	})
+}
 
 func ReplaceNode(parent ast.Node, oldNode, newNode ast.Node) bool {
 	if parent == nil || oldNode == nil || newNode == nil {

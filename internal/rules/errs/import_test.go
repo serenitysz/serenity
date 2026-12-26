@@ -54,7 +54,7 @@ func TestEnsureImportJoinsExistingImportDecl(t *testing.T) {
 	t.Parallel()
 
 	out := ensureImportResult(t, "package x\n\nimport \"os\"\n\nvar _ = os.Args\n")
-	if !strings.Contains(out, "import (\n\t\"os\"\n\t\"fmt\"\n)") {
+	if !strings.Contains(out, "import (\n\t\"fmt\"\n\t\"os\"\n)") {
 		t.Fatalf("expected fmt in the existing import group:\n%s", out)
 	}
 }

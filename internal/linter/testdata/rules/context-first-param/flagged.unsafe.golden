@@ -17,3 +17,7 @@ func pointer(ctx *context.Context, id int) {} // want `parameter "ctx" in functi
 func unnamed(context.Context, int) {} // want `context.Context is parameter #2 in function "unnamed"; move it to the first position`
 
 func both(ctx, parent context.Context, id int) {} // want `parameter "ctx" in function "both" has type context.Context and must be the first parameter`
+
+func two(ctx context.Context, parent context.Context, id int, name string) {} // want `parameter "ctx" in function "two" has type context.Context and must be the first parameter` `parameter "parent" in function "two" has type context.Context and must be the first parameter`
+
+func late(ctx context.Context, parent context.Context, id int) {} // want `parameter "parent" in function "late" has type context.Context and must be the first parameter`

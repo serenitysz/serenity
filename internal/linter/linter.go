@@ -20,9 +20,6 @@ type Linter struct {
 
 	// mutating: fixes may rewrite files.
 	mutating bool
-	// commentsOnDemand parses comments only in files that have a suppression marker. Off
-	// when fixes may rewrite files: they must keep their comments.
-	commentsOnDemand bool
 	// lintGenerated lints generated files instead of skipping them.
 	lintGenerated bool
 }
@@ -69,8 +66,7 @@ func New(config *rules.LinterOptions, opts Options) *Linter {
 		ActiveRules: activeRules,
 		Cache:       newCacheStore(config, mutating, unsafe),
 
-		mutating:         mutating,
-		commentsOnDemand: !mutating,
-		lintGenerated:    config.LintsGenerated(),
+		mutating:      mutating,
+		lintGenerated: config.LintsGenerated(),
 	}
 }

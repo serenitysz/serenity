@@ -8,6 +8,8 @@ func only(ctx context.Context) error { return ctx.Err() }
 
 func shared(ctx, parent context.Context, name string) {}
 
+func separate(ctx context.Context, parent context.Context, name string) {}
+
 func without(name string, id int) {}
 
 func cancel(name string, stop context.CancelFunc) {}

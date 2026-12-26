@@ -65,26 +65,36 @@ func ensureImport(runner *rules.Runner, path, name string) (string, bool) {
 
 // addImportSpec adds spec to the first import declaration that can take it, or, after the
 // walk, in a declaration of its own after the existing ones.
+//
+// The spec gets the position of the end of the line it follows. The printer places comments
+// by position: this keeps the ones on that line before the spec, and the rest after it.
 func addImportSpec(runner *rules.Runner, file *ast.File, spec *ast.ImportSpec) {
+	after := file.Name.End()
+
 	for _, decl := range file.Decls {
 		gen, ok := decl.(*ast.GenDecl)
 		if !ok || gen.Tok != token.IMPORT {
 			break
 		}
 
+		after = gen.End()
+
 		// import "C" carries the cgo preamble and must stay a declaration of its own.
-		if importsCgo(gen) {
+		if importsCgo(gen) || len(gen.Specs) == 0 {
 			continue
 		}
 
-		gen.Specs = append(gen.Specs, spec)
+		joinImportDecl(runner, gen, spec)
 
 		return
 	}
 
+	setImportPos(spec, lineEnd(runner, after))
+
 	newDecl := &ast.GenDecl{
-		Tok:   token.IMPORT,
-		Specs: []ast.Spec{spec},
+		TokPos: spec.Pos(),
+		Tok:    token.IMPORT,
+		Specs:  []ast.Spec{spec},
 	}
 
 	runner.AfterWalk(func() {
@@ -100,6 +110,69 @@ func addImportSpec(runner *rules.Runner, file *ast.File, spec *ast.ImportSpec) {
 
 		file.Decls = slices.Insert(file.Decls, insertAt, ast.Decl(newDecl))
 	})
+}
+
+// joinImportDecl adds spec to gen, in the group of its first import from the standard library,
+// or of its last one. It keeps a sorted group sorted, unless a comment comes before the first
+// import: whether it is about the group or that import, spec goes after. Formatting sorts it.
+func joinImportDecl(runner *rules.Runner, gen *ast.GenDecl, spec *ast.ImportSpec) {
+	path := func(i int) string { return rules.ImportPath(gen.Specs[i].(*ast.ImportSpec)) }
+	line := func(pos token.Pos) int { return runner.Fset.PositionFor(pos, false).Line }
+
+	external := func(i int) bool {
+		host, _, _ := strings.Cut(path(i), "/")
+		return strings.Contains(host, ".")
+	}
+
+	at := 0
+	for at < len(gen.Specs)-1 && external(at) {
+		at++
+	}
+
+	grouped := gen.Lparen.IsValid()
+	first := gen.Specs[0].Pos()
+
+	switch {
+	case at == 0 && path(0) > rules.ImportPath(spec) && !grouped:
+		setImportPos(spec, first)
+	case at == 0 && path(0) > rules.ImportPath(spec) && line(first) == line(gen.Lparen)+1:
+		setImportPos(spec, lineEnd(runner, gen.Lparen))
+	default:
+		at++
+		for at < len(gen.Specs) && path(at) < rules.ImportPath(spec) &&
+			line(gen.Specs[at].Pos()) <= line(gen.Specs[at-1].End())+1 {
+			at++
+		}
+
+		setImportPos(spec, lineEnd(runner, gen.Specs[at-1].End()))
+	}
+
+	if !grouped {
+		gen.Lparen = first
+		gen.Rparen = lineEnd(runner, gen.Specs[0].End())
+	}
+
+	gen.Specs = slices.Insert(gen.Specs, at, ast.Spec(spec))
+}
+
+func setImportPos(spec *ast.ImportSpec, pos token.Pos) {
+	spec.Path.ValuePos = pos
+	spec.EndPos = pos
+}
+
+// lineEnd returns the position of the end of the line that has pos.
+func lineEnd(runner *rules.Runner, pos token.Pos) token.Pos {
+	file := runner.TokenFile()
+	if file == nil {
+		return pos
+	}
+
+	line := file.PositionFor(pos, false).Line
+	if line >= file.LineCount() {
+		return token.Pos(file.Base() + file.Size())
+	}
+
+	return file.LineStart(line+1) - 1
 }
 
 // lookupImport reports how the file can refer to path without changing anything: the spec

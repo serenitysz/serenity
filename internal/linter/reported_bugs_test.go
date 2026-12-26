@@ -171,7 +171,7 @@ func TestErrorNotWrapped_FixReferencesFmtSafely(t *testing.T) {
 		want   string // "" means the fix must not apply
 	}{
 		{"no imports", "package sample\n", "import \"fmt\"\n"},
-		{"single import", "package sample\n\nimport \"os\"\n\nvar _ = os.Args\n", "import (\n\t\"os\"\n\t\"fmt\"\n)"},
+		{"single import", "package sample\n\nimport \"os\"\n\nvar _ = os.Args\n", "import (\n\t\"fmt\"\n\t\"os\"\n)"},
 		{"alias", "package sample\n\nimport f \"fmt\"\n\nvar _ = f.Sprint\n", `f.Errorf("%w", err)`},
 		{"dot import", "package sample\n\nimport . \"fmt\"\n\nvar _ = Sprint\n", `return Errorf("%w", err)`},
 		{"another package named fmt", "package sample\n\nimport fmt \"example.com/notfmt\"\n\nvar _ = fmt.X\n", ""},
@@ -745,5 +745,20 @@ func TestRedundantImportAliasFixesOnlyKnownPackageNamesSafely(t *testing.T) {
 		if !strings.Contains(fixed, line) {
 			t.Fatalf("--write must drop only the net/http alias, missing %q:\n%s", line, fixed)
 		}
+	}
+}
+
+// Moving a parameter used to pull others onto its line and leave blank lines behind.
+func TestContextFirstParam_KeepsOneParameterPerLine(t *testing.T) {
+	group := rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
+		Use:                    true,
+		UseContextInFirstParam: &rules.LinterBaseRule{Severity: "warn"},
+	}}
+
+	src := "package sample\n\nimport \"context\"\n\nfunc F(\n\ta int,\n\tctx context.Context,\n\tnames ...string,\n) {\n}\n"
+	want := "package sample\n\nimport \"context\"\n\nfunc F(\n\tctx context.Context,\n\ta int,\n\tnames ...string,\n) {\n}\n"
+
+	if got := lintFile(t, src, group, Options{Write: true, Unsafe: true}).src; got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
 }

@@ -1,13 +1,11 @@
 package linter
 
 import (
-	"bytes"
 	"go/ast"
-	"go/format"
 	"go/token"
-	"os"
+	"slices"
+	"sync"
 
-	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
@@ -25,41 +23,41 @@ const (
 	nestingHint       = 64
 )
 
-// Analyze runs the rules on the files of one package and returns their issues in file order.
-// It counts them in params.first and skips the files that one excludes.
-func (l *Linter) Analyze(params AnalysisParams) ([]rules.Issue, error) {
-	constCandidates := l.buildConstCandidates(params)
+// Analyze runs the rules on the files of one package, without fixes, and returns their issues
+// in file order. It counts them in params.first and skips the files that one excludes.
+func (l *Linter) Analyze(params AnalysisParams) []rules.Issue {
 	n := len(params.pkgFiles)
-
 	results := make([][]rules.Issue, n)
-	errs := make([]error, n)
+	buffers := make([]*[]rules.Issue, n)
 
 	l.forEachLargestFirst(n, func(i int) int { return fileSize(params, i) }, func(i int) {
 		if !params.first.excludes(params.pkgPaths[i]) {
-			results[i], errs[i] = l.analyzeFile(params, i, constCandidates)
+			buffers[i] = issueBuffers.Get().(*[]rules.Issue)
+			results[i] = l.analyzeFile(params, i, (*buffers[i])[:0])
 		}
 
 		// Added file by file, not at the end: each one can already exclude the files after it.
 		params.first.add(params.pkgPaths[i], len(results[i]))
 	})
 
-	total := 0
-	for i := range results {
-		total += len(results[i])
-	}
+	all := slices.Concat(results...)
 
-	allIssues := make([]rules.Issue, 0, total)
-
-	for i := range results {
-		allIssues = append(allIssues, results[i]...)
-
-		if errs[i] != nil {
-			return allIssues, errs[i]
+	for i, buffer := range buffers {
+		if buffer != nil {
+			*buffer = results[i]
+			issueBuffers.Put(buffer)
 		}
 	}
 
-	return allIssues, nil
+	return all
 }
+
+// issueBuffers holds the lists that files collect their issues in, before those of a package
+// are joined.
+var issueBuffers = sync.Pool{New: func() any {
+	buffer := make([]rules.Issue, 0, finalFileIssueCap)
+	return &buffer
+}}
 
 func fileSize(params AnalysisParams, i int) int {
 	if f := params.fset.File(params.pkgFiles[i].Pos()); f != nil {
@@ -69,17 +67,12 @@ func fileSize(params AnalysisParams, i int) int {
 	return 0
 }
 
-// analyzeFile runs the rules on one file, applies its suppressions and writes it back when a
-// fix changed it. The issues come sorted by position.
-func (l *Linter) analyzeFile(
-	params AnalysisParams, i int, constCandidates map[*ast.Ident]struct{},
-) ([]rules.Issue, error) {
+// analyzeFile runs the rules on one file and applies its suppressions. The issues come sorted
+// by position, in the memory of issues, which is empty, when they fit.
+func (l *Linter) analyzeFile(params AnalysisParams, i int, issues []rules.Issue) []rules.Issue {
 	file := params.pkgFiles[i]
 	filePath := params.pkgPaths[i]
-	issues := make([]rules.Issue, 0, finalFileIssueCap)
 	suppressions := params.suppressions[filePath]
-
-	generated := l.lintGenerated && ast.IsGenerated(file)
 
 	runner := rules.Runner{
 		File:            file,
@@ -88,41 +81,20 @@ func (l *Linter) analyzeFile(
 		Cfg:             l.Config,
 		Unsafe:          l.Unsafe,
 		Issues:          &issues,
-		ConstCandidates: constCandidates,
-		Autofix:         params.autofix && !generated,
+		ConstCandidates: params.candidates,
 		Suppressions:    suppressions,
 	}
 
 	l.runFile(&runner, file, params.rules.ForFile(filePath))
-	runner.FinishWalk()
 
 	issues = rules.ApplySuppressions(filePath, issues, suppressions)
-	if generated {
+	if l.lintGenerated && ast.IsGenerated(file) {
 		withholdFixes(issues)
 	}
 
 	rules.SortByPosition(issues)
 
-	if !runner.Modified {
-		return issues, nil
-	}
-
-	if l.commentsOnDemand {
-		// The file may have been parsed without its comments: writing it would delete them.
-		return issues, exception.InternalError("a fix changed %q in a run that cannot write", filePath)
-	}
-
-	var buf bytes.Buffer
-
-	if err := format.Node(&buf, params.fset, file); err != nil {
-		return issues, exception.InternalError("could not format %q after applying fixes: %w", filePath, err)
-	}
-
-	if err := os.WriteFile(filePath, buf.Bytes(), defaultFileMode); err != nil {
-		return issues, exception.InternalError("could not write %q after applying fixes: %w", filePath, err)
-	}
-
-	return issues, nil
+	return issues
 }
 
 // withholdFixes marks the issues of a generated file as not fixable: whatever generates the
