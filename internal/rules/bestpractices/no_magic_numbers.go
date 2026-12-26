@@ -31,7 +31,7 @@ func (n *NoMagicNumbersRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	if lit.Value == "0" || lit.Value == "1" {
+	if value, ok := rules.NumberValue(lit); ok && (value == 0 || value == 1) {
 		return
 	}
 

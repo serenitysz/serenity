@@ -1,11 +1,13 @@
 package sample
 
-func noop() {} // want `empty block in function "noop"; remove it or add a clarifying comment`
-
-func branches(items []int) {
+func branches(items []int, seen map[string]bool) {
 	// want `empty block in function "branches"; remove it or add a clarifying comment`
 	for range items {
 
+	}
+
+	// want `empty block in function "branches"; remove it or add a clarifying comment`
+	for range seen {
 	}
 
 	if len(items) > 0 {
@@ -14,10 +16,10 @@ func branches(items []int) {
 	} else {
 	}
 
-	func() {}() // want `empty block in function "anonymous function"; remove it or add a clarifying comment`
+	// want `empty block in function "branches"; remove it or add a clarifying comment`
+	if len(items) > 1 {
+	}
 }
-
-var callback = func() {} // want `empty block in function "anonymous function"; remove it or add a clarifying comment`
 
 func spin(kind int) {
 	// want `empty block in function "spin"; remove it or add a clarifying comment`

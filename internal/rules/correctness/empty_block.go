@@ -3,6 +3,7 @@ package correctness
 import (
 	"bytes"
 	"go/ast"
+	"go/token"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -26,7 +27,7 @@ func (r *EmptyBlockRule) Run(runner *rules.Runner, node ast.Node) {
 
 	spec := node.(*ast.BlockStmt)
 
-	if len(spec.List) == 0 && !isSelectBody(runner.Parent) && !holdsComment(runner, spec) {
+	if len(spec.List) == 0 && !isMeantEmpty(runner) && !holdsComment(runner, spec) {
 		runner.Report(spec.Pos(), rules.Issue{
 			ArgStr1:  rules.CurrentFunctionName(runner),
 			ID:       rules.EmptyBlockID,
@@ -35,11 +36,23 @@ func (r *EmptyBlockRule) Run(runner *rules.Runner, node ast.Node) {
 	}
 }
 
-// isSelectBody reports whether the block's parent is a select: select {} blocks forever, and
-// there is nothing to write in it.
-func isSelectBody(parent ast.Node) bool {
-	_, ok := parent.(*ast.SelectStmt)
-	return ok
+// isMeantEmpty reports whether nothing is missing from the block being visited when it is
+// empty. select {} blocks forever. A function may have nothing to do: an interface asks for it,
+// or a caller wants one. A loop may do its work in its header, as in for next() {}, or drain a
+// channel; only one over elements that are known to do nothing is worth a report.
+func isMeantEmpty(runner *rules.Runner) bool {
+	switch parent := runner.Parent.(type) {
+	case *ast.SelectStmt, *ast.FuncDecl, *ast.FuncLit:
+		return true
+	case *ast.ForStmt:
+		return parent.Init != nil || parent.Cond != nil || parent.Post != nil
+	case *ast.RangeStmt:
+		r := typeReader{runner: runner}
+
+		return parent.Tok == token.ASSIGN || r.elem(r.typeOf(runner.Stack, parent.X)) == nil
+	}
+
+	return false
 }
 
 // holdsComment reports whether a block without statements has a comment between its braces.

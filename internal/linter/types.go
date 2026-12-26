@@ -25,8 +25,12 @@ type parsedPackage struct {
 	suppressions map[string][]rules.Suppression
 	// generated holds the sources of the package's generated files, which are not parsed.
 	generated [][]byte
+	// paths are those of all the files the run gives the package, parsed or not.
+	paths []string
 	// candidates are the variables of the package that could be constants.
 	candidates map[*ast.Ident]struct{}
+	// readOthers is set when finding them took files that are not in paths.
+	readOthers bool
 }
 
 func newParsedPackage(fset *token.FileSet, files int) parsedPackage {

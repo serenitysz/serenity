@@ -29,3 +29,34 @@ func external() int
 func forever() {
 	select {}
 }
+
+// An empty function is a value of its own, or what an interface asks for.
+type quiet struct{ done func() }
+
+func (quiet) Close() {}
+
+func noop() {}
+
+var callback = func() {}
+
+// The work of these loops is in their headers, or in what they receive.
+func loops(next func() bool, events chan empty, seq func(func(int) bool), q quiet) (last int) {
+	for next() {
+	}
+
+	for last = 1; last < 100; last *= 2 {
+	}
+
+	for range events {
+	}
+
+	for range seq {
+	}
+
+	for last = range []int{1, 2} {
+	}
+
+	func() {}()
+
+	return last
+}

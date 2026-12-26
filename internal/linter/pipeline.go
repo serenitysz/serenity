@@ -71,8 +71,9 @@ func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssu
 		}
 	}
 
-	// A package with a file that does not parse is never cached.
-	if err == nil && len(parseIssues) == 0 {
+	// A package with a file that does not parse is never cached, nor is one whose issues depend
+	// on files that the cache does not record.
+	if err == nil && len(parseIssues) == 0 && !pkg.readOthers {
 		l.Cache.save(path, inputs, left)
 	}
 
@@ -105,7 +106,7 @@ func compareIssues(a, b rules.Issue) int {
 // analyzePackage lints pkg with the linter's rules, without fixes.
 func (l *Linter) analyzePackage(pkg *parsedPackage, first *firstIssues) []rules.Issue {
 	params := AnalysisParams{parsedPackage: *pkg, rules: l.ActiveRules, first: first}
-	params.candidates = l.buildConstCandidates(params)
+	params.candidates, pkg.readOthers = findConstCandidates(params)
 	pkg.candidates = params.candidates
 
 	return l.Analyze(params)
@@ -203,6 +204,7 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte, first *firstIssues)
 	}
 
 	pkg := newParsedPackage(fset, n)
+	pkg.paths = paths
 	var parseIssues []rules.Issue
 
 	for i, path := range paths {

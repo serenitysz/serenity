@@ -1,6 +1,9 @@
 package sample
 
-import "context"
+import (
+	"context"
+	"testing"
+)
 
 func fetch(ctx context.Context, name string) error { return ctx.Err() }
 
@@ -15,3 +18,8 @@ func without(name string, id int) {}
 func cancel(name string, stop context.CancelFunc) {}
 
 func factory(name string, base func() context.Context) {}
+
+// Test helpers take the test first.
+func helper(t *testing.T, ctx context.Context) {}
+
+func anyHelper(tb testing.TB, ctx context.Context, name string) {}

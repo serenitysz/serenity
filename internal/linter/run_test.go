@@ -61,7 +61,7 @@ func TestRun_StopsWhenAWriteFails(t *testing.T) {
 			return func() error {
 				writes++
 				if writes == 3 {
-					return broken // @serenity-ignore error-not-wrapped: the test looks for this very error
+					return broken
 				}
 
 				return nil

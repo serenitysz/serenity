@@ -64,7 +64,7 @@ func ProcessSuppressions(
 ) []Suppression {
 	var suppressions []Suppression
 
-	pkgLine := fset.Position(pkgPos).Line
+	pkgLine := fset.PositionFor(pkgPos, false).Line
 
 	for _, cg := range comments {
 		if cg == nil {
@@ -76,7 +76,7 @@ func ProcessSuppressions(
 				continue
 			}
 
-			line := fset.Position(comment.Pos()).Line
+			line := fset.PositionFor(comment.Pos(), false).Line
 
 			sup := parseSuppression(comment.Text, line, pkgLine)
 			if sup != nil {
@@ -88,9 +88,29 @@ func ProcessSuppressions(
 	return suppressions
 }
 
+// parseSuppression returns the suppression in the text of a comment, or nil. One that starts
+// the comment counts even when it names no rule, to warn about it. Later in the text, after
+// words or another tool's comment, only the name of a rule tells it from prose about the
+// marker, and quotes always mean prose.
 func parseSuppression(text string, line int, pkgLine int) *Suppression {
 	text = strings.TrimSpace(text)
 
+	before, _, _ := strings.Cut(text, SuppressionMarker)
+	before = strings.TrimRight(before, " \t")
+
+	if strings.HasSuffix(before, "`") || strings.HasSuffix(before, `"`) {
+		return nil
+	}
+
+	sup := matchSuppression(text, line, pkgLine)
+	if sup != nil && !sup.known && strings.Trim(before, "/* \t\n") != "" {
+		return nil
+	}
+
+	return sup
+}
+
+func matchSuppression(text string, line int, pkgLine int) *Suppression {
 	if match := fileWideRegex.FindStringSubmatch(text); match != nil {
 		return Suppression{
 			RuleName:    match[ruleGroup],

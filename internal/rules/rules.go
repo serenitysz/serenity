@@ -8,7 +8,10 @@ import (
 type Runner struct {
 	File *ast.File
 	// Src is the text File was parsed from. Fixes change File, never Src.
-	Src             []byte
+	Src []byte
+	// Package holds the files of File's package, to look declarations up in. Fixes do not
+	// change them.
+	Package         []*ast.File
 	Fset            *token.FileSet
 	Cfg             *LinterOptions
 	Issues          *[]Issue
@@ -153,7 +156,7 @@ func (r *Runner) Suppressed(id uint16, pos token.Pos) bool {
 	line := 0
 	if r.Fset != nil && pos.IsValid() {
 		if file := r.Fset.File(pos); file != nil {
-			line = file.Line(pos)
+			line = file.PositionFor(pos, false).Line
 		}
 	}
 
@@ -187,7 +190,8 @@ func (r *Runner) Report(pos token.Pos, issue Issue) bool {
 	if r.Fset != nil && pos.IsValid() {
 		file := r.Fset.File(pos)
 		if file != nil {
-			p := file.Position(pos)
+			// Path is the file's own, so the line is too, whatever a //line comment says.
+			p := file.PositionFor(pos, false)
 			issue.Path = file.Name()
 			issue.Line = uint32(p.Line)
 			issue.Column = uint32(p.Column)

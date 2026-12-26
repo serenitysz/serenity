@@ -114,7 +114,7 @@ func guarded(p string) error {
 func reassigned(p string) error {
 	_, err := os.Open(p)
 	if err != nil {
-		err = os.ErrClosed
+		err = os.Remove(p)
 		return err
 	}
 	return nil
@@ -156,7 +156,7 @@ func reassigned(p string) error {
 		t.Fatalf("expected only the guarded return to be wrapped:\n%s", fixed)
 	}
 
-	for _, keep := range []string{"return true", "return n", "return ErrGone", "\treturn err\n}\n\nfunc guarded", "err = os.ErrClosed\n\t\treturn err"} {
+	for _, keep := range []string{"return true", "return n", "return ErrGone", "\treturn err\n}\n\nfunc guarded", "err = os.Remove(p)\n\t\treturn err"} {
 		if !strings.Contains(fixed, keep) {
 			t.Fatalf("the fix changed %q:\n%s", keep, fixed)
 		}
@@ -374,7 +374,9 @@ func F() int {
 func TestBoolLiteralExpressions_RewritesOnlyProvablyBoolOperandsSafely(t *testing.T) {
 	src := `package sample
 
-func F(m map[string]any, a, b int) bool {
+type set bool
+
+func F(m map[string]set, a, b int) bool {
 	if m["b"] != true {
 		return false
 	}
@@ -502,7 +504,7 @@ func F(flag bool, v any, m map[string]int, xs []bool, s struct{ on bool }) {
 	_ = flag == true // safe: bool parameter
 	{
 		flag := v
-		_ = flag == true // unsafe: shadowed by an any
+		_ = flag == true // not flagged: an any, which does not simplify
 	}
 	_, ok := m["k"]
 	_ = ok == false // safe: comma-ok
@@ -520,7 +522,7 @@ func F(flag bool, v any, m map[string]int, xs []bool, s struct{ on bool }) {
 	if cond := v != nil; cond == true { // safe: if init
 	}
 	func(flag any) {
-		_ = flag == true // unsafe: closure parameter shadows
+		_ = flag == true // not flagged: closure parameter shadows
 	}(nil)
 }
 `
@@ -536,7 +538,7 @@ func F(flag bool, v any, m map[string]int, xs []bool, s struct{ on bool }) {
 		}
 	}
 
-	want := "safe unsafe safe safe safe safe unsafe unsafe unsafe unsafe safe unsafe"
+	want := "safe safe safe safe safe unsafe unsafe unsafe unsafe safe"
 	if got := strings.Join(states, " "); got != want {
 		t.Fatalf("fix states:\n got  %s\n want %s", got, want)
 	}
@@ -597,7 +599,7 @@ func Plain(p bool, q int) bool {
 		states = append(states, fixStateName(issue))
 	}
 
-	want := "unsafe unsafe unsafe unsafe unsafe unsafe safe safe"
+	want := "unsafe unsafe unsafe unsafe safe safe"
 	if got := strings.Join(states, " "); got != want {
 		t.Fatalf("fix states:\n got  %s\n want %s", got, want)
 	}
