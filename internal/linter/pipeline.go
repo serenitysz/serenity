@@ -78,9 +78,10 @@ func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssu
 		}
 	}
 
-	// A package with a file that does not parse is never cached.
-	if err == nil && len(parseIssues) == 0 {
-		l.Cache.save(path, inputs, left)
+	// A package with a file that does not parse is never cached, nor is one that needed a file
+	// that could not be read.
+	if err == nil && len(parseIssues) == 0 && (pkg.others == nil || !pkg.others.incomplete) {
+		l.Cache.save(path, inputs, pkg.others, left)
 	}
 
 	out := linted{issues: inOutputOrder(parseIssues, issues)}
@@ -119,7 +120,7 @@ func compareIssues(a, b rules.Issue) int {
 // analyzePackage lints pkg with the linter's rules, without fixes, as Analyze does.
 func (l *Linter) analyzePackage(pkg *parsedPackage, first *firstIssues, dst []rules.Issue) []rules.Issue {
 	params := AnalysisParams{parsedPackage: *pkg, rules: l.ActiveRules, first: first}
-	params.candidates = l.buildConstCandidates(params)
+	params.candidates, pkg.others = findConstCandidates(params)
 	pkg.candidates = params.candidates
 
 	return l.Analyze(params, dst)
@@ -217,6 +218,7 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte, first *firstIssues)
 	}
 
 	pkg := newParsedPackage(fset, n)
+	pkg.paths = paths
 	var parseIssues []rules.Issue
 
 	for i, path := range paths {

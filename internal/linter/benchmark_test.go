@@ -273,7 +273,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 
 		for b.Loop() {
 			fixture.store.saved = nil
-			fixture.store.save(fixture.key, fixture.loadedInputs, fixture.issues)
+			fixture.store.save(fixture.key, fixture.loadedInputs, nil, fixture.issues)
 		}
 
 		reportBenchmarkMetrics(b, work)
@@ -506,7 +506,7 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 	}
 
 	key := filepath.Dir(loadedInputs[0].Path)
-	l.Cache.save(key, loadedInputs, issues)
+	l.Cache.save(key, loadedInputs, nil, issues)
 
 	if err := l.Cache.close(); err != nil {
 		b.Fatal(err)

@@ -387,8 +387,10 @@ func Use() string { return Version + region }
 func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.go")
-	if err := os.WriteFile(path, []byte("package a\n"), 0o600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{path, filepath.Join(dir, "b.go")} {
+		if err := os.WriteFile(name, []byte("package a\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	inputs, err := loadPackageInputs([]string{path})
@@ -401,7 +403,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 		{Path: path, Line: 301, Column: 1, ID: 4, Flags: rules.IssueFixableFlag},
 	}
 	store := &cacheStore{enabled: true, path: filepath.Join(t.TempDir(), "index"), build: "build"}
-	store.save("key", inputs, issues)
+	store.save("key", inputs, readOtherFiles([]string{path}), issues)
 
 	if err := store.close(); err != nil {
 		t.Fatal(err)

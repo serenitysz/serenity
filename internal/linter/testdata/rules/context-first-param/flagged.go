@@ -1,6 +1,9 @@
 package sample
 
-import "context"
+import (
+	"context"
+	"testing"
+)
 
 type store struct{}
 
@@ -21,3 +24,6 @@ func both(id int, ctx, parent context.Context) {} // want `parameter "ctx" in fu
 func two(id int, ctx context.Context, name string, parent context.Context) {} // want `parameter "ctx" in function "two" has type context.Context and must be the first parameter` `parameter "parent" in function "two" has type context.Context and must be the first parameter`
 
 func late(ctx context.Context, id int, parent context.Context) {} // want `parameter "parent" in function "late" has type context.Context and must be the first parameter`
+
+// want `parameter "ctx" in function "testHelper" has type context.Context and must be the first parameter`
+func testHelper(t *testing.T, name string, ctx context.Context) {}

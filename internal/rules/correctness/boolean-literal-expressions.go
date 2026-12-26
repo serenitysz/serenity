@@ -31,6 +31,15 @@ func (r *BooleanLiteralExpressionsRule) Run(runner *rules.Runner, node ast.Node)
 		return
 	}
 
+	operand := expr.X
+	if _, isLiteral := boolLiteralValue(expr.X); isLiteral {
+		operand = expr.Y
+	}
+
+	if mayBeInterface(runner, operand) {
+		return
+	}
+
 	issue := rules.Issue{
 		ArgStr1:  rules.CurrentFunctionName(runner),
 		ID:       rules.BoolLiteralExpressionsID,

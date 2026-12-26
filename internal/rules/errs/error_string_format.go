@@ -3,6 +3,7 @@ package errs
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -57,7 +58,7 @@ func errorMessageLiteral(res ast.Expr) (*ast.BasicLit, string, bool) {
 }
 
 func (r *ErrorStringFormatRule) check(runner *rules.Runner, lit *ast.BasicLit, msg string) {
-	capitalized := startsCapitalized(runner.File, msg)
+	capitalized := startsCapitalized(runner, msg)
 	punctuated := endsWithPunctuation(msg)
 
 	if !capitalized && !punctuated {
@@ -93,18 +94,26 @@ func (r *ErrorStringFormatRule) check(runner *rules.Runner, lit *ast.BasicLit, m
 	}
 }
 
-const errorPunctuation = ".!?:;"
+// errorPunctuation leaves out the question mark: did you mean --config? is a fine message.
+const errorPunctuation = ".!:;"
 
 func endsWithPunctuation(msg string) bool {
-	return msg != "" && strings.IndexByte(errorPunctuation, msg[len(msg)-1]) >= 0
+	if msg == "" || strings.IndexByte(errorPunctuation, msg[len(msg)-1]) < 0 {
+		return false
+	}
+
+	// Three dots after some text say that it was cut.
+	text, cut := strings.CutSuffix(msg, "...")
+
+	return !cut || text == ""
 }
 
 // startsCapitalized reports whether msg starts with a capital letter that is not part of an
 // initialism or a name. Like staticcheck's ST1005, a first word with another capital letter
 // or a digit after its first letter (HTTP, JSONError, GitHub, IPv6), with a dot, underscore
-// or parenthesis (os.Open, Read()), or that names a package-level declaration of the file
-// (a type or function) keeps its case.
-func startsCapitalized(file *ast.File, msg string) bool {
+// or parenthesis (os.Open, Read()), or that names a type, function or method of the package
+// keeps its case. So does a name of several words, such as Version Negotiation.
+func startsCapitalized(runner *rules.Runner, msg string) bool {
 	first, size := utf8.DecodeRuneInString(msg)
 	if !unicode.IsUpper(first) {
 		return false
@@ -126,7 +135,35 @@ func startsCapitalized(file *ast.File, msg string) bool {
 		}
 	}
 
-	return !declaresTopLevel(file, strings.TrimRightFunc(word, unicode.IsPunct))
+	if next, _ := utf8.DecodeRuneInString(strings.TrimPrefix(msg[len(word):], " ")); unicode.IsUpper(next) {
+		return false
+	}
+
+	name := strings.TrimRightFunc(word, unicode.IsPunct)
+
+	return !isProperName(name) && !declaredInPackage(runner, name)
+}
+
+// isProperName reports the names that error messages often start with and that are never written
+// in lowercase. Others need a suppression, since nothing tells them from any capitalized word.
+func isProperName(word string) bool {
+	switch word {
+	case "Android", "Apple", "Azure", "Bluetooth", "Docker", "Git", "Go", "Google", "Java", "Kubernetes",
+		"Linux", "Microsoft", "Python", "Redis", "Rust", "Unicode", "Unix", "Windows":
+		return true
+	}
+
+	return false
+}
+
+// declaredInPackage reports whether the package has a declaration, or a method, called name.
+func declaredInPackage(runner *rules.Runner, name string) bool {
+	return slices.ContainsFunc(runner.Package, func(file *ast.File) bool {
+		return declaresTopLevel(file, name) || slices.ContainsFunc(file.Decls, func(decl ast.Decl) bool {
+			fn, ok := decl.(*ast.FuncDecl)
+			return ok && fn.Name.Name == name
+		})
+	})
 }
 
 // declaresTopLevel reports whether the file declares name at package level.
@@ -165,7 +202,7 @@ func fixErrorLiteral(raw string, lower, trim bool) (string, bool) {
 	body := raw[1 : len(raw)-1]
 
 	if trim {
-		body = strings.TrimRight(body, errorPunctuation)
+		body = strings.TrimRight(strings.TrimRight(body, errorPunctuation), " ")
 	}
 
 	if lower {
