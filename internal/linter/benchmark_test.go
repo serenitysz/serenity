@@ -460,7 +460,7 @@ func runAnalyzeBenchmark(b *testing.B, fixture analyzeFixture, maxIssues int) {
 		}
 
 		params.candidates = fixture.linter.buildConstCandidates(params)
-		issues := fixture.linter.Analyze(params)
+		issues := fixture.linter.Analyze(params, nil)
 
 		if maxIssues > 0 {
 			issues = issues[:min(len(issues), maxIssues)]
@@ -500,7 +500,7 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 		b.Fatal("expected cache benchmark package to parse without errors")
 	}
 
-	issues := l.analyzePackage(&pkg, nil)
+	issues := l.analyzePackage(&pkg, nil, nil)
 	if len(issues) == 0 {
 		b.Fatal("expected cache fixture to produce issues")
 	}

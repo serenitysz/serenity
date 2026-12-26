@@ -2,35 +2,37 @@ package linter
 
 import (
 	"go/ast"
-	"go/token"
 	"slices"
 	"sync"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type visitFrame struct {
-	prevFunc      *rules.FunctionContext
-	prevLoopDepth int
-	switchedFunc  bool
-	enteredLoop   bool
-	enteredConst  bool
-}
-
-// Starting capacities: issues a file usually has, and how deep its syntax tree usually nests.
-const (
-	issuesPerFileHint = 8
-	nestingHint       = 64
-)
-
 // Analyze runs the rules on the files of one package, without fixes, and returns their issues
-// in file order. It counts them in params.first and skips the files that one excludes.
-func (l *Linter) Analyze(params AnalysisParams) []rules.Issue {
+// in file order, in the memory of dst when they fit. It counts them in params.first and skips
+// the files that one excludes.
+func (l *Linter) Analyze(params AnalysisParams, dst []rules.Issue) []rules.Issue {
 	n := len(params.pkgFiles)
+	size := func(i int) int { return len(params.pkgSrcs[i]) }
+
+	if !l.splits(n, size) {
+		for i, path := range params.pkgPaths {
+			if params.first.excludes(path) {
+				continue
+			}
+
+			start := len(dst)
+			dst = l.analyzeFile(params, i, dst)
+			params.first.add(path, len(dst)-start)
+		}
+
+		return dst
+	}
+
 	results := make([][]rules.Issue, n)
 	buffers := make([]*[]rules.Issue, n)
 
-	l.forEachLargestFirst(n, func(i int) int { return fileSize(params, i) }, func(i int) {
+	l.forEachLargestFirst(n, size, func(i int) {
 		if !params.first.excludes(params.pkgPaths[i]) {
 			buffers[i] = issueBuffers.Get().(*[]rules.Issue)
 			results[i] = l.analyzeFile(params, i, (*buffers[i])[:0])
@@ -40,39 +42,35 @@ func (l *Linter) Analyze(params AnalysisParams) []rules.Issue {
 		params.first.add(params.pkgPaths[i], len(results[i]))
 	})
 
-	all := slices.Concat(results...)
+	total := 0
+	for _, issues := range results {
+		total += len(issues)
+	}
 
-	for i, buffer := range buffers {
-		if buffer != nil {
-			*buffer = results[i]
-			issueBuffers.Put(buffer)
+	dst = slices.Grow(dst, total)
+
+	for i, issues := range results {
+		dst = append(dst, issues...)
+
+		if buffers[i] != nil {
+			*buffers[i] = issues
+			issueBuffers.Put(buffers[i])
 		}
 	}
 
-	return all
+	return dst
 }
 
-// issueBuffers holds the lists that files collect their issues in, before those of a package
-// are joined.
-var issueBuffers = sync.Pool{New: func() any {
-	buffer := make([]rules.Issue, 0, finalFileIssueCap)
-	return &buffer
-}}
+// issueBuffers holds the lists that the files of a large package collect their issues in.
+var issueBuffers = sync.Pool{New: func() any { return new([]rules.Issue) }}
 
-func fileSize(params AnalysisParams, i int) int {
-	if f := params.fset.File(params.pkgFiles[i].Pos()); f != nil {
-		return f.Size()
-	}
-
-	return 0
-}
-
-// analyzeFile runs the rules on one file and applies its suppressions. The issues come sorted
-// by position, in the memory of issues, which is empty, when they fit.
+// analyzeFile runs the rules on one file, applies its suppressions and appends its issues,
+// sorted by position, to issues.
 func (l *Linter) analyzeFile(params AnalysisParams, i int, issues []rules.Issue) []rules.Issue {
 	file := params.pkgFiles[i]
 	filePath := params.pkgPaths[i]
 	suppressions := params.suppressions[filePath]
+	before := len(issues)
 
 	runner := rules.Runner{
 		File:            file,
@@ -87,12 +85,15 @@ func (l *Linter) analyzeFile(params AnalysisParams, i int, issues []rules.Issue)
 
 	l.runFile(&runner, file, params.rules.ForFile(filePath))
 
-	issues = rules.ApplySuppressions(filePath, issues, suppressions)
-	if l.lintGenerated && ast.IsGenerated(file) {
-		withholdFixes(issues)
+	if len(suppressions) > 0 {
+		issues = append(issues[:before], rules.ApplySuppressions(filePath, issues[before:], suppressions)...)
 	}
 
-	rules.SortByPosition(issues)
+	if l.lintGenerated && ast.IsGenerated(file) {
+		withholdFixes(issues[before:])
+	}
+
+	rules.SortByPosition(issues[before:])
 
 	return issues
 }
@@ -102,128 +103,6 @@ func (l *Linter) analyzeFile(params AnalysisParams, i int, issues []rules.Issue)
 func withholdFixes(issues []rules.Issue) {
 	for i := range issues {
 		issues[i].Flags &^= rules.IssueFixableFlag | rules.IssueUnsafeFixableFlag
-	}
-}
-
-// runFile runs the active rules on every node of file, keeping runner's view of the
-// ancestors and of the enclosing function in step with the walk.
-//
-// It stays one closure: ast.Inspect calls it for every node, and moving its paths into
-// helpers (a method value, or calls on leaving a node) made BenchmarkAnalyzeMatrix 2 to 10%
-// slower.
-// @serenity-ignore max-func-lines: the per-node walk, kept whole for speed (see above)
-func (l *Linter) runFile(runner *rules.Runner, file *ast.File, active *ActiveRules) {
-	if active == nil {
-		return
-	}
-
-	stack := make([]visitFrame, 0, nestingHint)
-	nodeStack := make([]ast.Node, 0, nestingHint)
-
-	ast.Inspect(file, func(n ast.Node) bool {
-		if n == nil {
-			if len(stack) == 0 {
-				runner.Parent = nil
-				return true
-			}
-
-			frame := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-
-			if len(nodeStack) > 0 {
-				nodeStack = nodeStack[:len(nodeStack)-1]
-			}
-			runner.Stack = nodeStack
-			runner.Parent = lastNode(nodeStack)
-			restoreTraversalState(runner, frame)
-
-			return true
-		}
-
-		// Leaves have no children and change no traversal state. Returning false skips the
-		// nil callback ast.Walk makes after a node's children, and with it a frame. They are
-		// about half the nodes of a file.
-		switch n.(type) {
-		case *ast.Ident:
-			// No rule looks at identifiers alone.
-			return false
-		case *ast.BasicLit:
-			parent := lastNode(nodeStack)
-			runner.Parent = parent
-			nodeStack = append(nodeStack, n)
-			runner.Stack = nodeStack
-
-			active.Run(runner, n)
-
-			nodeStack = nodeStack[:len(nodeStack)-1]
-			runner.Stack = nodeStack
-			runner.Parent = parent
-
-			return false
-		}
-
-		runner.Parent = lastNode(nodeStack)
-
-		frame := applyTraversalState(runner, n)
-		stack = append(stack, frame)
-		nodeStack = append(nodeStack, n)
-		runner.Stack = nodeStack
-
-		active.Run(runner, n)
-
-		return true
-	})
-}
-
-func lastNode(stack []ast.Node) ast.Node {
-	if len(stack) == 0 {
-		return nil
-	}
-
-	return stack[len(stack)-1]
-}
-
-func applyTraversalState(runner *rules.Runner, node ast.Node) visitFrame {
-	frame := visitFrame{}
-
-	switch n := node.(type) {
-	case *ast.FuncDecl:
-		frame.prevFunc = runner.CurrentFunc
-		frame.prevLoopDepth = runner.LoopDepth
-		frame.switchedFunc = true
-		runner.CurrentFunc = functionContextForDecl(n)
-		runner.LoopDepth = 0
-	case *ast.FuncLit:
-		frame.prevFunc = runner.CurrentFunc
-		frame.prevLoopDepth = runner.LoopDepth
-		frame.switchedFunc = true
-		runner.CurrentFunc = functionContextForLit(n)
-		runner.LoopDepth = 0
-	case *ast.ForStmt, *ast.RangeStmt:
-		frame.enteredLoop = true
-		runner.LoopDepth++
-	case *ast.GenDecl:
-		if n.Tok == token.CONST {
-			frame.enteredConst = true
-			runner.ConstDepth++
-		}
-	}
-
-	return frame
-}
-
-func restoreTraversalState(runner *rules.Runner, frame visitFrame) {
-	if frame.enteredLoop {
-		runner.LoopDepth--
-	}
-
-	if frame.enteredConst {
-		runner.ConstDepth--
-	}
-
-	if frame.switchedFunc {
-		runner.CurrentFunc = frame.prevFunc
-		runner.LoopDepth = frame.prevLoopDepth
 	}
 }
 
