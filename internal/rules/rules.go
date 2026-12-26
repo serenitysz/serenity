@@ -20,6 +20,7 @@ type Runner struct {
 	IssuesCount     *uint16
 	MaxIssues       int
 	Suppressions    []Suppression
+	tokenFile       *token.File
 	CurrentFunc     *FunctionContext
 	Parent          ast.Node
 	// Stack holds the nodes from the file down to the node being visited, which is last.
@@ -32,6 +33,16 @@ type Runner struct {
 	// afterWalk holds AST edits that must wait until the walk over File ends, such as
 	// inserting a declaration: shifting File.Decls mid-walk skips or repeats declarations.
 	afterWalk []func()
+}
+
+// TokenFile returns File's entry in Fset. It is looked up once per file, since every lookup
+// synchronizes with the other files being parsed into the same set.
+func (r *Runner) TokenFile() *token.File {
+	if r.tokenFile == nil && r.Fset != nil && r.File != nil {
+		r.tokenFile = r.Fset.File(r.File.Package)
+	}
+
+	return r.tokenFile
 }
 
 // AfterWalk schedules fn to run once the AST walk over the current file has finished.

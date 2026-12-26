@@ -2,7 +2,7 @@ package naming
 
 import (
 	"go/ast"
-	"regexp"
+	"go/token"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -12,7 +12,7 @@ import (
 
 type ExportedIdentifiersRule struct {
 	Severity rules.Severity
-	Re       *regexp.Regexp
+	Pattern  *namePattern
 }
 
 // NewExportedIdentifiersRule returns nil when cfg has no valid pattern: the rule checks names
@@ -23,12 +23,12 @@ func NewExportedIdentifiersRule(cfg *rules.AnyPatternBasedRule) *ExportedIdentif
 		return nil
 	}
 
-	re, err := regexp.Compile(*cfg.Pattern)
+	pattern, err := compilePattern(*cfg.Pattern)
 	if err != nil {
 		return nil
 	}
 
-	return &ExportedIdentifiersRule{Severity: rules.ParseSeverity(cfg.Severity), Re: re}
+	return &ExportedIdentifiersRule{Severity: rules.ParseSeverity(cfg.Severity), Pattern: pattern}
 }
 
 func (r *ExportedIdentifiersRule) Name() string {
@@ -48,7 +48,7 @@ func (r *ExportedIdentifiersRule) Targets() []ast.Node {
 // struct fields and interface methods. Declarations inside functions, parameters and type
 // parameters are not exported, so they are skipped.
 func (r *ExportedIdentifiersRule) Run(runner *rules.Runner, node ast.Node) {
-	if r.Re == nil {
+	if r.Pattern == nil {
 		return
 	}
 
@@ -74,7 +74,7 @@ func (r *ExportedIdentifiersRule) Run(runner *rules.Runner, node ast.Node) {
 
 		kind := "value"
 		if decl, ok := runner.Parent.(*ast.GenDecl); ok {
-			kind = strings.ToLower(decl.Tok.String())
+			kind = valueKind(decl.Tok)
 		}
 
 		for _, name := range n.Names {
@@ -102,8 +102,16 @@ func (r *ExportedIdentifiersRule) Run(runner *rules.Runner, node ast.Node) {
 	}
 }
 
+func valueKind(tok token.Token) string {
+	if tok == token.CONST {
+		return "const"
+	}
+
+	return "var"
+}
+
 func (r *ExportedIdentifiersRule) check(runner *rules.Runner, kind string, id *ast.Ident) {
-	if id == nil || !ast.IsExported(id.Name) || r.Re.MatchString(id.Name) {
+	if id == nil || !ast.IsExported(id.Name) || r.Pattern.match(id.Name) {
 		return
 	}
 
@@ -131,7 +139,7 @@ func isTestEntryPoint(runner *rules.Runner, name string) bool {
 			return false
 		}
 
-		file := runner.Fset.File(runner.File.Pos())
+		file := runner.TokenFile()
 
 		return file != nil && strings.HasSuffix(file.Name(), "_test.go")
 	}
