@@ -155,12 +155,7 @@ func activeRuleName(t *testing.T, cfg *rules.LinterOptions) string {
 
 	for i := range active.NumField() {
 		if field := active.Field(i); field.Type() == reflect.TypeFor[[]rules.Rule]() && field.Len() > 0 {
-			name := field.Index(0).Interface().(rules.Rule).Name()
-			if name == "receiver-names" {
-				return "receiver-name" // what its issues, the docs and suppressions call it
-			}
-
-			return name
+			return field.Index(0).Interface().(rules.Rule).Name()
 		}
 	}
 

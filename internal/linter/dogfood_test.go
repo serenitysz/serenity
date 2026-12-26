@@ -397,7 +397,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 	}
 
 	issues := []rules.Issue{
-		{Path: path, Line: 300, Column: 2, ID: 3, ArgStr1: "x", ArgInt1: 1 << 20},
+		{Path: path, Line: 300, Column: 2, ID: 3, ArgStr1: "x", ArgInt1: 1 << 20, EndColumn: 1 << 21},
 		{Path: path, Line: 301, Column: 1, ID: 4, Flags: rules.IssueFixableFlag},
 	}
 	store := &cacheStore{enabled: true, path: filepath.Join(t.TempDir(), "index"), build: "build"}

@@ -72,3 +72,19 @@ func shadowed(items []int, n int) []int {
 
 	return out
 }
+
+// Each iteration appends as many elements as its row has.
+func flattened(rows [][]int) ([]int, []int) {
+	out := []int{}
+	for _, row := range rows {
+		out = append(out, row...)
+	}
+
+	marked := []int{}
+	for _, row := range rows {
+		marked = append(marked, len(row))
+		marked = append(marked, row...)
+	}
+
+	return out, marked
+}

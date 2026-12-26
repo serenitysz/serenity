@@ -42,7 +42,7 @@ func (r *MaxParamsRule) Run(runner *rules.Runner, node ast.Node) {
 		count += uint16(len(field.Names))
 	}
 
-	if r.Limit > 0 && count <= r.Limit {
+	if count <= r.Limit {
 		return
 	}
 

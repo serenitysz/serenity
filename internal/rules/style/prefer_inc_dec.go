@@ -43,10 +43,6 @@ func (r *PreferIncDecRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	if _, ok := stmt.Lhs[0].(*ast.IndexExpr); ok {
-		return
-	}
-
 	if runner.Stopped() {
 		return
 	}

@@ -36,3 +36,38 @@ func locals(read func(*int)) int {
 
 	return assigned + addressed + captured + int(called) + unset
 }
+
+type (
+	boxed   interface{}
+	aliased = boxed
+)
+
+// No constant can have the type of an interface.
+var (
+	anything any         = 5
+	literal  interface{} = "x"
+	named    aliased     = 1.5
+)
+
+type set[K comparable] struct{ keys []K }
+
+// Nor that of a type parameter.
+func (s *set[K]) values() (any, any, any) {
+	var local any = 'x'
+
+	return local, []any{anything, literal, named}, s.keys
+}
+
+func one[T ~int | ~float64]() T {
+	var unit T = 1
+
+	return unit
+}
+
+type bits[T ~uint8 | ~uint16] struct{ all T }
+
+func (b bits[T]) low() T {
+	var mask T = 1
+
+	return b.all & mask
+}

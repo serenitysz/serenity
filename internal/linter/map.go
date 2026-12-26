@@ -177,9 +177,9 @@ func (a *ActiveRules) addStyleRules(stl *rules.StyleRulesGroup) {
 
 func (a *ActiveRules) addComplexityRules(cp *rules.ComplexityRulesGroup) {
 	if cp.MaxFuncLines != nil {
-		limit := int16(rules.DefaultMaxFuncLines)
+		limit := rules.DefaultMaxFuncLines
 		if cp.MaxFuncLines.Max != nil {
-			limit = int16(*cp.MaxFuncLines.Max)
+			limit = int(*cp.MaxFuncLines.Max)
 		}
 
 		a.add(&a.FuncDecl, &complexity.CheckMaxFuncLinesRule{

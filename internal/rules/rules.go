@@ -91,15 +91,18 @@ func Remember(memo *map[string]bool, key string, compute func() bool) bool {
 }
 
 type Issue struct {
-	ArgStr1  string
-	Path     string
-	ArgInt1  uint32
-	ArgInt2  uint32
-	Line     uint32
-	Column   uint32
-	ID       uint16
-	Flags    uint8
-	Severity Severity
+	ArgStr1 string
+	Path    string
+	ArgInt1 uint32
+	ArgInt2 uint32
+	Line    uint32
+	Column  uint32
+	// EndColumn is the byte column after the last one the issue covers, or 0 when the rule
+	// does not know where the problem ends.
+	EndColumn uint32
+	ID        uint16
+	Flags     uint8
+	Severity  Severity
 }
 
 // Stopped reports whether a rule should report nothing more: the run was told to stop, or

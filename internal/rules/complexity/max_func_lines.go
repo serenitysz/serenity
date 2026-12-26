@@ -7,7 +7,7 @@ import (
 )
 
 type CheckMaxFuncLinesRule struct {
-	Limit    int16
+	Limit    int
 	Severity rules.Severity
 }
 
@@ -37,7 +37,7 @@ func (c *CheckMaxFuncLinesRule) Run(runner *rules.Runner, node ast.Node) {
 
 	linesCount := tokFile.Line(fn.End()) - tokFile.Line(fn.Pos()) + 1
 
-	if int16(linesCount) <= c.Limit {
+	if linesCount <= c.Limit {
 		return
 	}
 

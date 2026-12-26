@@ -26,13 +26,20 @@ func (r *EmptyBlockRule) Run(runner *rules.Runner, node ast.Node) {
 
 	spec := node.(*ast.BlockStmt)
 
-	if len(spec.List) == 0 && !holdsComment(runner, spec) {
+	if len(spec.List) == 0 && !isSelectBody(runner.Parent) && !holdsComment(runner, spec) {
 		runner.Report(spec.Pos(), rules.Issue{
 			ArgStr1:  rules.CurrentFunctionName(runner),
 			ID:       rules.EmptyBlockID,
 			Severity: r.Severity,
 		})
 	}
+}
+
+// isSelectBody reports whether the block's parent is a select: select {} blocks forever, and
+// there is nothing to write in it.
+func isSelectBody(parent ast.Node) bool {
+	_, ok := parent.(*ast.SelectStmt)
+	return ok
 }
 
 // holdsComment reports whether a block without statements has a comment between its braces.

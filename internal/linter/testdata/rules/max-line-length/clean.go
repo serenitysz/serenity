@@ -9,3 +9,7 @@ func indented(ok bool) {
 		_ = short
 	}
 }
+
+// Characters, not bytes: ééééééééééééééééééééééééééééééééééééééééééééééééééééé.
+
+// The line feed that ends the file does not count: xxxxxxxxxxxxxxxxxxxxxxxxxxx.

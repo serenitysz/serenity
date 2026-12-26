@@ -130,13 +130,14 @@ func TestIssueRendererHighlightsLongLineOverflow(t *testing.T) {
 
 	r := newIssueRenderer(dir, true)
 	got := string(r.appendIssue(nil, &rules.Issue{
-		ID:       rules.MaxLineLengthID,
-		Path:     path,
-		Line:     2,
-		Column:   1,
-		ArgInt1:  100,
-		ArgInt2:  138,
-		Severity: rules.SeverityWarn,
+		ID:        rules.MaxLineLengthID,
+		Path:      path,
+		Line:      2,
+		Column:    101,
+		EndColumn: 139,
+		ArgInt1:   100,
+		ArgInt2:   138,
+		Severity:  rules.SeverityWarn,
 	}, `line has 138 characters; limit is 100`))
 
 	if !strings.Contains(got, "^^^^^^^^^^^^…") {

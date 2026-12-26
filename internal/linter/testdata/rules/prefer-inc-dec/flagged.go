@@ -17,3 +17,13 @@ func count(s *stats, items []int) int {
 
 	return total
 }
+
+func tally(words []string, grid [][]int) map[string]int {
+	seen := map[string]int{}
+	for i, word := range words {
+		seen[word] += 1 // want `use ++ or -- instead of += 1 or -= 1`
+		grid[i][0] -= 1 // want `use ++ or -- instead of += 1 or -= 1`
+	}
+
+	return seen
+}

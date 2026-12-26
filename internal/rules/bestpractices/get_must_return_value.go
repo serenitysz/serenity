@@ -3,6 +3,8 @@ package bestpractices
 import (
 	"go/ast"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -26,7 +28,7 @@ func (r *GetMustReturnValueRule) Run(runner *rules.Runner, node ast.Node) {
 
 	fn := node.(*ast.FuncDecl)
 
-	if fn.Name == nil || !strings.HasPrefix(fn.Name.Name, "Get") {
+	if fn.Name == nil || !isGetter(fn.Name.Name) {
 		return
 	}
 
@@ -54,6 +56,18 @@ func (r *GetMustReturnValueRule) Run(runner *rules.Runner, node ast.Node) {
 	}
 
 	r.report(runner, fn)
+}
+
+// isGetter reports whether name starts with the word Get: Get, GetName and Get2, not Getaway.
+func isGetter(name string) bool {
+	rest, ok := strings.CutPrefix(name, "Get")
+	if !ok {
+		return false
+	}
+
+	next, _ := utf8.DecodeRuneInString(rest)
+
+	return !unicode.IsLower(next)
 }
 
 func (r *GetMustReturnValueRule) report(runner *rules.Runner, fn *ast.FuncDecl) {

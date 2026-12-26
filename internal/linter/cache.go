@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	// v9: one index file per project.
-	cacheSchemaVersion = "v9"
+	// v10: issues have an end column.
+	cacheSchemaVersion = "v10"
 	cacheMagic         = "SRC7"
 	cacheHashSize      = sha256.Size
 	// racyWindow is how long before a run a file must have last changed for the run to store
@@ -388,6 +388,7 @@ func (c *cacheStore) save(key string, inputs []packageInput, issues []rules.Issu
 		buf = append(buf, issue.Flags, byte(issue.Severity))
 		buf = binary.AppendUvarint(buf, uint64(issue.ArgInt1))
 		buf = binary.AppendUvarint(buf, uint64(issue.ArgInt2))
+		buf = binary.AppendUvarint(buf, uint64(issue.EndColumn))
 		buf = appendString(buf, issue.ArgStr1)
 		line = issue.Line
 	}
@@ -550,15 +551,16 @@ func (d *cacheDecoder) takeIssue(issues *[]rules.Issue, path string, line uint32
 	line += uint32(d.takeUvarint())
 
 	*issues = append(*issues, rules.Issue{
-		Path:     path,
-		Line:     line,
-		Column:   uint32(d.takeUvarint()),
-		ID:       uint16(d.takeUvarint()),
-		Flags:    d.takeByte(),
-		Severity: rules.Severity(d.takeByte()),
-		ArgInt1:  uint32(d.takeUvarint()),
-		ArgInt2:  uint32(d.takeUvarint()),
-		ArgStr1:  d.takeString(),
+		Path:      path,
+		Line:      line,
+		Column:    uint32(d.takeUvarint()),
+		ID:        uint16(d.takeUvarint()),
+		Flags:     d.takeByte(),
+		Severity:  rules.Severity(d.takeByte()),
+		ArgInt1:   uint32(d.takeUvarint()),
+		ArgInt2:   uint32(d.takeUvarint()),
+		EndColumn: uint32(d.takeUvarint()),
+		ArgStr1:   d.takeString(),
 	})
 
 	return line

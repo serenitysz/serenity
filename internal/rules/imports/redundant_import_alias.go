@@ -34,7 +34,14 @@ func (r *RedundantImportAliasRule) Run(runner *rules.Runner, node ast.Node) {
 
 	path := rules.ImportPath(spec)
 
-	defaultName := defaultImportName(path)
+	_, std := stdPackages[path]
+
+	defaultName, versioned := defaultImportName(path)
+	if versioned && !std {
+		// The package of example.com/yaml/v2 may be yaml, at major version 2 of its module,
+		// or v2, as in k8s.io/api/autoscaling/v2: the path does not tell.
+		return
+	}
 
 	if spec.Name.Name == defaultName {
 		pos := spec.Name.Pos()
@@ -47,7 +54,7 @@ func (r *RedundantImportAliasRule) Run(runner *rules.Runner, node ast.Node) {
 		// The alias repeats the path, but a package may declare another name: removing
 		// `foo1 ".../foo1"` from a package named foo breaks every foo1.X. Only the standard
 		// library packages listed in stdPackages are known to be named after their path.
-		if _, std := stdPackages[path]; std {
+		if std {
 			if runner.CanFix(rules.RedundantImportAliasID, pos) {
 				spec.Name = nil
 				runner.Modified = true
@@ -70,10 +77,29 @@ func (r *RedundantImportAliasRule) Run(runner *rules.Runner, node ast.Node) {
 	}
 }
 
-func defaultImportName(path string) string {
-	if i := strings.LastIndex(path, "/"); i >= 0 {
-		return path[i+1:]
+// defaultImportName returns the last element of path, or the one before it when the last is a
+// major version, as in math/rand/v2, and whether it is.
+func defaultImportName(path string) (name string, versioned bool) {
+	i := strings.LastIndexByte(path, '/')
+	if i < 0 {
+		return path, false
 	}
 
-	return path
+	if !isMajorVersion(path[i+1:]) {
+		return path[i+1:], false
+	}
+
+	path = path[:i]
+
+	return path[strings.LastIndexByte(path, '/')+1:], true
+}
+
+// isMajorVersion reports whether elem is v2 or above: v0 and v1 are never in a module's path.
+func isMajorVersion(elem string) bool {
+	digits, ok := strings.CutPrefix(elem, "v")
+	if !ok || digits == "" || digits[0] == '0' || digits == "1" {
+		return false
+	}
+
+	return strings.Trim(digits, "0123456789") == ""
 }

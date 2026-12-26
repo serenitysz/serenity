@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -731,7 +732,6 @@ func TestRedundantImportAliasFixesOnlyKnownPackageNamesSafely(t *testing.T) {
 
 	want := map[string]string{
 		`import alias "http" is redundant for package "net/http"`:                     "safe",
-		`import alias "v2" is redundant for package "math/rand/v2"`:                   "unsafe",
 		`import alias "foo1" is redundant for package "example.com/teststructs/foo1"`: "unsafe",
 	}
 
@@ -760,5 +760,38 @@ func TestContextFirstParam_KeepsOneParameterPerLine(t *testing.T) {
 
 	if got := lintFile(t, src, group, Options{Write: true, Unsafe: true}).src; got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// max-func-lines compared the line count as an int16, so a function above 32767 lines passed
+// and a limit above that flagged every function.
+func TestMaxFuncLines_LargeNumbers(t *testing.T) {
+	const lines = 40_000
+
+	src := "package sample\n\nfunc long() {" + strings.Repeat("\n", lines-1) + "}\n"
+
+	for limit, want := range map[uint16]int{lines - 1: 1, lines: 0, 20: 1} {
+		group := rules.LinterRulesGroup{Complexity: &rules.ComplexityRulesGroup{
+			Use: true, MaxFuncLines: &rules.AnyMaxValueBasedRule{Severity: "warn", Max: &limit},
+		}}
+
+		if got := messages(lintFile(t, src, group, Options{}).issues, rules.MaxFuncLinesID); len(got) != want {
+			t.Errorf("limit %d: got %q, want %d issues", limit, got, want)
+		}
+	}
+}
+
+// max-params with a limit of 0 flagged functions without parameters.
+func TestMaxParams_LimitZero(t *testing.T) {
+	limit := uint16(0)
+	group := rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
+		Use: true, MaxParams: &rules.AnyMaxValueBasedRule{Severity: "warn", Max: &limit},
+	}}
+
+	run := lintFile(t, "package sample\n\nfunc none() {}\n\nfunc one(a int) {}\n", group, Options{})
+
+	want := []string{`function "one" has 1 parameters; limit is 0`}
+	if got := messages(run.issues, rules.MaxParamsID); !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

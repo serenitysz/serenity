@@ -21,3 +21,12 @@ func shadowed() int {
 
 	return limit
 }
+
+// A named type that is not an interface can be the type of a constant.
+var base level = 2 // want `replace variable "base" with a constant`
+
+func typed() (level, float64) {
+	var ratio float64 = 2 // want `replace variable "ratio" with a constant in function "typed"`
+
+	return base, ratio
+}

@@ -252,6 +252,8 @@ func appendsOncePerIteration(body *ast.BlockStmt, name string) bool {
 				ok = false
 			} else if isSelfAppend(n, name) {
 				appends++
+				// append(x, row...) adds as many elements as row has, which nothing here tells.
+				ok = !n.Rhs[0].(*ast.CallExpr).Ellipsis.IsValid()
 			}
 		case *ast.ValueSpec:
 			for _, id := range n.Names {
