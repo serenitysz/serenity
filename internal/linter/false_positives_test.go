@@ -73,7 +73,19 @@ func TestAlwaysPreferConst_ReadsTheFilesTheRunLeavesOut(t *testing.T) {
 		}
 	}
 
-	// The cache must not answer for a file it did not record.
+	// The cache answers while the other files stay as they were, and no other appears.
+	if !cacheHit(t, New(preferConst(true), Options{}), target) {
+		t.Fatal("the package is not cached")
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "c.go"), []byte("package p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if cacheHit(t, New(preferConst(true), Options{}), target) {
+		t.Fatal("the cache answered after another file appeared")
+	}
+
 	if err := os.WriteFile(filepath.Join(dir, "b.go"), []byte("package p\n\nfunc bump() { level++ }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

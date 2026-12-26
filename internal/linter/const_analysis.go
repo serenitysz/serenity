@@ -24,12 +24,12 @@ func (l *Linter) buildConstCandidates(params AnalysisParams) map[*ast.Ident]stru
 // and a change through it marks every package-level candidate of that name. That also covers
 // files of different platforms that each declare the variable.
 //
-// readOthers is true when the answer took files of the directory that are not in params.
+// others are the files of the directory, not in params, that the answer took, if any.
 func findConstCandidates(params AnalysisParams) (
-	candidates map[*ast.Ident]struct{}, readOthers bool,
+	candidates map[*ast.Ident]struct{}, others *otherFiles,
 ) {
 	if params.rules == nil || !params.rules.NeedsConstAnalysis || len(params.pkgFiles) == 0 {
-		return nil, false
+		return nil, nil
 	}
 
 	w := constWalker{}
@@ -43,12 +43,11 @@ func findConstCandidates(params AnalysisParams) (
 	}
 
 	if len(w.cands) == 0 {
-		return nil, false
+		return nil, nil
 	}
 
-	var others *otherFiles
-
 	out := make(map[*ast.Ident]struct{}, len(w.cands))
+	linked := linknames(params)
 
 	for i := range w.cands {
 		c := &w.cands[i]
@@ -62,7 +61,7 @@ func findConstCandidates(params AnalysisParams) (
 
 		if c.packageLevel {
 			// A generated file is not parsed, so any use of the name there may change it.
-			if usesName(params.generated, c.ident.Name) || isLinkname(params.pkgSrcs, c.ident.Name) {
+			if _, ok := linked[c.ident.Name]; ok || usesName(params.generated, c.ident.Name) {
 				continue
 			}
 
@@ -70,7 +69,7 @@ func findConstCandidates(params AnalysisParams) (
 				others = readOtherFiles(params.paths)
 			}
 
-			if usesName(others.sources, c.ident.Name) {
+			if others.mayUse(c.ident.Name) {
 				continue
 			}
 		}
@@ -83,7 +82,7 @@ func findConstCandidates(params AnalysisParams) (
 		out[c.ident] = struct{}{}
 	}
 
-	return out, others != nil && len(others.sources) > 0
+	return out, others
 }
 
 // constCand is a variable declared with a literal value.

@@ -29,8 +29,8 @@ type parsedPackage struct {
 	paths []string
 	// candidates are the variables of the package that could be constants.
 	candidates map[*ast.Ident]struct{}
-	// readOthers is set when finding them took files that are not in paths.
-	readOthers bool
+	// others are the files, not in paths, that finding them took. Nil when it took none.
+	others *otherFiles
 }
 
 func newParsedPackage(fset *token.FileSet, files int) parsedPackage {

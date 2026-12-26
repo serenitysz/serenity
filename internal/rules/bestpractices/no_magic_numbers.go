@@ -31,7 +31,7 @@ func (n *NoMagicNumbersRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	if value, ok := rules.NumberValue(lit); ok && (value == 0 || value == 1) {
+	if isZeroOrOne(lit) {
 		return
 	}
 
@@ -48,6 +48,22 @@ func (n *NoMagicNumbersRule) Run(runner *rules.Runner, node ast.Node) {
 		Severity: n.Severity,
 		ArgStr1:  rules.PackContext2(lit.Value, rules.CurrentFunctionName(runner)),
 	})
+}
+
+// isZeroOrOne reports whether lit is 0 or 1 in any spelling, such as 1.0 or 0x00.
+func isZeroOrOne(lit *ast.BasicLit) bool {
+	if len(lit.Value) == 1 {
+		return lit.Value == "0" || lit.Value == "1"
+	}
+
+	// Most numbers are decimal integers, which have one spelling.
+	if lit.Kind == token.INT && lit.Value[0] != '0' {
+		return false
+	}
+
+	value, ok := rules.NumberValue(lit)
+
+	return ok && (value == 0 || value == 1)
 }
 
 // isConventionalArgument reports a call whose numeric arguments name themselves: the base and

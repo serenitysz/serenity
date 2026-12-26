@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	// v10: issues have an end column.
-	cacheSchemaVersion = "v10"
+	// v11: entries have the files next to the package that its issues depend on.
+	cacheSchemaVersion = "v11"
 	cacheMagic         = "SRC7"
 	cacheHashSize      = sha256.Size
 	// racyWindow is how long before a run a file must have last changed for the run to store
@@ -308,16 +308,16 @@ func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) 
 		return dst, false
 	}
 
-	restamp := false
-
 	for i := range inputs {
 		cached := dec.takeInput()
 		if dec.err != nil || !checkCachedInput(&inputs[i], &cached) {
 			return dst, false
 		}
+	}
 
-		// Read and unchanged: storing its new stamps spares the next run from reading it.
-		restamp = restamp || (inputs[i].Src != nil && c.settled(&inputs[i]))
+	others, ok := dec.takeOthers(inputs)
+	if !ok {
+		return dst, false
 	}
 
 	encoded := dec.data[dec.off:]
@@ -345,15 +345,28 @@ func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) 
 		}
 	}
 
-	if restamp {
-		c.put(key, append(c.encodeInputs(inputs, int(fixable), len(encoded)), encoded...))
+	if c.hasNewStamps(inputs) || others != nil && c.hasNewStamps(others.inputs) {
+		c.put(key, append(c.encodeInputs(inputs, others, int(fixable), len(encoded)), encoded...))
 	}
 
 	return issues, true
 }
 
-// save stores the issues of key, sorted in the order of inputs.
-func (c *cacheStore) save(key string, inputs []packageInput, issues []rules.Issue) {
+// hasNewStamps reports whether one of the files was read and is unchanged: storing its new
+// stamps spares the next run from reading it.
+func (c *cacheStore) hasNewStamps(inputs []packageInput) bool {
+	for i := range inputs {
+		if inputs[i].Src != nil && c.settled(&inputs[i]) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// save stores the issues of key, sorted in the order of inputs. others are the files that the
+// issues also depend on, nil when they were not needed.
+func (c *cacheStore) save(key string, inputs []packageInput, others *otherFiles, issues []rules.Issue) {
 	next, fixable := 0, 0
 
 	for i := range inputs {
@@ -373,7 +386,7 @@ func (c *cacheStore) save(key string, inputs []packageInput, issues []rules.Issu
 		return // an issue outside the inputs: the entry could not hold it
 	}
 
-	buf := c.encodeInputs(inputs, fixable, len(issues)*cacheIssueSizeHint)
+	buf := c.encodeInputs(inputs, others, fixable, len(issues)*cacheIssueSizeHint)
 	line := uint32(0)
 
 	for i := range issues {
@@ -484,11 +497,22 @@ func matchesFastPath(input, cached *packageInput) bool {
 		input.Inode == cached.Inode
 }
 
-// encodeInputs starts an entry: how many issues have a fix, and then the files. It leaves room
-// for issues, the size in bytes of what follows.
-func (c *cacheStore) encodeInputs(inputs []packageInput, fixable, issues int) []byte {
+// encodeInputs starts an entry: how many issues have a fix, the files, and the other files, if
+// the issues depend on them. It leaves room for issues, the size in bytes of what follows.
+func (c *cacheStore) encodeInputs(inputs []packageInput, others *otherFiles, fixable, issues int) []byte {
 	buf := make([]byte, 0, len(inputs)*cacheInputSizeHint+issues)
 	buf = binary.AppendUvarint(buf, uint64(fixable))
+	buf = c.appendInputs(buf, inputs)
+
+	// None at all is not the same as not having looked: one may appear.
+	if others == nil {
+		return append(buf, 0)
+	}
+
+	return c.appendInputs(append(buf, 1), others.inputs)
+}
+
+func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {
 	buf = binary.AppendUvarint(buf, uint64(len(inputs)))
 
 	for i := range inputs {
@@ -513,7 +537,34 @@ func (c *cacheStore) encodeInputs(inputs []packageInput, fixable, issues int) []
 	return buf
 }
 
-// takeInput reads what encodeInputs writes for one file. Its Path is only the base name.
+// takeOthers reads the files next to inputs that the entry depends on, and reports whether the
+// directory still has exactly those, unchanged. Few entries have any.
+func (d *cacheDecoder) takeOthers(inputs []packageInput) (*otherFiles, bool) {
+	if d.takeByte() == 0 {
+		return nil, d.err == nil
+	}
+
+	paths := make([]string, len(inputs))
+	for i := range inputs {
+		paths[i] = inputs[i].Path
+	}
+
+	others, err := probeOtherFiles(paths)
+	if err != nil || d.takeUvarint() != uint64(len(others)) {
+		return nil, false
+	}
+
+	for i := range others {
+		cached := d.takeInput()
+		if d.err != nil || !checkCachedInput(&others[i], &cached) {
+			return nil, false
+		}
+	}
+
+	return &otherFiles{inputs: others}, d.err == nil
+}
+
+// takeInput reads what appendInputs writes for one file. Its Path is only the base name.
 func (d *cacheDecoder) takeInput() packageInput {
 	return packageInput{
 		Path:               d.takeString(),
