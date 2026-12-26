@@ -91,7 +91,8 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 		return err
 	}
 
-	rep := newReport(issues, failOn, effectiveMax, opts.Write)
+	rep := newReport(issues, failOn, effectiveMax, l.Workers)
+	rep.writeMode = opts.Write
 
 	prettyOnStderr, err := emit(rep, outs)
 	if err != nil {
@@ -426,8 +427,8 @@ func writeFormat(rep *report, o *output) error {
 
 	switch o.spec.format {
 	case formatPretty:
-		r := newIssueRenderer(o.w, rep.cwd, rep.sources, o.spec.path != "")
-		err = r.writeAll(rep.issues)
+		r := newIssueRenderer(o.w, rep.cwd, nil, o.spec.path != "")
+		err = r.writeAll(rep)
 	case formatConcise:
 		err = writeConcise(o.w, rep)
 	case formatJSON:

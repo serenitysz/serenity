@@ -7,12 +7,15 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/parallel"
+	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -113,6 +116,13 @@ func (l *Linter) lintPackage(run *packageRun, job PackageJob) {
 		return
 	}
 
+	if l.MaxFileSize > 0 {
+		job.files = slices.DeleteFunc(job.files, l.tooLarge)
+		if len(job.files) == 0 {
+			return
+		}
+	}
+
 	batch, err := l.processPackageJob(job, run.first)
 
 	switch {
@@ -143,23 +153,29 @@ func collectAllIssues(results <-chan issueBatch, workers int) ([]rules.Issue, er
 	}
 
 	final := make([]rules.Issue, total)
-	offset := 0
+	starts := make([]int, len(batches))
 
-	for _, batch := range batches {
-		if batch.cached == nil {
-			offset += copy(final[offset:], batch.issues)
-			continue
-		}
-
-		n, ok := decodeCachedIssuesInto(final[offset:offset+batch.cached.issueCount], batch.cached)
-		if !ok {
-			return nil, exception.InternalError("could not decode cached issues")
-		}
-
-		offset += n
+	for i := 1; i < len(batches); i++ {
+		starts[i] = starts[i-1] + batches[i-1].count()
 	}
 
-	return final[:offset], nil
+	var damaged atomic.Bool
+
+	parallel.For(workers, len(batches), func(i int) {
+		dst := final[starts[i] : starts[i]+batches[i].count()]
+
+		if batches[i].cached == nil {
+			copy(dst, batches[i].issues)
+		} else if _, ok := decodeCachedIssuesInto(dst, batches[i].cached); !ok {
+			damaged.Store(true)
+		}
+	})
+
+	if damaged.Load() {
+		return nil, exception.InternalError("could not decode cached issues")
+	}
+
+	return final, nil
 }
 
 func (l *Linter) processFile(path string, size int64) ([]rules.Issue, error) {
@@ -261,13 +277,9 @@ func (l *Linter) processPackageJob(job PackageJob, first *firstIssues) (issueBat
 // processCachedPackageJob is processPackageJob through the cache. It always lints the whole
 // package, even under a limit, so the entry it stores answers any later run.
 func (l *Linter) processCachedPackageJob(job PackageJob, first *firstIssues) (issueBatch, error) {
-	inputs := job.inputs
-	if len(inputs) == 0 {
-		var err error
-		inputs, err = probePackageInputs(job.files)
-		if err != nil {
-			return issueBatch{}, exception.InternalError("could not inspect package inputs in %q: %w", job.dirPath, err)
-		}
+	inputs, err := probePackageInputs(job.files)
+	if err != nil {
+		return issueBatch{}, exception.InternalError("could not inspect package inputs in %q: %w", job.dirPath, err)
 	}
 
 	if first == nil {
@@ -441,7 +453,7 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte, first *firstIssues)
 			continue
 		}
 
-		data, err := os.ReadFile(paths[i])
+		data, err := readfile.Into(nil, paths[i])
 		if err != nil {
 			errs[i] = err
 			continue
@@ -518,23 +530,7 @@ func (l *Linter) forEachLargestFirst(n int, size func(int) int, fn func(int)) {
 
 	sort.SliceStable(order, func(a, b int) bool { return size(order[a]) > size(order[b]) })
 
-	var next atomic.Int64
-	var wg sync.WaitGroup
-
-	for range workers {
-		wg.Go(func() {
-			for {
-				k := int(next.Add(1)) - 1
-				if k >= n {
-					return
-				}
-
-				fn(order[k])
-			}
-		})
-	}
-
-	wg.Wait()
+	parallel.For(workers, n, func(k int) { fn(order[k]) })
 }
 
 func (l *Linter) parsePackageInputsStrict(inputs []packageInput) (parsedPackage, error) {
@@ -589,68 +585,30 @@ func (w *packageWalker) walk(dir string) {
 
 // scan splits the entries of dir into the job of its Go files and the subdirectories to walk.
 func (w *packageWalker) scan(dir string, entries []os.DirEntry) (PackageJob, []string) {
-	caching := w.l.Cache.enabledForRun()
 	files := make([]string, 0, len(entries))
-	inputs := make([]packageInput, 0, len(entries))
-	dirs := make([]string, 0, len(entries))
+	var dirs []string
 
 	for _, entry := range entries {
 		name := entry.Name()
-		path := filepath.Join(dir, name)
 
-		if entry.IsDir() {
+		switch {
+		case entry.IsDir():
 			if !skipDir(name) {
-				dirs = append(dirs, path)
+				dirs = append(dirs, filepath.Join(dir, name))
 			}
-
-			continue
+		case strings.HasSuffix(name, ".go") && !ignoredByGo(name):
+			files = append(files, filepath.Join(dir, name))
 		}
-
-		if !strings.HasSuffix(name, ".go") || ignoredByGo(name) {
-			continue
-		}
-
-		input, ok := w.l.admitFile(path, entry, caching)
-		if !ok {
-			continue
-		}
-
-		if caching {
-			inputs = append(inputs, input)
-		}
-
-		files = append(files, path)
 	}
 
-	if len(inputs) > 1 {
-		sort.Slice(inputs, func(i, j int) bool {
-			return inputs[i].NormalizedPath < inputs[j].NormalizedPath
-		})
-	}
-
-	return PackageJob{dirPath: dir, files: files, inputs: inputs}, dirs
+	return PackageJob{dirPath: dir, files: files}, dirs
 }
 
-// admitFile reports whether a Go file is linted: not when it is over --max-file-size. With
-// the cache on it also returns the file's stamps, which the cache compares.
-func (l *Linter) admitFile(path string, entry os.DirEntry, caching bool) (packageInput, bool) {
-	if caching {
-		info, err := entry.Info()
-		if err != nil || (l.MaxFileSize > 0 && info.Size() > l.MaxFileSize) {
-			return packageInput{}, false
-		}
+// tooLarge reports whether a file is over --max-file-size.
+func (l *Linter) tooLarge(path string) bool {
+	info, err := os.Stat(path)
 
-		return packageProbeFromInfo(path, info), true
-	}
-
-	if l.MaxFileSize > 0 {
-		info, err := entry.Info()
-		if err == nil && info.Size() > l.MaxFileSize {
-			return packageInput{}, false
-		}
-	}
-
-	return packageInput{}, true
+	return err == nil && info.Size() > l.MaxFileSize
 }
 
 // skipDir reports whether walking a directory tree leaves out the directory name, as the go

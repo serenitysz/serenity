@@ -400,9 +400,10 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 		{Path: path, Line: 300, Column: 2, ID: 3, ArgStr1: "x", ArgInt1: 1 << 20},
 		{Path: filepath.Join(t.TempDir(), "elsewhere.go"), Line: 1, Column: 1, ID: 4},
 	}
-	data := encodeCache(inputs, issues, "config")
+	store := &cacheStore{configHash: "config"}
+	data := store.encodeCache(inputs, issues)
 
-	header, err := validateCacheHeader(data, inputs, "config")
+	header, err := store.validateCacheHeader(data, inputs)
 	if err != nil {
 		t.Fatalf("intact entry rejected: %v", err)
 	}
@@ -421,7 +422,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 	for n := range len(data) {
 		cut := data[:n]
 
-		h, err := validateCacheHeader(cut, inputs, "config")
+		h, err := store.validateCacheHeader(cut, inputs)
 		if err != nil {
 			continue
 		}

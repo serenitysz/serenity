@@ -210,7 +210,7 @@ func testReport(errs, warnings, infos int) *report {
 		issues = append(issues, rules.Issue{ID: rules.EmptyBlockID, Severity: rules.SeverityInfo})
 	}
 
-	return newReport(issues, rules.FailOnInfo, 0, false)
+	return newReport(issues, rules.FailOnInfo, 0, 4)
 }
 
 func TestJoinSummaryPartsReadsAsAnEnglishList(t *testing.T) {
