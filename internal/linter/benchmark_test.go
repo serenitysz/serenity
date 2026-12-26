@@ -509,18 +509,15 @@ func prepareAnalyzeFixture(b *testing.B, spec benchmarkCorpusSpec, scenario anal
 		b.Fatalf("loadPackageInputs failed: %v", err)
 	}
 
-	pkgFiles, pkgPaths, fset, suppressions, parseIssues := l.parsePackageInputs(inputs)
+	pkg, parseIssues := l.parsePackageInputs(inputs)
 	if len(parseIssues) > 0 {
 		b.Fatal("expected benchmark package to parse without errors")
 	}
 
 	params := AnalysisParams{
-		pkgFiles:     pkgFiles,
-		pkgPaths:     pkgPaths,
-		fset:         fset,
-		maxIssues:    scenario.maxIssues,
-		rules:        l.ActiveRules,
-		suppressions: suppressions,
+		parsedPackage: pkg,
+		maxIssues:     scenario.maxIssues,
+		rules:         l.ActiveRules,
 	}
 	if scenario.maxIssues > 0 {
 		params.shouldStop = func(current int) bool {
@@ -536,7 +533,7 @@ func prepareAnalyzeFixture(b *testing.B, spec benchmarkCorpusSpec, scenario anal
 	return analyzeFixture{
 		linter:    l,
 		params:    params,
-		fileCount: len(pkgFiles),
+		fileCount: len(pkg.pkgFiles),
 		byteCount: byteCount,
 	}
 }
@@ -583,17 +580,12 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 		b.Fatalf("loadPackageInputs failed: %v", err)
 	}
 
-	pkgFiles, pkgPaths, fset, suppressions, parseIssues := l.parsePackageInputs(loadedInputs)
+	pkg, parseIssues := l.parsePackageInputs(loadedInputs)
 	if len(parseIssues) > 0 {
 		b.Fatal("expected cache benchmark package to parse without errors")
 	}
 
-	issues, err := l.analyzePackage(AnalysisParams{
-		pkgFiles:     pkgFiles,
-		pkgPaths:     pkgPaths,
-		fset:         fset,
-		suppressions: suppressions,
-	})
+	issues, err := l.analyzePackage(AnalysisParams{parsedPackage: pkg})
 	if err != nil {
 		b.Fatalf("analyzePackage failed: %v", err)
 	}
