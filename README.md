@@ -153,6 +153,18 @@ serenity init --interactive
     <td>Print version, commit, platform and discovered config status.</td>
   </tr>
   <tr>
+    <td><code>serenity cache dir</code></td>
+    <td>Print the directory of the lint cache.</td>
+  </tr>
+  <tr>
+    <td><code>serenity cache info</code></td>
+    <td>Print the size of the cache and what it holds. Add <code>-f json</code> for scripts.</td>
+  </tr>
+  <tr>
+    <td><code>serenity cache clean [path...]</code></td>
+    <td>Remove the whole cache, or only the packages at or below some directories. Add <code>--dry-run</code> to only see what would go.</td>
+  </tr>
+  <tr>
     <td><code>serenity docs</code></td>
     <td>Open the Serenity documentation site in the default browser.</td>
   </tr>
@@ -503,6 +515,8 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   <code>performance.caching</code> enables the local lint cache. The cache is
   one file per project and configuration, and a new Serenity build starts it
   over. A file whose size and timestamps did not change is not opened again.
+  Nothing removes old caches on its own: <code>serenity cache info</code> shows
+  their size and <code>serenity cache clean</code> removes them.
   <code>performance.threads</code> overrides the default worker count, which
   otherwise follows <code>GOMAXPROCS</code>.
 </p>

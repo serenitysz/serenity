@@ -25,8 +25,9 @@ import (
 const (
 	// v11: entries have the files next to the package that its issues depend on.
 	cacheSchemaVersion = "v11"
-	cacheMagic         = "SRC7"
-	cacheHashSize      = sha256.Size
+	// cacheMagic starts every index, and tells the ones that another version wrote.
+	cacheMagic    = "serenity cache " + cacheSchemaVersion + "\n"
+	cacheHashSize = sha256.Size
 	// racyWindow is how long before a run a file must have last changed for the run to store
 	// its stamps, like git's racy index entries: another change within the same clock tick
 	// would leave them equal. It covers file systems that count in whole seconds.
@@ -41,8 +42,8 @@ const (
 // cacheStore keeps the issues of every package of a project in one index file, read whole when
 // a run starts and replaced when it ends, if a package changed.
 //
-// The file is the magic, the build, the number of entries, their keys and sizes, sorted by key,
-// and then the entries themselves in the same order.
+// The file is the magic, which has the version of the format, the build, the number of entries,
+// their keys and sizes, sorted by key, and then the entries themselves in the same order.
 type cacheStore struct {
 	enabled bool
 	// path names the index after the project and its config, so configs do not evict each other.
@@ -107,7 +108,7 @@ func newCacheStore(cfg *rules.LinterOptions, mutating, unsafe bool) *cacheStore 
 
 	return &cacheStore{
 		enabled:  true,
-		path:     filepath.Join(dir, cacheConfigHash(cfg)+".idx"),
+		path:     filepath.Join(dir, cacheConfigHash(cfg)+cacheIndexExt),
 		build:    version.Version + ":" + binaryIdentity(),
 		mutating: mutating,
 
@@ -187,19 +188,35 @@ func (c *cacheStore) open() {
 
 	c.entries, c.saved = nil, nil
 
-	data, err := readfile.Into(nil, c.path)
+	if index, outdated, err := readCacheIndex(c.path); err == nil && !outdated && index.build == c.build {
+		c.entries = index.entries
+	}
+}
+
+// cacheIndex is the content of an index file.
+type cacheIndex struct {
+	build   string
+	entries []cacheEntry // sorted by key; they alias the file's bytes
+}
+
+// readCacheIndex reads the index at path. outdated is set when the file is damaged, or in the
+// format of another version.
+func readCacheIndex(path string) (index cacheIndex, outdated bool, err error) {
+	data, err := readfile.Into(nil, path)
 	if err != nil {
-		return
+		return index, false, err
 	}
 
 	dec := cacheDecoder{data: data}
-	if string(dec.takeBytes(len(cacheMagic))) != cacheMagic || dec.takeString() != c.build {
-		return
+	if string(dec.takeBytes(len(cacheMagic))) != cacheMagic {
+		return index, true, nil
 	}
+
+	build := dec.takeString()
 
 	count := dec.takeUvarint()
 	if count > uint64(len(data)) {
-		return
+		return index, true, nil
 	}
 
 	entries := make([]cacheEntry, count)
@@ -214,9 +231,11 @@ func (c *cacheStore) open() {
 		entries[i].body = dec.takeBytes(sizes[i])
 	}
 
-	if dec.err == nil && dec.off == len(data) {
-		c.entries = entries
+	if dec.err != nil || dec.off != len(data) {
+		return index, true, nil
 	}
+
+	return cacheIndex{build: build, entries: entries}, false, nil
 }
 
 // filled reports whether the index held any entry.
@@ -247,32 +266,39 @@ func (c *cacheStore) close() error {
 
 	slices.SortFunc(all, byKey)
 
-	return c.write(all)
+	index := cacheIndex{build: c.build, entries: all}
+
+	return index.write(c.path)
 }
 
-// write replaces the index file. entries are sorted by key.
-func (c *cacheStore) write(entries []cacheEntry) error {
-	head := appendString([]byte(cacheMagic), c.build)
-	head = binary.AppendUvarint(head, uint64(len(entries)))
+// head encodes what comes before the entries in the file.
+func (x *cacheIndex) head() []byte {
+	head := appendString([]byte(cacheMagic), x.build)
+	head = binary.AppendUvarint(head, uint64(len(x.entries)))
 
-	for _, entry := range entries {
+	for _, entry := range x.entries {
 		head = appendString(head, entry.key)
 		head = binary.AppendUvarint(head, uint64(len(entry.body)))
 	}
 
-	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
+	return head
+}
+
+// write replaces the index file at path.
+func (x *cacheIndex) write(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("create cache directory: %w", err)
 	}
 
-	tmp, err := os.CreateTemp(filepath.Dir(c.path), "*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*"+cacheTempExt)
 	if err != nil {
 		return fmt.Errorf("create cache index: %w", err)
 	}
 
 	out := bufio.NewWriterSize(tmp, cacheWriteBuffer)
-	_, _ = out.Write(head) // Flush returns the first error
+	_, _ = out.Write(x.head()) // Flush returns the first error
 
-	for _, entry := range entries {
+	for _, entry := range x.entries {
 		_, _ = out.Write(entry.body)
 	}
 
@@ -281,7 +307,7 @@ func (c *cacheStore) write(entries []cacheEntry) error {
 	// Renaming over the index publishes it whole: a concurrent reader sees the old file or the
 	// new one, never half of it. Of two runs that end together, the last one wins.
 	if err == nil {
-		err = os.Rename(tmp.Name(), c.path)
+		err = os.Rename(tmp.Name(), path)
 	}
 
 	if err != nil {
