@@ -106,7 +106,6 @@ func addImportSpec(runner *rules.Runner, file *ast.File, spec *ast.ImportSpec) {
 // that already imports it (nil when an import must be added), the name to qualify with ("" for
 // a dot import), and false when another import already takes name.
 func lookupImport(file *ast.File, path, name string) (*ast.ImportSpec, string, bool) {
-	quoted := strconv.Quote(path)
 	var existing *ast.ImportSpec
 
 	for _, spec := range file.Imports {
@@ -114,7 +113,7 @@ func lookupImport(file *ast.File, path, name string) (*ast.ImportSpec, string, b
 			continue
 		}
 
-		if spec.Path.Value == quoted {
+		if rules.ImportPath(spec) == path {
 			existing = spec
 			continue
 		}
@@ -146,12 +145,7 @@ func importName(spec *ast.ImportSpec) string {
 		return spec.Name.Name
 	}
 
-	path, err := strconv.Unquote(spec.Path.Value)
-	if err != nil {
-		return ""
-	}
-
-	return importDefaultName(path)
+	return importDefaultName(rules.ImportPath(spec))
 }
 
 func importsCgo(gen *ast.GenDecl) bool {
