@@ -1,0 +1,12 @@
+package sample
+
+import "fmt"
+
+func retry(run func() error) error {
+	if err := run(); err != nil {
+		// want `error value "err" in function "retry" should be wrapped before it is returned`
+		return fmt.Errorf("%w", err)
+	}
+
+	return run()
+}

@@ -1,0 +1,19 @@
+package sample
+
+import "context"
+
+type store struct{}
+
+func load(ctx context.Context, name string) error { // want `parameter "ctx" in function "load" has type context.Context and must be the first parameter`
+	return ctx.Err()
+}
+
+func (s *store) save(ctx context.Context, name, value string, retries int) error { // want `parameter "ctx" in function "save" has type context.Context and must be the first parameter`
+	return ctx.Err()
+}
+
+func pointer(ctx *context.Context, id int) {} // want `parameter "ctx" in function "pointer" has type context.Context and must be the first parameter`
+
+func unnamed(context.Context, int) {} // want `context.Context is parameter #2 in function "unnamed"; move it to the first position`
+
+func both(ctx, parent context.Context, id int) {} // want `parameter "ctx" in function "both" has type context.Context and must be the first parameter`
