@@ -445,17 +445,8 @@ func (l *Linter) parsePackageInputs(inputs []packageInput, first *firstIssues) (
 	return l.parseSources(paths, srcs, first)
 }
 
-// parseSources parses the files of a package, several at a time: one large package (the
-// compiler's ssa has 13 MB of Go) would otherwise keep a single worker busy while the others
-// sit idle. A nil source is read from disk. Results keep the order of paths. It gives up and
-// returns nothing once first excludes the whole package.
-func (l *Linter) parseSources(paths []string, srcs [][]byte, first *firstIssues) (parsedPackage, []rules.Issue) {
-	n := len(paths)
-	fset := token.NewFileSet()
-	files := make([]*ast.File, n)
-	sups := make([][]rules.Suppression, n)
-	errs := make([]error, n)
-
+// readMissing reads the files whose source is nil. errs[i] says why paths[i] could not be read.
+func readMissing(paths []string, srcs [][]byte, errs []error) {
 	for i := range srcs {
 		if srcs[i] != nil {
 			continue
@@ -469,6 +460,20 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte, first *firstIssues)
 
 		srcs[i] = data
 	}
+}
+
+// parseSources parses the files of a package, several at a time: one large package (the
+// compiler's ssa has 13 MB of Go) would otherwise keep a single worker busy while the others
+// sit idle. A nil source is read from disk. Results keep the order of paths. It gives up and
+// returns nothing once first excludes the whole package.
+func (l *Linter) parseSources(paths []string, srcs [][]byte, first *firstIssues) (parsedPackage, []rules.Issue) {
+	n := len(paths)
+	fset := token.NewFileSet()
+	files := make([]*ast.File, n)
+	sups := make([][]rules.Suppression, n)
+	errs := make([]error, n)
+
+	readMissing(paths, srcs, errs)
 
 	l.forEachLargestFirst(n, func(i int) int { return len(srcs[i]) }, func(i int) {
 		if errs[i] != nil || first.excludes(paths[0]) {
