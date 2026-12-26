@@ -89,6 +89,8 @@ func (l *Linter) analyzeFile(
 	issues := make([]rules.Issue, 0, finalFileIssueCap)
 	suppressions := params.suppressions[filePath]
 
+	generated := l.lintGenerated && ast.IsGenerated(file)
+
 	runner := rules.Runner{
 		File:            file,
 		Fset:            params.fset,
@@ -97,7 +99,7 @@ func (l *Linter) analyzeFile(
 		Issues:          &issues,
 		IssuesCount:     new(uint16),
 		ConstCandidates: constCandidates,
-		Autofix:         params.autofix,
+		Autofix:         params.autofix && !generated,
 		Suppressions:    suppressions,
 		MaxIssues:       params.maxIssues,
 	}
@@ -114,6 +116,9 @@ func (l *Linter) analyzeFile(
 	runner.FinishWalk()
 
 	issues = rules.ApplySuppressions(filePath, issues, suppressions)
+	if generated {
+		withholdFixes(issues)
+	}
 
 	if !runner.Modified {
 		return issues, nil
@@ -135,6 +140,14 @@ func (l *Linter) analyzeFile(
 	}
 
 	return issues, nil
+}
+
+// withholdFixes marks the issues of a generated file as not fixable: whatever generates the
+// file would overwrite a fix, so fixes are not applied to it and must not be offered.
+func withholdFixes(issues []rules.Issue) {
+	for i := range issues {
+		issues[i].Flags &^= rules.IssueFixableFlag | rules.IssueUnsafeFixableFlag
+	}
 }
 
 // runFile runs the active rules on every node of file, keeping runner's view of the

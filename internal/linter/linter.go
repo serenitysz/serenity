@@ -21,6 +21,8 @@ type Linter struct {
 	// commentsOnDemand parses comments only in files that have a suppression marker. Off
 	// when fixes may rewrite files: they must keep their comments.
 	commentsOnDemand bool
+	// lintGenerated lints generated files instead of skipping them.
+	lintGenerated bool
 }
 
 // Options are a run's settings that do not come from the config file.
@@ -71,5 +73,6 @@ func New(config *rules.LinterOptions, opts Options) *Linter {
 		Cache:       newCacheStore(config, mutating, unsafe),
 
 		commentsOnDemand: !mutating,
+		lintGenerated:    config.LintsGenerated(),
 	}
 }

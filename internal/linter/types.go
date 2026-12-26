@@ -50,6 +50,8 @@ type AnalysisParams struct {
 	shouldStop   func(int) bool
 	rules        *ActiveRules
 	suppressions map[string][]rules.Suppression
+	// generated holds the sources of the package's generated files, which are not parsed.
+	generated [][]byte
 }
 
 type ActiveRules struct {

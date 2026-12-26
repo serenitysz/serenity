@@ -1,5 +1,7 @@
 # golangci-lint running only its Revive linter, with the rules of revive.toml: the same
-# rules as the other two tools. Generated files are linted, as Serenity and Revive do.
+# rules as the other two tools. Generated files are skipped by the criterion Serenity uses, a
+# "Code generated ... DO NOT EDIT." line before the package clause; Revive skips a file with
+# that line anywhere.
 version: "2"
 linters:
   default: none
@@ -22,4 +24,4 @@ linters:
         - name: function-length
           arguments: [0, 20]
   exclusions:
-    generated: disable
+    generated: strict

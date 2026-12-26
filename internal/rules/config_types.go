@@ -32,6 +32,11 @@ func (l *LinterOptions) ShouldAutofix() bool {
 		l.Assistance.AutoFix != nil && *l.Assistance.AutoFix
 }
 
+// LintsGenerated reports whether generated files are linted instead of skipped.
+func (l *LinterOptions) LintsGenerated() bool {
+	return l != nil && l.File != nil && l.File.Generated == GeneratedLint
+}
+
 type GitOptions struct {
 	Use         bool    `json:"use" yaml:"use" toml:"use"`
 	Ignore      *bool   `json:"ignore,omitempty" yaml:"ignore,omitempty" toml:"ignore,omitempty"`
@@ -44,7 +49,15 @@ type GitOptions struct {
 type GoFileOptions struct {
 	Exclude     *[]string `json:"exclude,omitempty" yaml:"exclude,omitempty" toml:"exclude,omitempty"`
 	MaxFileSize *int64    `json:"maxFileSize,omitempty" yaml:"maxFileSize,omitempty" toml:"maxFileSize,omitempty"`
+	// Generated is what to do with generated files: GeneratedSkip (the default) or GeneratedLint.
+	Generated string `json:"generated,omitempty" yaml:"generated,omitempty" toml:"generated,omitempty"`
 }
+
+// Values of go.generated.
+const (
+	GeneratedSkip = "skip"
+	GeneratedLint = "lint"
+)
 
 type PerformanceOptions struct {
 	Use     bool  `json:"use,omitempty" yaml:"use,omitempty" toml:"use,omitempty"`

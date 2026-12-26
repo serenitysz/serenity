@@ -46,6 +46,11 @@ func (l *Linter) buildConstCandidates(params AnalysisParams) map[*ast.Ident]stru
 			if _, ok := w.pkgMutated[c.ident.Name]; ok {
 				continue
 			}
+
+			// A generated file is not parsed, so any use of the name there may change it.
+			if usesName(params.generated, c.ident.Name) {
+				continue
+			}
 		}
 
 		out[c.ident] = struct{}{}
