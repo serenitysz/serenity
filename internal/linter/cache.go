@@ -19,7 +19,8 @@ import (
 )
 
 const (
-	cacheSchemaVersion = "v6"
+	// v7: each file's issues are stored sorted by position.
+	cacheSchemaVersion = "v7"
 	cacheMagic         = "SRC5"
 	cacheHashSize      = sha256.Size
 	cacheSampleChunk   = 64
@@ -179,7 +180,7 @@ func (c *cacheStore) entryPath(inputs []packageInput) (string, error) {
 	return filepath.Join(dir, sum+".bin"), nil
 }
 
-func (c *cacheStore) load(inputs []packageInput, limit int) ([]rules.Issue, bool) {
+func (c *cacheStore) load(inputs []packageInput) ([]rules.Issue, bool) {
 	data, header, ok := c.loadValidated(inputs)
 	if !ok {
 		return nil, false
@@ -189,7 +190,7 @@ func (c *cacheStore) load(inputs []packageInput, limit int) ([]rules.Issue, bool
 		return nil, false
 	}
 
-	return decodeCachedIssues(data, header, inputs, limit)
+	return decodeCachedIssues(data, header, inputs)
 }
 
 func (c *cacheStore) loadRaw(inputs []packageInput) (*cachedBatch, bool) {
@@ -475,31 +476,12 @@ func checkCachedInput(input, cached *packageInput) error {
 	return nil
 }
 
-func decodeCachedIssues(data []byte, header cacheHeader, inputs []packageInput, limit int) ([]rules.Issue, bool) {
-	dec := cacheDecoder{data: data, off: header.IssueStart}
-	target := header.IssueCount
-	if limit > 0 && limit < target {
-		target = limit
-	}
-	issues := make([]rules.Issue, target)
+func decodeCachedIssues(data []byte, header cacheHeader, inputs []packageInput) ([]rules.Issue, bool) {
+	issues := make([]rules.Issue, header.IssueCount)
+	batch := cachedBatch{data: data, issueCount: header.IssueCount, issueStart: header.IssueStart, inputs: inputs}
+	_, ok := decodeCachedIssuesInto(issues, &batch)
 
-	// Every issue is decoded, even past the limit, so a damaged entry is never trusted.
-	var skipped rules.Issue
-
-	for i := range header.IssueCount {
-		dst := &skipped
-		if i < target {
-			dst = &issues[i]
-		}
-
-		dec.takeIssue(inputs, dst)
-
-		if dec.err != nil {
-			return nil, false
-		}
-	}
-
-	return issues, true
+	return issues, ok
 }
 
 func decodeCachedIssuesInto(dst []rules.Issue, batch *cachedBatch) (int, bool) {
@@ -584,18 +566,6 @@ func normalizeIssuePath(path string) string {
 	}
 
 	return abs
-}
-
-func truncateIssues(issues []rules.Issue, max int) []rules.Issue {
-	if max <= 0 {
-		return issues[:0]
-	}
-
-	if len(issues) <= max {
-		return issues
-	}
-
-	return issues[:max]
 }
 
 func appendUvarint(dst []byte, value uint64) []byte {

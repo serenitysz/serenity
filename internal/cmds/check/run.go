@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/config"
@@ -205,20 +206,45 @@ func normalizeTargets(args []string) ([]string, error) {
 		targets = append(targets, lintTarget{path: abs, isDir: info.IsDir()})
 	}
 
-	kept := make([]string, 0, len(targets))
+	return targetPaths(targets), nil
+}
+
+// targetPaths returns the paths of targets that no other target covers, in output order: an
+// issue limit then keeps the first issues of the whole run whatever the order of the arguments.
+func targetPaths(targets []lintTarget) []string {
+	kept := make([]lintTarget, 0, len(targets))
 
 	for i := range targets {
 		if !targets[i].coveredBy(targets, i) {
-			kept = append(kept, targets[i].path)
+			kept = append(kept, targets[i])
 		}
 	}
 
-	return kept, nil
+	slices.SortFunc(kept, func(a, b lintTarget) int {
+		return strings.Compare(a.sortKey(), b.sortKey())
+	})
+
+	paths := make([]string, len(kept))
+	for i := range kept {
+		paths[i] = kept[i].path
+	}
+
+	return paths
 }
 
 type lintTarget struct {
 	path  string
 	isDir bool
+}
+
+// sortKey orders targets like the paths of the files in them: a directory sorts as the prefix
+// its files share, so a-b comes before a.
+func (t lintTarget) sortKey() string {
+	if t.isDir {
+		return withTrailingSeparator(t.path)
+	}
+
+	return t.path
 }
 
 // coveredBy reports whether t repeats an earlier target or lies inside another directory

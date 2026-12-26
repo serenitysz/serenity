@@ -47,7 +47,7 @@
   </tr>
   <tr>
     <td><strong>Speed</strong></td>
-    <td>Uses concurrent package analysis, optional cache and deterministic single-worker mode when limits are enabled.</td>
+    <td>Uses concurrent package analysis and an optional cache, with or without an issue limit. The number of threads never changes the result.</td>
   </tr>
   <tr>
     <td><strong>Fixes</strong></td>
@@ -188,7 +188,7 @@ serenity init --interactive
   <tr>
     <td><code>--max-issues n</code></td>
     <td>check</td>
-    <td>Stop after <code>n</code> issues. <code>0</code> means unlimited.</td>
+    <td>Report only the first <code>n</code> issues, by path and then by position. <code>0</code> means unlimited.</td>
   </tr>
   <tr>
     <td><code>--max-file-size bytes</code></td>

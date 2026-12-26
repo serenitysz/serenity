@@ -407,7 +407,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 		t.Fatalf("intact entry rejected: %v", err)
 	}
 
-	decoded, ok := decodeCachedIssues(data, header, inputs, 0)
+	decoded, ok := decodeCachedIssues(data, header, inputs)
 	if !ok || len(decoded) != len(issues) {
 		t.Fatalf("intact entry decoded to %v, %v", decoded, ok)
 	}
@@ -426,7 +426,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 			continue
 		}
 
-		if _, ok := decodeCachedIssues(cut, h, inputs, 0); ok {
+		if _, ok := decodeCachedIssues(cut, h, inputs); ok {
 			t.Fatalf("entry cut to %d of %d bytes was accepted", n, len(data))
 		}
 	}
@@ -434,7 +434,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 	damaged := slices.Clone(data)
 	damaged[header.IssueStart] = 9 // the first issue's path reference: past the single input
 
-	if _, ok := decodeCachedIssues(damaged, header, inputs, 0); ok {
+	if _, ok := decodeCachedIssues(damaged, header, inputs); ok {
 		t.Fatal("a path reference past the inputs was accepted")
 	}
 }
