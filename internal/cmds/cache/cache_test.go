@@ -171,6 +171,10 @@ func TestUsageErrors(t *testing.T) {
 		}
 	}
 
+	if got := clean(t, CleanOptions{Format: formatPretty}, root+"x", root+"x/..."); got != "Nothing cached for "+root+"x\n" {
+		t.Errorf("got %q for the same path twice", got)
+	}
+
 	var out bytes.Buffer
 	if err := Clean(&out, []string{""}, CleanOptions{Format: formatJSON}); err == nil || !strings.Contains(out.String(), `"kind":"usage"`) {
 		t.Errorf("got %v and %q", err, out.String())
@@ -178,6 +182,26 @@ func TestUsageErrors(t *testing.T) {
 
 	if got := info(t); got.Packages != 2 {
 		t.Errorf("an error removed packages: %+v", got)
+	}
+}
+
+func TestCacheDirThatIsAFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("SERENITY_CACHE_DIR", path)
+
+	var out bytes.Buffer
+	for _, err := range []error{Info(&out, formatPretty), Clean(&out, nil, CleanOptions{Format: formatPretty})} {
+		if exception.ExitCode(err) != exception.ExitUsage || !strings.Contains(exception.Hint(err), "SERENITY_CACHE_DIR") {
+			t.Errorf("got %v, hint %q", err, exception.Hint(err))
+		}
+	}
+
+	if _, err := os.Stat(path); err != nil {
+		t.Error(err)
 	}
 }
 

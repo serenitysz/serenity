@@ -3,13 +3,11 @@ package cache
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/serenitysz/serenity/internal/cmds/check"
@@ -60,9 +58,9 @@ type cleanDocument struct {
 	NotCached []string `json:"notCached"`
 }
 
-// Dir writes the cache directory.
+// Dir writes the cache directory. It does not have to exist, or to be one.
 func Dir(w io.Writer) error {
-	dir, err := cacheDir()
+	dir, err := findDir()
 	if err != nil {
 		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
@@ -72,69 +70,72 @@ func Dir(w io.Writer) error {
 
 // Info writes how much the cache holds.
 func Info(w io.Writer, format string) error {
-	return run(w, format, func() (string, any, error) {
+	return run(w, format, func() (document, error) {
 		dir, err := cacheDir()
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 
 		info, err := linter.ReadCacheInfo(dir)
 		if err != nil {
-			return "", nil, exception.InternalError("could not read the cache: %w", err)
+			return nil, exception.InternalError("could not read the cache: %w", err)
 		}
 
-		return infoText(dir, info), newInfoDocument(dir, info), nil
+		return newInfoDocument(dir, info), nil
 	})
 }
 
 // Clean removes the packages at or below paths from the cache, or everything without paths.
 func Clean(w io.Writer, paths []string, opts CleanOptions) error {
-	return run(w, opts.Format, func() (string, any, error) {
+	return run(w, opts.Format, func() (document, error) {
 		dir, err := cacheDir()
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 
 		targets, err := resolveTargets(slices.Concat(paths, opts.Projects))
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 
 		removed, err := linter.CleanCache(dir, targets, opts.DryRun)
 		if err != nil {
-			return "", nil, exception.InternalError("could not clean the cache: %w", err)
+			return nil, exception.InternalError("could not clean the cache: %w", err)
 		}
 
-		doc := cleanDocument{
+		doc := &cleanDocument{
 			Version: schemaVersion, Serenity: version.Version, Dir: dir, DryRun: opts.DryRun,
-			Bytes: removed.Bytes, Packages: removed.Packages,
-			NotCached: append([]string{}, removed.NotCached...), // [] in the document, not null
+			Bytes: removed.Bytes, Packages: removed.Packages, NotCached: removed.NotCached,
+		}
+		if doc.NotCached == nil {
+			doc.NotCached = []string{} // [] in the document, not null
 		}
 
-		return cleanText(dir, removed, opts.DryRun), doc, nil
+		return doc, nil
 	})
 }
 
+// document is what a command answers: its fields in JSON, or text.
+type document interface{ text() string }
+
 // run writes what a command returns in the format asked for. In JSON, an error leaves a
 // document too, as in serenity check.
-func run(w io.Writer, format string, command func() (text string, doc any, err error)) error {
+func run(w io.Writer, format string, command func() (document, error)) error {
 	if format != formatPretty && format != formatJSON {
 		return exception.WithHint(exception.CommandError("unknown output format %q", format), "use pretty or json")
 	}
 
-	text, doc, err := command()
-
-	if format == formatPretty {
-		if err != nil {
-			return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+	doc, err := command()
+	if err != nil {
+		if format == formatJSON {
+			_ = check.WriteJSONError(w, err)
 		}
 
-		return write(w, text)
+		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
 
-	if err != nil {
-		_ = check.WriteJSONError(w, err)
-		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+	if format == formatPretty {
+		return write(w, doc.text())
 	}
 
 	data, err := json.Marshal(doc)
@@ -153,7 +154,24 @@ func write(w io.Writer, text string) error {
 	return nil
 }
 
+// cacheDir returns the cache directory. It is an error if there is something else there.
 func cacheDir() (string, error) {
+	dir, err := findDir()
+	if err != nil {
+		return "", err
+	}
+
+	if info, err := os.Stat(dir); err == nil && !info.IsDir() {
+		return "", exception.WithHint(
+			exception.CommandError("the cache directory %q is a file", dir),
+			"set SERENITY_CACHE_DIR to a directory",
+		)
+	}
+
+	return dir, nil
+}
+
+func findDir() (string, error) {
 	dir, err := linter.CacheDir()
 	if err != nil {
 		return "", exception.WithHint(
@@ -193,14 +211,16 @@ func resolveTargets(args []string) ([]string, error) {
 			)
 		}
 
-		targets = append(targets, abs)
+		if !slices.Contains(targets, abs) {
+			targets = append(targets, abs)
+		}
 	}
 
 	return targets, nil
 }
 
-func newInfoDocument(dir string, info linter.CacheInfo) infoDocument {
-	doc := infoDocument{
+func newInfoDocument(dir string, info linter.CacheInfo) *infoDocument {
+	doc := &infoDocument{
 		Version: schemaVersion, Serenity: version.Version, Dir: dir,
 		Bytes: info.Bytes, Indexes: info.Indexes, Packages: info.Packages,
 		Outdated: outdatedDocument{Files: info.OutdatedFiles, Bytes: info.OutdatedBytes},
@@ -214,49 +234,49 @@ func newInfoDocument(dir string, info linter.CacheInfo) infoDocument {
 	return doc
 }
 
-func infoText(dir string, info linter.CacheInfo) string {
-	var b strings.Builder
+func (d *infoDocument) text() string {
+	const minute = "2006-01-02 15:04"
 
-	fmt.Fprintf(&b, "Directory:  %s\n", dir)
-	fmt.Fprintf(&b, "Size:       %s\n", formatSize(info.Bytes))
-	fmt.Fprintf(&b, "Indexes:    %d (one per project and config)\n", info.Indexes)
-	fmt.Fprintf(&b, "Packages:   %d\n", info.Packages)
+	text := "Directory:  " + d.Dir +
+		"\nSize:       " + formatSize(d.Bytes) +
+		"\nIndexes:    " + strconv.Itoa(d.Indexes) + " (one per project and config)" +
+		"\nPackages:   " + strconv.Itoa(d.Packages) + "\n"
 
-	if info.Indexes > 0 {
-		fmt.Fprintf(&b, "Oldest:     %s\n", info.Oldest.Local().Format("2006-01-02 15:04"))
-		fmt.Fprintf(&b, "Newest:     %s\n", info.Newest.Local().Format("2006-01-02 15:04"))
+	if d.Oldest != nil {
+		text += "Oldest:     " + d.Oldest.Local().Format(minute) +
+			"\nNewest:     " + d.Newest.Local().Format(minute) + "\n"
 	}
 
-	if info.OutdatedFiles > 0 {
-		fmt.Fprintf(&b, "Outdated:   %s, %s (serenity cache clean removes them)\n",
-			count(info.OutdatedFiles, "file"), formatSize(info.OutdatedBytes))
+	if d.Outdated.Files > 0 {
+		text += "Outdated:   " + count(d.Outdated.Files, "file") + ", " + formatSize(d.Outdated.Bytes) +
+			" (serenity cache clean removes them)\n"
 	}
 
-	return b.String()
+	return text
 }
 
-func cleanText(dir string, removed linter.CacheRemoval, dryRun bool) string {
-	var b strings.Builder
-
-	verb := "Removed"
-	if dryRun {
-		verb = "Would remove"
+func (d *cleanDocument) text() string {
+	verb := "Removed "
+	if d.DryRun {
+		verb = "Would remove "
 	}
+
+	text := ""
 
 	switch {
-	case removed.Packages == 0 && removed.Bytes > 0:
-		fmt.Fprintf(&b, "%s %s of outdated files from %s\n", verb, formatSize(removed.Bytes), dir)
-	case removed.Packages > 0:
-		fmt.Fprintf(&b, "%s %s (%s) from %s\n", verb, count(removed.Packages, "package"), formatSize(removed.Bytes), dir)
-	case len(removed.NotCached) == 0:
-		fmt.Fprintf(&b, "The cache is empty: %s\n", dir)
+	case d.Packages > 0:
+		text = verb + count(d.Packages, "package") + " (" + formatSize(d.Bytes) + ") from " + d.Dir + "\n"
+	case d.Bytes > 0:
+		text = verb + formatSize(d.Bytes) + " of outdated files from " + d.Dir + "\n"
+	case len(d.NotCached) == 0:
+		text = "The cache is empty: " + d.Dir + "\n"
 	}
 
-	for _, path := range removed.NotCached {
-		fmt.Fprintf(&b, "Nothing cached for %s\n", path)
+	for _, path := range d.NotCached {
+		text += "Nothing cached for " + path + "\n"
 	}
 
-	return b.String()
+	return text
 }
 
 func count(n int, noun string) string {

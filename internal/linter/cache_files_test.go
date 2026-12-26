@@ -14,18 +14,18 @@ import (
 
 func hashName(digit string) string { return strings.Repeat(digit, cacheHashSize*2) }
 
-// writeCacheIndex writes an index with an entry for each key.
-func writeCacheIndex(t *testing.T, path string, keys ...string) {
+// writeIndex writes an index with an entry for each key.
+func writeIndex(t *testing.T, path string, keys ...string) {
 	t.Helper()
 
 	slices.Sort(keys)
 
-	index := cacheIndex{build: "build"}
-	for _, key := range keys {
-		index.entries = append(index.entries, cacheEntry{key: key, body: []byte("body of " + key)})
+	entries := make([]cacheEntry, len(keys))
+	for i, key := range keys {
+		entries[i] = cacheEntry{key: key, body: []byte("body of " + key)}
 	}
 
-	if err := index.write(path); err != nil {
+	if err := writeCacheIndex(path, "build", entries); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -96,7 +96,7 @@ func TestCleanCacheRemovesOnlyWhatSerenityWrote(t *testing.T) {
 	}
 
 	dir := writeFiles(t, files)
-	writeCacheIndex(t, filepath.Join(dir, hashName("e")+".idx"), "/p", "/p/a")
+	writeIndex(t, filepath.Join(dir, hashName("e")+".idx"), "/p", "/p/a")
 
 	hourAgo := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(filepath.Join(dir, hashName("3")+".idx.4242.tmp"), hourAgo, hourAgo); err != nil {
@@ -135,7 +135,7 @@ func TestCleanCacheRemovesOnlyWhatSerenityWrote(t *testing.T) {
 
 func TestCleanCacheRemovesTheDirectoryItEmpties(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "cache")
-	writeCacheIndex(t, filepath.Join(dir, hashName("a")+".idx"), "/p")
+	writeIndex(t, filepath.Join(dir, hashName("a")+".idx"), "/p")
 
 	if removed := cleanCache(t, dir, nil, false); removed.Packages != 1 {
 		t.Fatalf("got %+v", removed)
@@ -165,7 +165,7 @@ func TestCleanCacheRemovesTheDirectoryItEmpties(t *testing.T) {
 
 func TestCleanCacheKeepsARunningWriteAndALinkedDirectory(t *testing.T) {
 	target := writeFiles(t, map[string]string{hashName("a") + ".idx.7.tmp": "being written"})
-	writeCacheIndex(t, filepath.Join(target, hashName("a")+".idx"), "/p")
+	writeIndex(t, filepath.Join(target, hashName("a")+".idx"), "/p")
 
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(target, link); err != nil {
@@ -193,8 +193,8 @@ func TestCleanCacheByPath(t *testing.T) {
 	mixed := filepath.Join(dir, hashName("a")+".idx")
 	whole := filepath.Join(dir, hashName("b")+".idx")
 
-	writeCacheIndex(t, mixed, at("api"), at("api", "http"), at("api", "http", "x.go"), at("apis"), at("web"))
-	writeCacheIndex(t, whole, at("api"))
+	writeIndex(t, mixed, at("api"), at("api", "http"), at("api", "http", "x.go"), at("apis"), at("web"))
+	writeIndex(t, whole, at("api"))
 
 	paths := []string{at("api"), at("nothing")}
 	before, err := ReadCacheInfo(dir)
@@ -222,13 +222,13 @@ func TestCleanCacheByPath(t *testing.T) {
 		t.Fatalf("before %+v, removed %+v, after %+v", before, removed, after)
 	}
 
-	index, outdated, err := readCacheIndex(mixed)
-	if err != nil || outdated || index.build != "build" {
-		t.Fatalf("got %+v, %v, %v", index, outdated, err)
+	build, entries, ok := readCacheIndex(mixed)
+	if !ok || build != "build" || len(entries) != 2 {
+		t.Fatalf("got %q, %v, %v", build, entries, ok)
 	}
 
 	for i, want := range []string{at("apis"), at("web")} {
-		if got := index.entries[i]; got.key != want || string(got.body) != "body of "+want {
+		if got := entries[i]; got.key != want || string(got.body) != "body of "+want {
 			t.Fatalf("entry %d is %q with %q", i, got.key, got.body)
 		}
 	}
@@ -283,5 +283,124 @@ func TestCacheDirIsAbsolute(t *testing.T) {
 	dir, err := CacheDir()
 	if err != nil || !filepath.IsAbs(dir) || filepath.Base(dir) != ".serenity-cache" {
 		t.Fatalf("got %q, %v", dir, err)
+	}
+}
+
+// One file that cannot be read must not stop the commands: removing it does not take reading it.
+func TestCacheWithFilesThatCannotBeRead(t *testing.T) {
+	dir := writeFiles(t, map[string]string{"db/theirs": "x"})
+	locked := filepath.Join(dir, hashName("a")+".idx")
+
+	writeIndex(t, locked, "/p")
+	writeIndex(t, filepath.Join(dir, hashName("b")+".idx"), "/p")
+
+	for path, mode := range map[string]os.FileMode{locked: 0, filepath.Join(dir, "db"): 0} {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "db"), 0o755) })
+
+	if _, err := os.ReadFile(locked); err == nil {
+		t.Skip("permissions do not apply here")
+	}
+
+	info, err := ReadCacheInfo(dir)
+	if err != nil || info.Indexes != 1 || info.OutdatedFiles != 1 {
+		t.Fatalf("got %+v, %v", info, err)
+	}
+
+	cleanCache(t, dir, nil, false)
+
+	if _, err := os.Lstat(locked); !os.IsNotExist(err) {
+		t.Fatalf("the locked file is still there: %v", err)
+	}
+}
+
+// The cache has the path without links here, and the directory asked for is gone.
+func TestCleanCacheFindsAMissingDirectoryBehindALink(t *testing.T) {
+	work := t.TempDir()
+
+	real, err := filepath.EvalSymlinks(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(work, link); err != nil {
+		t.Skip(err)
+	}
+
+	dir := t.TempDir()
+	writeIndex(t, filepath.Join(dir, hashName("a")+".idx"), filepath.Join(real, "gone", "pkg"))
+
+	if removed := cleanCache(t, dir, []string{filepath.Join(link, "gone")}, false); removed.Packages != 1 {
+		t.Fatalf("got %+v", removed)
+	}
+}
+
+// Whatever a damaged index says, the commands do not crash, do not touch it for a path, and
+// remove it when everything goes.
+func TestCacheWithADamagedIndex(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, hashName("a")+".idx")
+	writeIndex(t, path, "/p/a", "/p/b", "/q")
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range data {
+		for _, bit := range []byte{0x01, 0x80, 0xff} {
+			damaged := slices.Clone(data)
+			damaged[i] ^= bit
+
+			if err := os.WriteFile(path, damaged, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			info, err := ReadCacheInfo(dir)
+			if err != nil || info.Bytes != int64(len(data)) {
+				t.Fatalf("byte %d: %+v, %v", i, info, err)
+			}
+
+			_, _, valid := readCacheIndex(path)
+			removed := cleanCache(t, dir, []string{"/p"}, false)
+
+			if !valid && (removed.Packages != 0 || len(removed.NotCached) != 1) {
+				t.Fatalf("byte %d ^ %#x: got %+v from an index that a run rejects", i, bit, removed)
+			}
+
+			if _, _, ok := readCacheIndex(path); valid && !ok && removed.Packages < info.Packages {
+				t.Fatalf("byte %d ^ %#x: the index is damaged after removing %+v", i, bit, removed)
+			}
+
+			if after := cleanCache(t, dir, nil, false); after.Bytes != info.Bytes-removed.Bytes {
+				t.Fatalf("byte %d: removed %+v and then %+v, of %+v", i, removed, after, info)
+			}
+
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// A run finds a package by binary search, so an index out of order would never answer for some
+// of them, and would keep growing.
+func TestReadCacheIndexRejectsKeysOutOfOrder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "index")
+
+	for _, keys := range [][]string{{"/b", "/a"}, {"/a", "/a"}} {
+		entries := []cacheEntry{{key: keys[0], body: []byte("x")}, {key: keys[1], body: []byte("y")}}
+		if err := writeCacheIndex(path, "build", entries); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, _, ok := readCacheIndex(path); ok {
+			t.Fatalf("accepted %v", keys)
+		}
 	}
 }

@@ -1,8 +1,8 @@
 package linter
 
 import (
-	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,6 +18,8 @@ const (
 	// first characters of the file's name.
 	oldEntryExt   = ".bin"
 	oldShardChars = 2
+	// hashChars is the length of the hash, in hexadecimal, that names every file.
+	hashChars = 2 * cacheHashSize
 	// tempFileAge is how old a temporary file must be to be a leftover: a run that is still
 	// writing one renames it within moments.
 	tempFileAge = time.Minute
@@ -30,8 +32,8 @@ type CacheInfo struct {
 	Packages int
 	// Oldest and Newest are when an index was last written. Zero without one.
 	Oldest, Newest time.Time
-	// Outdated files are in a format that this version does not read, or are left from a run
-	// that was interrupted.
+	// Outdated files are ones that this version cannot read, such as those in the format of
+	// another one, or that are left from a run that was interrupted.
 	OutdatedFiles int
 	OutdatedBytes int64
 }
@@ -42,16 +44,6 @@ type CacheRemoval struct {
 	Packages int
 	// NotCached are the paths that the cache had nothing for.
 	NotCached []string
-}
-
-// cacheFile is a file that Serenity wrote in the cache directory.
-type cacheFile struct {
-	path    string
-	size    int64
-	modTime time.Time
-	index   cacheIndex
-	// outdated is set when index could not be read from it.
-	outdated bool
 }
 
 // CacheDir returns the absolute path of the cache directory, which may not exist.
@@ -68,115 +60,106 @@ func CacheDir() (string, error) {
 func ReadCacheInfo(dir string) (CacheInfo, error) {
 	var info CacheInfo
 
-	files, err := cacheFiles(dir)
-	if err != nil {
-		return info, err
-	}
-
-	for _, file := range files {
+	err := eachCacheFile(dir, func(file *cacheFile) error {
 		info.Bytes += file.size
 
-		if file.outdated {
+		if file.outdated() {
 			info.OutdatedFiles++
 			info.OutdatedBytes += file.size
 
-			continue
+			return nil
 		}
 
 		if info.Indexes == 0 || file.modTime.Before(info.Oldest) {
 			info.Oldest = file.modTime
 		}
 
-		if file.modTime.After(info.Newest) {
+		if info.Indexes == 0 || file.modTime.After(info.Newest) {
 			info.Newest = file.modTime
 		}
 
 		info.Indexes++
-		info.Packages += len(file.index.entries)
-	}
+		info.Packages += file.packages
 
-	return info, nil
+		return nil
+	})
+
+	return info, err
 }
 
 // CleanCache removes what the cache in dir has for the packages at or below paths, which are
 // absolute, or everything without paths. It only touches files that Serenity wrote, since dir
 // can be any directory, and removes dir if that leaves it empty. With dryRun it removes nothing
-// and returns what it would.
+// and returns what it would. It goes on after an error, and returns them all.
 func CleanCache(dir string, paths []string, dryRun bool) (CacheRemoval, error) {
-	files, err := cacheFiles(dir)
-	if err != nil {
-		return CacheRemoval{}, err
-	}
-
 	if len(paths) > 0 {
-		return cleanPaths(files, paths, dryRun)
+		return cleanPaths(dir, paths, dryRun)
 	}
 
 	var (
 		removed CacheRemoval
-		errs    []error
+		dirs    []string // of the files removed
 	)
 
-	for _, file := range files {
+	err := eachCacheFile(dir, func(file *cacheFile) error {
 		if !dryRun {
-			if err := removeFile(file.path); err != nil {
-				errs = append(errs, err)
-				continue
+			if err := file.remove(); err != nil {
+				return err // @serenity-ignore error-not-wrapped: the error names the file
+			}
+
+			if len(dirs) == 0 || dirs[len(dirs)-1] != file.dir {
+				dirs = append(dirs, file.dir)
 			}
 		}
 
 		removed.Bytes += file.size
-		removed.Packages += len(file.index.entries)
+		removed.Packages += file.packages
+
+		return nil
+	})
+
+	if len(dirs) > 0 {
+		removeEmptyDirs(dir, dirs)
 	}
 
-	if !dryRun && len(files) > 0 {
-		removeEmptyDirs(dir, files)
-	}
-
-	return removed, errors.Join(errs...)
+	return removed, err
 }
 
-func cleanPaths(files []cacheFile, paths []string, dryRun bool) (CacheRemoval, error) {
+func cleanPaths(dir string, paths []string, dryRun bool) (CacheRemoval, error) {
 	var (
 		removed CacheRemoval
-		errs    []error
+		cut     indexCut
 	)
 
 	targets := make([]cleanTarget, len(paths))
 	for i, path := range paths {
-		targets[i] = newCleanTarget(path)
+		targets[i].path, targets[i].resolved = path, resolveLinks(path)
 	}
 
-	for _, file := range files {
-		if file.outdated {
-			continue // it cannot tell which packages it has
+	err := eachCacheFile(dir, func(file *cacheFile) error {
+		if file.outdated() {
+			return nil // it cannot tell which packages it has
 		}
 
-		var kept []cacheEntry
-
-		for _, entry := range file.index.entries {
-			if !matchTargets(targets, entry.key) {
-				kept = append(kept, entry)
-			}
+		if err := cut.from(file, targets); err != nil || cut.packages == 0 {
+			return err // @serenity-ignore error-not-wrapped: the error names the file
 		}
-
-		packages := len(file.index.entries) - len(kept)
-		if packages == 0 {
-			continue
-		}
-
-		left := cacheIndex{build: file.index.build, entries: kept}
 
 		if !dryRun {
-			if err := left.replace(file.path); err != nil {
-				errs = append(errs, err)
-				continue
+			if err := cut.apply(file); err != nil {
+				return err // @serenity-ignore error-not-wrapped: the error names the file
 			}
 		}
 
-		removed.Packages += packages
-		removed.Bytes += file.size - left.size()
-	}
+		removed.Packages += cut.packages
+		removed.Bytes += file.size - cut.size
+
+		for i := range targets {
+			targets[i].found = targets[i].found || targets[i].matched
+		}
+
+		return nil
+	})
 
 	for i := range targets {
 		if !targets[i].found {
@@ -184,30 +167,36 @@ func cleanPaths(files []cacheFile, paths []string, dryRun bool) (CacheRemoval, e
 		}
 	}
 
-	return removed, errors.Join(errs...)
+	return removed, err
 }
 
 // cleanTarget is a directory to remove from the cache.
 type cleanTarget struct {
-	// prefixes are the directory's path, as given and without symbolic links, each ending in a
-	// separator: the cache has the path that the run was given.
-	prefixes []string
-	found    bool
+	path string
+	// resolved is path without symbolic links: the cache has the path that the run was given.
+	resolved string
+	matched  bool // by a package of the index being read
+	found    bool // in an index
 }
 
-func newCleanTarget(path string) cleanTarget {
-	prefixes := []string{withSeparator(path)}
+// resolveLinks returns path without symbolic links. The end of it may not exist: the cache can
+// have packages of a directory that is gone.
+func resolveLinks(path string) string {
+	gone := ""
 
-	// It fails for a directory that is gone, whose packages can still be in the cache.
-	if resolved, err := filepath.EvalSymlinks(path); err == nil && resolved != path {
-		prefixes = append(prefixes, withSeparator(resolved))
+	for dir := path; ; {
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(resolved, gone)
+		}
+
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return path
+		}
+
+		gone = filepath.Join(filepath.Base(dir), gone)
+		dir = parent
 	}
-
-	return cleanTarget{prefixes: prefixes}
-}
-
-func withSeparator(path string) string {
-	return strings.TrimSuffix(path, string(filepath.Separator)) + string(filepath.Separator)
 }
 
 // matchTargets reports whether key is at or below a target, and marks every one it is in.
@@ -215,193 +204,286 @@ func matchTargets(targets []cleanTarget, key string) bool {
 	matched := false
 
 	for i := range targets {
-		if slices.ContainsFunc(targets[i].prefixes, func(prefix string) bool {
-			return strings.HasPrefix(withSeparator(key), prefix)
-		}) {
-			targets[i].found, matched = true, true
+		if t := &targets[i]; isWithin(key, t.path) || isWithin(key, t.resolved) {
+			t.matched, matched = true, true
 		}
 	}
 
 	return matched
 }
 
-// size returns how many bytes the index takes in a file. One without entries has no file.
-func (x *cacheIndex) size() int64 {
-	if len(x.entries) == 0 {
-		return 0
-	}
-
-	size := len(x.head())
-	for _, entry := range x.entries {
-		size += len(entry.body)
-	}
-
-	return int64(size)
+// isWithin reports whether path is dir or below it. Both are clean, so only a root ends in a
+// separator.
+func isWithin(path, dir string) bool {
+	return strings.HasPrefix(path, dir) &&
+		(len(path) == len(dir) || os.IsPathSeparator(path[len(dir)]) || os.IsPathSeparator(dir[len(dir)-1]))
 }
 
-// replace writes the index to path, or removes the file when there is nothing left to keep.
-func (x *cacheIndex) replace(path string) error {
-	if len(x.entries) == 0 {
-		return removeFile(path)
-	}
-
-	return x.write(path)
+// indexCut is an index without some of its packages. Its buffers are used again for the next one.
+type indexCut struct {
+	packages int   // how many it leaves out
+	size     int64 // what stays, 0 when that is nothing
+	old      []byte
+	head     []byte
+	bodies   []span // the ones that stay
 }
 
-// cacheFiles returns the files that Serenity wrote in dir, with what the indexes hold.
-func cacheFiles(dir string) ([]cacheFile, error) {
-	entries, err := readDir(dir)
-	if err != nil {
-		return nil, err
+// span is a stretch of a file.
+type span struct{ off, size int64 }
+
+// from reads the keys of the index in file, and leaves out the packages in targets. It leaves
+// out none of a damaged one: a run starts it over, and cleaning everything removes it.
+func (c *indexCut) from(file *cacheFile, targets []cleanTarget) error {
+	c.packages, c.size, c.bodies = 0, 0, c.bodies[:0]
+
+	for i := range targets {
+		targets[i].matched = false
 	}
 
-	var files []cacheFile
+	c.old = slices.Grow(c.old[:0], int(file.head))[:file.head]
 
-	for _, entry := range entries {
-		path := filepath.Join(dir, entry.Name())
+	if _, err := file.index.ReadAt(c.old, 0); err != nil {
+		return err // @serenity-ignore error-not-wrapped: the error names the file
+	}
 
-		if entry.IsDir() {
-			old, err := oldCacheFiles(path)
-			if err != nil {
-				return nil, err
+	keys, _ := file.readKeys(c.old)
+	c.head = append(c.head[:0], c.old[:keys.dec.off]...) // the build stays
+
+	left := indexHeader{}
+	off := file.head
+
+	for range file.packages {
+		start := keys.dec.off
+
+		key, size, ok := keys.next()
+		if !ok {
+			break // done is false too
+		}
+
+		if matchTargets(targets, key) {
+			c.packages++
+		} else {
+			left.packages++
+			left.bodies += size
+			c.head = append(c.head, c.old[start:keys.dec.off]...)
+			c.keep(span{off: off, size: size})
+		}
+
+		off += size
+	}
+
+	if !keys.done() {
+		c.packages = 0
+		return nil
+	}
+
+	if left.packages > 0 {
+		left.head = int64(len(c.head))
+		left.put(c.head)
+		c.size = left.head + left.bodies
+	}
+
+	return nil
+}
+
+// keep adds body to the ones that stay, in one stretch with the one before it if they touch.
+func (c *indexCut) keep(body span) {
+	if last := len(c.bodies) - 1; last >= 0 && c.bodies[last].off+c.bodies[last].size == body.off {
+		c.bodies[last].size += body.size
+		return
+	}
+
+	c.bodies = append(c.bodies, body)
+}
+
+// apply replaces the index in file with what stays, or removes it when that is nothing.
+func (c *indexCut) apply(file *cacheFile) error {
+	if c.size == 0 {
+		return file.remove()
+	}
+
+	return replaceIndex(file.path(), func(out *os.File) error {
+		_, err := out.Write(c.head)
+
+		for _, body := range c.bodies {
+			if err == nil {
+				_, err = file.index.Seek(body.off, io.SeekStart)
 			}
 
-			files = append(files, old...)
-
-			continue
+			if err == nil {
+				_, err = io.CopyN(out, file.index, body.size) // the kernel copies it, on Linux
+			}
 		}
 
-		file, ok, err := newCacheFile(path, entry)
-		if err != nil {
-			return nil, err
-		}
-
-		if ok {
-			files = append(files, file)
-		}
-	}
-
-	return files, nil
+		// Windows cannot replace a file that is open.
+		return errors.Join(err, file.index.Close())
+	})
 }
 
-// newCacheFile describes the file at path, and reports whether it is one of the cache's.
-func newCacheFile(path string, entry fs.DirEntry) (cacheFile, bool, error) {
-	name := entry.Name()
-	isIndex := isHashName(name, cacheIndexExt)
-
-	if !entry.Type().IsRegular() || !isIndex && !isTempName(name) {
-		return cacheFile{}, false, nil
-	}
-
-	file, ok, err := statCacheFile(path, entry)
-	if !ok || err != nil {
-		return file, false, err
-	}
-
-	if !isIndex {
-		return file, time.Since(file.modTime) > tempFileAge, nil
-	}
-
-	file.index, file.outdated, err = readCacheIndex(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return file, false, nil
-	}
-
-	return file, err == nil, err
+// cacheFile is a file that Serenity wrote in the cache directory.
+type cacheFile struct {
+	dir, name string
+	size      int64
+	modTime   time.Time
+	// index is open while the file is visited. It is nil, and the header zero, when outdated.
+	index *os.File
+	indexHeader
 }
 
-// oldCacheFiles returns the files in dir that are in the format before the index.
-func oldCacheFiles(dir string) ([]cacheFile, error) {
-	shard := filepath.Base(dir)
-	if len(shard) != oldShardChars {
-		return nil, nil
+func (f *cacheFile) path() string   { return filepath.Join(f.dir, f.name) }
+func (f *cacheFile) outdated() bool { return f.index == nil }
+
+// remove removes the file, unless it is already gone.
+func (f *cacheFile) remove() error {
+	if f.index != nil {
+		_ = f.index.Close() // Windows cannot remove a file that is open
 	}
 
-	entries, err := readDir(dir)
-	if err != nil {
-		return nil, err
-	}
-
-	var files []cacheFile
-
-	for _, entry := range entries {
-		name := entry.Name()
-		if !entry.Type().IsRegular() || !isHashName(name, oldEntryExt) || !strings.HasPrefix(name, shard) {
-			continue
-		}
-
-		file, ok, err := statCacheFile(filepath.Join(dir, name), entry)
-		if err != nil {
-			return nil, err
-		}
-
-		if ok {
-			files = append(files, file)
-		}
-	}
-
-	return files, nil
-}
-
-// statCacheFile describes a file that is not known to be an index. ok is false when it is gone:
-// a run may replace its files at any time.
-func statCacheFile(path string, entry fs.DirEntry) (file cacheFile, ok bool, err error) {
-	info, err := entry.Info()
-	if errors.Is(err, fs.ErrNotExist) {
-		return file, false, nil
-	}
-
-	if err != nil {
-		return file, false, err
-	}
-
-	return cacheFile{path: path, size: info.Size(), modTime: info.ModTime(), outdated: true}, true, nil
-}
-
-// readDir is os.ReadDir, with nothing in a directory that does not exist.
-func readDir(dir string) ([]fs.DirEntry, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-
-	return entries, err
-}
-
-// isHashName reports whether name is a hash, as the cache names its files, and ext.
-func isHashName(name, ext string) bool {
-	hash, ok := strings.CutSuffix(name, ext)
-	if !ok || len(hash) != hex.EncodedLen(cacheHashSize) {
-		return false
-	}
-
-	_, err := hex.DecodeString(hash)
-
-	return err == nil
-}
-
-// isTempName reports whether name is what write calls an index until it is complete.
-func isTempName(name string) bool {
-	index, _, ok := strings.Cut(name, cacheIndexExt+".")
-
-	return ok && strings.HasSuffix(name, cacheTempExt) && isHashName(index, "")
-}
-
-// removeFile removes the file at path, unless it is already gone.
-func removeFile(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(f.path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err // @serenity-ignore error-not-wrapped: the error names the file
 	}
 
 	return nil
 }
 
-// removeEmptyDirs removes the directories that held files, and then dir, if nothing is left in
-// them: os.Remove fails for a directory with files. A dir that is a symbolic link stays.
-func removeEmptyDirs(dir string, files []cacheFile) {
-	for _, file := range files {
-		if shard := filepath.Dir(file.path); shard != dir {
-			_ = os.Remove(shard)
+// eachCacheFile calls visit for every file that Serenity wrote in dir, those of a directory
+// together, and joins the errors.
+func eachCacheFile(dir string, visit func(*cacheFile) error) error {
+	entries, err := readDir(dir)
+	if err != nil {
+		return err // @serenity-ignore error-not-wrapped: the error names the directory
+	}
+
+	var (
+		errs   []error
+		header [indexHeaderSize]byte
+	)
+
+	see := func(dir string, entry fs.DirEntry, isIndex bool) {
+		file := cacheFile{dir: dir, name: entry.Name()}
+		if !file.open(entry, isIndex, header[:]) {
+			return
+		}
+
+		if err := visit(&file); err != nil {
+			errs = append(errs, err)
+		}
+
+		if file.index != nil {
+			_ = file.index.Close()
+		}
+	}
+
+	for _, entry := range entries {
+		name := entry.Name()
+
+		switch {
+		case entry.IsDir():
+			if len(name) != oldShardChars || !isHex(name) {
+				continue
+			}
+
+			// A directory that cannot be read is not one of the cache's.
+			shard := filepath.Join(dir, name)
+			old, _ := readDir(shard)
+
+			for _, entry := range old {
+				if entry.Type().IsRegular() && isHashName(entry.Name(), oldEntryExt) && entry.Name()[:oldShardChars] == name {
+					see(shard, entry, false)
+				}
+			}
+		case !entry.Type().IsRegular():
+		case isHashName(name, cacheIndexExt):
+			see(dir, entry, true)
+		case isTempName(name):
+			see(dir, entry, false)
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+// open fills in what the file is, reading the header of an index into buf. It is false when there
+// is nothing to visit: a run may replace its files at any time, or still be writing one.
+func (f *cacheFile) open(entry fs.DirEntry, isIndex bool, buf []byte) bool {
+	info, err := entry.Info()
+	if err != nil {
+		return false
+	}
+
+	f.size, f.modTime = info.Size(), info.ModTime()
+
+	if !isIndex {
+		return !strings.HasSuffix(f.name, cacheTempExt) || time.Since(f.modTime) > tempFileAge
+	}
+
+	file, err := os.Open(f.path())
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist)
+	}
+
+	// The file may not be the one that entry had.
+	if info, err := file.Stat(); err == nil {
+		f.size, f.modTime = info.Size(), info.ModTime()
+	}
+
+	n, _ := file.ReadAt(buf, 0)
+
+	header, ok := parseIndexHeader(buf[:n], f.size)
+	if !ok {
+		_ = file.Close()
+		return true
+	}
+
+	f.index, f.indexHeader = file, header
+
+	return true
+}
+
+// readDir is os.ReadDir without sorting, and with nothing in a directory that does not exist.
+func readDir(dir string) ([]fs.DirEntry, error) {
+	file, err := os.Open(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	entries, err := file.ReadDir(-1)
+
+	return entries, errors.Join(err, file.Close())
+}
+
+// isHashName reports whether name is a hash, as the cache names its files, and ext.
+func isHashName(name, ext string) bool {
+	return len(name) == hashChars+len(ext) && name[hashChars:] == ext && isHex(name[:hashChars])
+}
+
+// isTempName reports whether name is what replaceIndex calls an index until it is complete.
+func isTempName(name string) bool {
+	return len(name) > hashChars && isHex(name[:hashChars]) &&
+		strings.HasPrefix(name[hashChars:], cacheIndexExt+".") && strings.HasSuffix(name, cacheTempExt)
+}
+
+// isHex reports whether s only has the digits that hex.EncodeToString writes.
+func isHex(s string) bool {
+	for i := range len(s) {
+		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+
+	return true
+}
+
+// removeEmptyDirs removes dirs, and then dir, if nothing is left in them: os.Remove fails for a
+// directory with files. A dir that is a symbolic link stays.
+func removeEmptyDirs(dir string, dirs []string) {
+	for _, sub := range dirs {
+		if sub != dir {
+			_ = os.Remove(sub)
 		}
 	}
 
