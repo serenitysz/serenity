@@ -10,10 +10,7 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-const (
-	finalFileIssueCap = 32
-	defaultFileMode   = os.FileMode(0o644)
-)
+const defaultFileMode = os.FileMode(0o644)
 
 // parsedPackage holds the files of a package that parsed. pkgFiles, pkgPaths and pkgSrcs
 // are parallel.
@@ -48,6 +45,16 @@ func (p *parsedPackage) add(path string, src []byte, file *ast.File, suppression
 	p.pkgPaths = append(p.pkgPaths, path)
 	p.pkgSrcs = append(p.pkgSrcs, src)
 	p.suppressions[path] = suppressions
+}
+
+// sources returns the parsed files for the output.
+func (p *parsedPackage) sources() Sources {
+	sources := make(Sources, len(p.pkgFiles))
+	for i, file := range p.pkgFiles {
+		sources[i] = Source{Path: p.pkgPaths[i], Data: p.pkgSrcs[i], Lines: p.fset.File(file.Package).Lines()}
+	}
+
+	return sources
 }
 
 type AnalysisParams struct {
@@ -197,48 +204,5 @@ func (a *ActiveRules) without(mask uint64) *ActiveRules {
 		NeedsConstAnalysis:    a.NeedsConstAnalysis,
 		HasAutofixRules:       a.HasAutofixRules,
 		HasUnsafeAutofixRules: a.HasUnsafeAutofixRules,
-	}
-}
-
-func (a *ActiveRules) Run(runner *rules.Runner, node ast.Node) {
-	switch n := node.(type) {
-	case *ast.File:
-		runRules(a.File, runner, n)
-	case *ast.FuncDecl:
-		runRules(a.FuncDecl, runner, n)
-	case *ast.FuncLit:
-		runRules(a.FuncLit, runner, n)
-	case *ast.TypeSpec:
-		runRules(a.TypeSpec, runner, n)
-	case *ast.ValueSpec:
-		runRules(a.ValueSpec, runner, n)
-	case *ast.Field:
-		runRules(a.Field, runner, n)
-	case *ast.ImportSpec:
-		runRules(a.ImportSpec, runner, n)
-	case *ast.ReturnStmt:
-		runRules(a.ReturnStmt, runner, n)
-	case *ast.BasicLit:
-		runRules(a.BasicLit, runner, n)
-	case *ast.CallExpr:
-		runRules(a.CallExpr, runner, n)
-	case *ast.BlockStmt:
-		runRules(a.BlockStmt, runner, n)
-	case *ast.BinaryExpr:
-		runRules(a.BinaryExpr, runner, n)
-	case *ast.ForStmt:
-		runRules(a.ForStmt, runner, n)
-	case *ast.RangeStmt:
-		runRules(a.RangeStmt, runner, n)
-	case *ast.AssignStmt:
-		runRules(a.AssignStmt, runner, n)
-	case *ast.DeferStmt:
-		runRules(a.DeferStmt, runner, n)
-	}
-}
-
-func runRules(active []rules.Rule, runner *rules.Runner, node ast.Node) {
-	for _, rule := range active {
-		rule.Run(runner, node)
 	}
 }

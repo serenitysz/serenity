@@ -57,7 +57,7 @@ func TestRun_StopsWhenAWriteFails(t *testing.T) {
 	writes := 0
 
 	err := New(magicNumbersConfig(false), Options{}).Run([]string{root}, func() Renderer {
-		return func([]rules.Issue) func() error {
+		return func([]rules.Issue, Sources) func() error {
 			return func() error {
 				writes++
 				if writes == 3 {
@@ -94,7 +94,7 @@ func TestRun_FixesEverythingBeforeWriting(t *testing.T) {
 
 	written := false
 	err := New(cfg, Options{Write: true}).Run([]string{root}, func() Renderer {
-		return func([]rules.Issue) func() error {
+		return func([]rules.Issue, Sources) func() error {
 			return func() error {
 				if written {
 					return nil
