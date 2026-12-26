@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/pelletier/go-toml/v2"
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/version"
 )
@@ -39,6 +41,10 @@ func Read(path string) (*rules.LinterOptions, error) {
 			exception.ConfigError("could not parse config file %q: %w", path, err),
 			"validate it against "+version.DocsURL+"schema.json",
 		)
+	}
+
+	if ext == ".json" && bytes.Contains(data, legacyUnusedParams) {
+		applyLegacyUnusedParams(path, data, &cfg)
 	}
 
 	if err := validatePatterns(&cfg); err != nil {
@@ -71,6 +77,35 @@ func Read(path string) (*rules.LinterOptions, error) {
 	}
 
 	return &cfg, nil
+}
+
+// legacyUnusedParams is the misspelled JSON key that unusedParams had. YAML and TOML always
+// had the right one.
+var legacyUnusedParams = []byte(`"ununsedParams"`)
+
+// applyLegacyUnusedParams keeps a config with the old key working: it warns once and copies
+// the rule over, unless the config also has the new key. The text may also be a value, such as
+// an exclude pattern, so the key only counts where the rule goes.
+func applyLegacyUnusedParams(path string, data []byte, cfg *rules.LinterOptions) {
+	var legacy struct {
+		Linter struct {
+			Rules struct {
+				Correctness struct {
+					UnusedParams *rules.LinterBaseRule `json:"ununsedParams"`
+				} `json:"correctness"`
+			} `json:"rules"`
+		} `json:"linter"`
+	}
+
+	if json.Unmarshal(data, &legacy) != nil || legacy.Linter.Rules.Correctness.UnusedParams == nil {
+		return
+	}
+
+	render.Warnf("%s: ununsedParams was renamed; use unusedParams instead", path)
+
+	if group := cfg.Linter.Rules.Correctness; group != nil && group.UnusedParams == nil {
+		group.UnusedParams = legacy.Linter.Rules.Correctness.UnusedParams
+	}
 }
 
 func unmarshalByExt(ext string, data []byte, out any) error {
