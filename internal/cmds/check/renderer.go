@@ -57,7 +57,7 @@ func (r *issueRenderer) writeAll(rep *report) error {
 	out := newSink(r.out)
 
 	out.issues(rep, len(rep.issues), func() issueAppender {
-		w := issueRenderer{sources: newSourceFiles(), paths: relPaths{base: rep.cwd}, color: r.color}
+		w := issueRenderer{sources: newSourceFiles(), paths: relPaths{base: r.paths.base}, color: r.color}
 
 		return func(buf []byte, i int) []byte {
 			w.msg = rules.AppendMessage(w.msg[:0], &rep.issues[i])
