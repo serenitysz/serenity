@@ -2,9 +2,11 @@ package linter
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -39,9 +41,9 @@ func (l *Linter) lintPackage(path string, files []string, first *firstIssues, ds
 	pkg, parseIssues := l.parsePackage(files, first)
 	first.addAll(parseIssues)
 
-	issues, err = l.analyzePackage(AnalysisParams{parsedPackage: pkg, first: first})
-	if err == nil {
-		issues, err = l.settleAfterFixes(pkg.pkgPaths, pkg.generated, issues)
+	issues = l.analyzePackage(&pkg, first)
+	if l.mutating {
+		issues, _, _, err = l.applyFixes(pkg, issues)
 	}
 
 	return inOutputOrder(parseIssues, issues), false, err
@@ -55,15 +57,23 @@ func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssu
 		return nil, nil // the limit excluded it
 	}
 
-	issues, err := l.analyzePackage(AnalysisParams{parsedPackage: pkg})
+	issues := l.analyzePackage(&pkg, nil)
+	left := issues
 
-	switch {
-	case err != nil:
-	case len(parseIssues) == 0:
-		issues, err = l.saveToCache(path, inputs, issues)
-	default:
-		// A package with a file that does not parse is never cached.
-		issues, err = l.settleAfterFixes(pkg.pkgPaths, pkg.generated, issues)
+	var err error
+
+	if l.mutating {
+		var done []fixed
+
+		issues, left, done, err = l.applyFixes(pkg, issues)
+		if err == nil {
+			err = refreshInputs(inputs, pkg.pkgPaths, done)
+		}
+	}
+
+	// A package with a file that does not parse is never cached.
+	if err == nil && len(parseIssues) == 0 {
+		l.Cache.save(path, inputs, left)
 	}
 
 	issues = inOutputOrder(parseIssues, issues)
@@ -92,104 +102,31 @@ func compareIssues(a, b rules.Issue) int {
 	return rules.ComparePosition(&a, &b)
 }
 
-// analyzePackage lints the files, sources and limits in params with the linter's rules,
-// applying fixes when this run may.
-func (l *Linter) analyzePackage(params AnalysisParams) ([]rules.Issue, error) {
-	params.autofix = l.Write || l.Config.ShouldAutofix()
-	params.rules = l.ActiveRules
+// analyzePackage lints pkg with the linter's rules, without fixes.
+func (l *Linter) analyzePackage(pkg *parsedPackage, first *firstIssues) []rules.Issue {
+	params := AnalysisParams{parsedPackage: *pkg, rules: l.ActiveRules, first: first}
+	params.candidates = l.buildConstCandidates(params)
+	pkg.candidates = params.candidates
 
 	return l.Analyze(params)
 }
 
-func (l *Linter) analyzePackageReadonly(pkg parsedPackage) ([]rules.Issue, error) {
-	return l.Analyze(AnalysisParams{parsedPackage: pkg, rules: l.ActiveRules})
-}
+// refreshInputs updates the inputs of the files that fixes rewrote. paths are those of the
+// files that done indexes.
+func refreshInputs(inputs []packageInput, paths []string, done []fixed) error {
+	for _, f := range done {
+		i := slices.IndexFunc(inputs, func(in packageInput) bool { return in.Path == paths[f.index] })
 
-// saveToCache stores the issues of inputs. After fixes, those are the issues left in the files
-// now on disk; the ones it returns include the fixed ones.
-func (l *Linter) saveToCache(path string, inputs []packageInput, issues []rules.Issue) ([]rules.Issue, error) {
-	if !l.mutating {
-		l.Cache.save(path, inputs, issues)
-		return issues, nil
-	}
-
-	refreshedInputs, changed, err := reloadPackageInputs(inputs)
-	if err != nil {
-		return issues, exception.InternalError("could not refresh package inputs after applying fixes: %w", err)
-	}
-
-	if !changed {
-		l.Cache.save(path, refreshedInputs, issues)
-		return issues, nil
-	}
-
-	pkg, err := l.parsePackageInputsStrict(refreshedInputs)
-	if err != nil {
-		return issues, err
-	}
-
-	finalIssues, err := l.analyzePackageReadonly(pkg)
-	if err != nil {
-		return issues, err
-	}
-
-	l.Cache.save(path, refreshedInputs, finalIssues)
-
-	return mergeFixedIssues(issues, finalIssues), nil
-}
-
-// settleAfterFixes re-lints, read-only, the files of a package that fixes rewrote, so the
-// issues left in them point at the code now on disk: a fix can add an import, and gofmt can
-// move code. Fixed issues keep the positions where they were found. Runs only when an issue
-// was fixed, so read-only runs pay nothing. generated holds the sources of the package's
-// generated files, which paths leaves out.
-func (l *Linter) settleAfterFixes(paths []string, generated [][]byte, issues []rules.Issue) ([]rules.Issue, error) {
-	if !hasFixedIssue(issues) {
-		return issues, nil
-	}
-
-	inputs, err := loadPackageInputs(paths)
-	if err != nil {
-		return issues, exception.InternalError("could not reload files after applying fixes: %w", err)
-	}
-
-	pkg, err := l.parsePackageInputsStrict(inputs)
-	if err != nil {
-		return issues, err
-	}
-
-	pkg.generated = generated
-
-	fresh, err := l.analyzePackageReadonly(pkg)
-	if err != nil {
-		return issues, err
-	}
-
-	return mergeFixedIssues(issues, fresh), nil
-}
-
-func hasFixedIssue(issues []rules.Issue) bool {
-	for i := range issues {
-		if issues[i].WasFixed() {
-			return true
+		info, err := os.Stat(inputs[i].Path)
+		if err != nil {
+			return exception.InternalError("could not refresh %q after applying fixes: %w", inputs[i].Path, err)
 		}
+
+		inputs[i] = packageProbeFromInfo(inputs[i].Path, info)
+		inputs[i].Src, inputs[i].Hash = f.src, sha256.Sum256(f.src)
 	}
 
-	return false
-}
-
-// mergeFixedIssues keeps the fixed issues of the writing pass and every issue of the
-// read-only pass over the rewritten code.
-func mergeFixedIssues(written, fresh []rules.Issue) []rules.Issue {
-	merged := make([]rules.Issue, 0, len(fresh)+issuesPerFileHint)
-
-	for i := range written {
-		if written[i].WasFixed() {
-			merged = append(merged, written[i])
-		}
-	}
-
-	return append(merged, fresh...)
+	return nil
 }
 
 // parsePackage parses a package's files. Files that do not parse come back as parse-error
@@ -321,63 +258,13 @@ func (l *Linter) forEachLargestFirst(n int, size func(int) int, fn func(int)) {
 	parallel.For(workers, n, func(k int) { fn(order[k]) })
 }
 
-func (l *Linter) parsePackageInputsStrict(inputs []packageInput) (parsedPackage, error) {
-	fset := token.NewFileSet()
-	pkg := newParsedPackage(fset, len(inputs))
-
-	for _, input := range inputs {
-		if !l.lintGenerated && isGenerated(input.Src) {
-			pkg.generated = append(pkg.generated, input.Src)
-			continue
-		}
-
-		file, err := l.parseFile(fset, input.Path, input.Src)
-		if err != nil {
-			return parsedPackage{}, exception.InternalError("applied fixes left %q invalid: %w", input.Path, err)
-		}
-
-		pkg.add(input.Path, input.Src, file, rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package))
-	}
-
-	return pkg, nil
-}
-
-func reloadPackageInputs(inputs []packageInput) ([]packageInput, bool, error) {
-	paths := make([]string, len(inputs))
-	for i := range inputs {
-		paths[i] = inputs[i].Path
-	}
-
-	refreshed, err := loadPackageInputs(paths)
-	if err != nil {
-		return nil, false, err
-	}
-
-	return refreshed, packageInputsChanged(inputs, refreshed), nil
-}
-
-func packageInputsChanged(before, after []packageInput) bool {
-	if len(before) != len(after) {
-		return true
-	}
-
-	for i := range before {
-		if before[i].Hash != after[i].Hash {
-			return true
-		}
-	}
-
-	return false
-}
-
-// parseFile parses one file from its source. Comments only matter to
-// suppressions and to the files a fix rewrites, since format.Node drops comments it was not
-// given. A run that cannot write skips them in files without a suppression marker: a
-// substring search is far cheaper than building every comment group. A generated file that
-// is linted keeps its comments, which tell analyzeFile not to offer or apply fixes.
+// parseFile parses one file from its source, with its comments only when they matter: a
+// substring search for a suppression is far cheaper than building every comment group, and
+// fixFile parses the files it rewrites again. A generated file that is linted keeps them, as
+// they tell analyzeFile not to offer fixes.
 func (l *Linter) parseFile(fset *token.FileSet, path string, src []byte) (*ast.File, error) {
 	mode := l.ParseMode
-	if l.commentsOnDemand && !bytes.Contains(src, suppressionMarker) && !(l.lintGenerated && isGenerated(src)) {
+	if !bytes.Contains(src, suppressionMarker) && !(l.lintGenerated && isGenerated(src)) {
 		mode &^= parser.ParseComments
 	}
 

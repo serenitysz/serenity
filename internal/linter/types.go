@@ -25,6 +25,8 @@ type parsedPackage struct {
 	suppressions map[string][]rules.Suppression
 	// generated holds the sources of the package's generated files, which are not parsed.
 	generated [][]byte
+	// candidates are the variables of the package that could be constants.
+	candidates map[*ast.Ident]struct{}
 }
 
 func newParsedPackage(fset *token.FileSet, files int) parsedPackage {
@@ -46,8 +48,7 @@ func (p *parsedPackage) add(path string, src []byte, file *ast.File, suppression
 
 type AnalysisParams struct {
 	parsedPackage
-	autofix bool
-	rules   *ActiveRules
+	rules *ActiveRules
 	// first takes each file's issues in a run with an issue limit, and skips the files past
 	// it. Nil without a limit.
 	first *firstIssues
