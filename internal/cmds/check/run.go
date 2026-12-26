@@ -56,6 +56,10 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 		return err
 	}
 
+	if err := resolveLinks(outs); err != nil {
+		return err
+	}
+
 	targets, err := normalizeTargets(args)
 	if err != nil {
 		return err
@@ -273,6 +277,7 @@ func (t lintTarget) coveredBy(all []lintTarget, self int) bool {
 type output struct {
 	w       io.Writer
 	file    *os.File
+	links   *linkStyle // nil: no links
 	spec    outputSpec
 	written bool
 }

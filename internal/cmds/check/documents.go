@@ -56,16 +56,16 @@ func newDocuments(rep *report, outs []*output) *documents {
 	d := &documents{report: rep}
 
 	for _, o := range outs {
-		d.docs = append(d.docs, &document{format: newFormat(rep, o.spec), out: o})
+		d.docs = append(d.docs, &document{format: newFormat(rep, o), out: o})
 	}
 
 	return d
 }
 
-func newFormat(rep *report, spec outputSpec) format {
-	switch spec.format {
+func newFormat(rep *report, o *output) format {
+	switch o.spec.format {
 	case formatConcise:
-		return conciseFormat(rep)
+		return conciseFormat(rep, o.links)
 	case formatJSON:
 		return jsonFormat(rep)
 	case formatSARIF:
@@ -73,7 +73,7 @@ func newFormat(rep *report, spec outputSpec) format {
 	case formatGitHub:
 		return githubFormat(rep)
 	default:
-		return prettyFormat(rep, spec.path != "")
+		return prettyFormat(rep, o.spec.path != "", o.links)
 	}
 }
 
