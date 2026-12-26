@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -64,7 +65,7 @@ func benchmarkFormat(b *testing.B, write func(io.Writer, *report) error) {
 
 	for b.Loop() {
 		copy(work, issues)
-		rep := newReport(work, rules.DefaultFailOn, 0, false)
+		rep := newReport(work, rules.DefaultFailOn, 0, runtime.GOMAXPROCS(0))
 
 		if err := write(io.Discard, rep); err != nil {
 			b.Fatal(err)
@@ -85,8 +86,8 @@ func BenchmarkGitHub(b *testing.B)  { benchmarkFormat(b, writeGitHub) }
 
 func BenchmarkPretty(b *testing.B) {
 	benchmarkFormat(b, func(w io.Writer, rep *report) error {
-		r := newIssueRenderer(w, rep.cwd, rep.sources, true)
-		return r.writeAll(rep.issues)
+		r := newIssueRenderer(w, rep.cwd, nil, true)
+		return r.writeAll(rep)
 	})
 }
 
@@ -100,6 +101,6 @@ func BenchmarkSort(b *testing.B) {
 
 	for b.Loop() {
 		copy(work, shuffled)
-		sortIssues(work)
+		sortIssues(work, runtime.GOMAXPROCS(0))
 	}
 }

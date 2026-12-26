@@ -18,7 +18,6 @@ const (
 type PackageJob struct {
 	dirPath string
 	files   []string
-	inputs  []packageInput
 }
 
 type cachedBatch struct {

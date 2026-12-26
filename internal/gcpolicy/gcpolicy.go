@@ -10,6 +10,7 @@ package gcpolicy
 
 import (
 	"os"
+	"runtime"
 	"runtime/debug"
 )
 
@@ -17,6 +18,9 @@ const (
 	percent = 400
 	// memoryShare: the run may use 1/memoryShare of the memory available.
 	memoryShare = 2
+	// firstCollection is the memory in use at which the first collection starts. Most runs
+	// end before it and never collect.
+	firstCollection = 128 << 20
 )
 
 // Tune applies the policy, unless GOGC or GOMEMLIMIT is set, which then win, or the memory
@@ -31,6 +35,13 @@ func Tune() {
 		return
 	}
 
-	debug.SetGCPercent(percent)
-	debug.SetMemoryLimit(int64(available / memoryShare))
+	// Without a percentage the limit alone starts the first collection. A finalizer runs right
+	// after it, and puts the policy for larger runs in place.
+	debug.SetGCPercent(-1)
+	debug.SetMemoryLimit(min(firstCollection, int64(available/memoryShare)))
+
+	runtime.SetFinalizer(new(*int), func(**int) {
+		debug.SetGCPercent(percent)
+		debug.SetMemoryLimit(int64(available / memoryShare))
+	})
 }

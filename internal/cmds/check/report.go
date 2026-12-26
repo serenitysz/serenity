@@ -2,7 +2,6 @@ package check
 
 import (
 	"bytes"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -10,6 +9,8 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/serenitysz/serenity/internal/parallel"
+	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/version"
 )
@@ -20,7 +21,7 @@ type report struct {
 	// base is the directory github and sarif paths are relative to: the GitHub Actions
 	// workspace when the working directory is inside it, otherwise cwd.
 	base           string
-	sources        *sourceFiles
+	workers        int
 	issues         []rules.Issue
 	errors         int
 	warnings       int
@@ -34,8 +35,8 @@ type report struct {
 	limitReached   bool
 }
 
-func newReport(issues []rules.Issue, failOn rules.FailOn, maxIssues int, writeMode bool) *report {
-	issues = sortIssues(issues)
+func newReport(issues []rules.Issue, failOn rules.FailOn, maxIssues, workers int) *report {
+	issues = sortIssues(issues, workers)
 
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -45,10 +46,9 @@ func newReport(issues []rules.Issue, failOn rules.FailOn, maxIssues int, writeMo
 	r := &report{
 		cwd:          cwd,
 		base:         ciBase(cwd),
-		sources:      newSourceFiles(),
+		workers:      workers,
 		issues:       issues,
 		failOn:       failOn,
-		writeMode:    writeMode,
 		limitReached: maxIssues > 0 && len(issues) >= maxIssues,
 	}
 
@@ -88,16 +88,8 @@ type fileRun struct {
 	start, end int
 }
 
-// sortIssues orders issues by path, then by rules.ComparePosition, and returns the sorted slice.
-//
-// The linter already emits each file's issues together, mostly in source order, so it sorts
-// whole runs of one file by path and each run by position, instead of comparing paths
-// O(n log n) times. Already-ordered input costs one pass and no allocation.
-func sortIssues(issues []rules.Issue) []rules.Issue {
-	if len(issues) <= 1 {
-		return issues
-	}
-
+// fileRuns splits issues where the path changes.
+func fileRuns(issues []rules.Issue) []fileRun {
 	// Most runs report on few files; append grows the list for the others.
 	const typicalFiles = 64
 
@@ -113,15 +105,23 @@ func sortIssues(issues []rules.Issue) []rules.Issue {
 		start = i
 	}
 
-	inOrder := true
-	for i := 1; i < len(runs); i++ {
-		if runs[i-1].path >= runs[i].path {
-			inOrder = false
-			break
-		}
+	return runs
+}
+
+// sortIssues orders issues by path, then by rules.ComparePosition, and returns the sorted slice.
+//
+// The linter already emits each file's issues together, mostly in source order, so it sorts
+// whole runs of one file by path and each run by position, instead of comparing paths
+// O(n log n) times. Already-ordered input costs one pass and no allocation.
+func sortIssues(issues []rules.Issue, workers int) []rules.Issue {
+	if len(issues) <= 1 {
+		return issues
 	}
 
-	if inOrder {
+	runs := fileRuns(issues)
+	byPath := func(a, b fileRun) int { return strings.Compare(a.path, b.path) }
+
+	if slices.IsSortedFunc(runs, byPath) {
 		for _, run := range runs {
 			rules.SortByPosition(issues[run.start:run.end])
 		}
@@ -129,26 +129,34 @@ func sortIssues(issues []rules.Issue) []rules.Issue {
 		return issues
 	}
 
-	slices.SortStableFunc(runs, func(a, b fileRun) int {
-		return strings.Compare(a.path, b.path)
-	})
+	slices.SortStableFunc(runs, byPath)
 
-	out := make([]rules.Issue, 0, len(issues))
+	// Runs of one path become one group: groups[i] is its first run, starts[i] its place in out.
+	groups := make([]int, 0, len(runs)+1)
+	starts := make([]int, 0, len(runs)+1)
+	total := 0
 
-	for i := 0; i < len(runs); {
-		j := i + 1
-		for j < len(runs) && runs[j].path == runs[i].path {
-			j++
+	for i, run := range runs {
+		if i == 0 || runs[i-1].path != run.path {
+			groups = append(groups, i)
+			starts = append(starts, total)
 		}
 
-		from := len(out)
-		for _, run := range runs[i:j] {
-			out = append(out, issues[run.start:run.end]...)
-		}
-
-		rules.SortByPosition(out[from:])
-		i = j
+		total += run.end - run.start
 	}
+
+	groups = append(groups, len(runs))
+	starts = append(starts, total)
+	out := make([]rules.Issue, total)
+
+	parallel.For(workers, len(groups)-1, func(g int) {
+		dst := out[starts[g]:starts[g]:starts[g+1]]
+		for _, run := range runs[groups[g]:groups[g+1]] {
+			dst = append(dst, issues[run.start:run.end]...)
+		}
+
+		rules.SortByPosition(dst)
+	})
 
 	return out
 }
@@ -334,22 +342,12 @@ func (s *sourceFiles) load(path string) bool {
 		return false
 	}
 
-	f, err := os.Open(path)
+	data, err := readfile.Into(s.data, path)
 	if err != nil {
 		return false
 	}
-	defer f.Close()
 
-	if info, err := f.Stat(); err == nil && int64(cap(s.data)) < info.Size()+1 {
-		s.data = make([]byte, 0, info.Size()+bytes.MinRead)
-	}
-
-	buf := bytes.NewBuffer(s.data)
-	if _, err := io.Copy(buf, f); err != nil {
-		return false
-	}
-
-	s.data = buf.Bytes()
+	s.data = data
 
 	// Offsets are int32; a file over 2 GiB gets no frame or source line.
 	if len(s.data) > math.MaxInt32 {

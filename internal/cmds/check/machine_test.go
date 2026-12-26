@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -129,7 +131,7 @@ func sampleReport(t *testing.T) *report {
 		{ID: rules.ErrorNotWrappedID, Path: path, Line: 2, Column: 2, Severity: rules.SeverityError, Flags: rules.IssueFixableFlag},
 	}
 
-	rep := newReport(issues, rules.FailOnWarn, 0, false)
+	rep := newReport(issues, rules.FailOnWarn, 0, 4)
 	rep.cwd = dir
 	rep.base = dir
 
@@ -185,7 +187,7 @@ func TestFailOnThresholds(t *testing.T) {
 	}
 
 	for i, c := range cases {
-		rep := newReport(c.issues, c.failOn, 0, false)
+		rep := newReport(c.issues, c.failOn, 0, 4)
 		err := rep.result(true)
 
 		if got := err != nil; got != c.fail {
@@ -267,7 +269,7 @@ func TestWriteJSONOmitsHugeSource(t *testing.T) {
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	rep := newReport([]rules.Issue{{ID: rules.NoMagicNumbersID, Path: path, Line: 2, Column: 16}}, rules.FailOnWarn, 0, false)
+	rep := newReport([]rules.Issue{{ID: rules.NoMagicNumbersID, Path: path, Line: 2, Column: 16}}, rules.FailOnWarn, 0, 4)
 
 	var buf bytes.Buffer
 	if err := writeJSON(&buf, rep); err != nil {
@@ -466,7 +468,7 @@ func TestPrettyRendersHugeLinesInBoundedTime(t *testing.T) {
 	r := newIssueRenderer(&buf, dir, newSourceFiles(), true)
 
 	start := time.Now()
-	if err := r.writeAll(issues); err != nil {
+	if err := r.writeAll(newReport(issues, rules.DefaultFailOn, 0, 4)); err != nil {
 		t.Fatalf("writeAll: %v", err)
 	}
 
@@ -539,4 +541,55 @@ func equalUint32(a, b []uint32) bool {
 	}
 
 	return true
+}
+
+// Every format writes the same bytes on one worker and on many, across chunk boundaries and
+// with fixed issues, which some formats leave out, at the start of the list.
+func TestFormatsDoNotDependOnWorkers(t *testing.T) {
+	dir := t.TempDir()
+	issues := make([]rules.Issue, 0, 5*issuesPerChunk+7)
+
+	for f := range 9 {
+		path := filepath.Join(dir, fmt.Sprintf("f%d.go", f))
+		if err := os.WriteFile(path, []byte(strings.Repeat("var é = 42 // \"x\"\n", 700)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		for line := range 600 {
+			issues = append(issues, rules.Issue{
+				ID: rules.NoMagicNumbersID, Path: path, Line: uint32(line + 1), Column: 10, Severity: rules.SeverityWarn,
+			})
+		}
+	}
+
+	for i := range 3 {
+		issues[i].Flags = rules.IssueFixableFlag | rules.IssueFixedFlags
+	}
+
+	for _, format := range []outputFormat{formatPretty, formatConcise, formatJSON, formatSARIF, formatGitHub} {
+		var want []byte
+
+		for _, workers := range []int{1, 2, 16} {
+			rep := newReport(slices.Clone(issues), rules.DefaultFailOn, 0, 4)
+			rep.workers = workers
+
+			var buf bytes.Buffer
+			if err := writeFormat(rep, &output{w: &buf, spec: outputSpec{format: format, path: "report"}}); err != nil {
+				t.Fatal(err)
+			}
+
+			if want == nil {
+				want = buf.Bytes()
+			} else if !bytes.Equal(want, buf.Bytes()) {
+				t.Fatalf("%v: %d workers wrote other bytes than one", format, workers)
+			}
+		}
+
+		if format == formatJSON || format == formatSARIF {
+			var doc any
+			if err := json.Unmarshal(want, &doc); err != nil {
+				t.Fatalf("%v: %v", format, err)
+			}
+		}
+	}
 }

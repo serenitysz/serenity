@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
@@ -34,20 +35,10 @@ type sink struct {
 	err error
 }
 
-const (
-	sinkSize      = 256 * 1024
-	sinkHighWater = sinkSize - 8*1024
-)
+const sinkSize = 256 * 1024
 
 func newSink(w io.Writer) *sink {
 	return &sink{w: w, buf: make([]byte, 0, sinkSize)}
-}
-
-// spill writes the buffer out once it nears capacity. Call it between records.
-func (s *sink) spill() {
-	if len(s.buf) >= sinkHighWater {
-		s.flush()
-	}
 }
 
 func (s *sink) flush() {
@@ -63,46 +54,112 @@ func (s *sink) close() error {
 	return s.err
 }
 
+// issuesPerChunk makes a chunk about 200 KB of output: large writes, buffers that fit a core's
+// cache, and enough chunks to keep every worker busy.
+const issuesPerChunk = 1024
+
+// maxRenderers: rendering is bound by memory, and more workers only add CPU time.
+const maxRenderers = 6
+
+// buffersPerWorker lets workers run ahead of a slow chunk.
+const buffersPerWorker = 2
+
+// issueAppender appends issues[i] to buf. Each worker has its own, for its scratch state.
+type issueAppender func(buf []byte, i int) []byte
+
+// issues renders n issues in chunks on several goroutines and writes them in order. The
+// caller is the only writer, so a finished worker never waits for its turn: it goes on with
+// the next chunk as long as one of the buffers, which bound the memory, is free.
+func (s *sink) issues(r *report, n int, newAppender func() issueAppender) {
+	s.flush()
+
+	chunks := (n + issuesPerChunk - 1) / issuesPerChunk
+	workers := min(r.workers, chunks, maxRenderers)
+	free := make(chan []byte, buffersPerWorker*workers)
+	ready := make([]chan []byte, chunks)
+
+	for i := range ready {
+		ready[i] = make(chan []byte, 1)
+	}
+
+	for range cap(free) {
+		free <- nil
+	}
+
+	var next atomic.Int64
+
+	for range workers {
+		go func() {
+			appendIssue := newAppender()
+
+			// The buffer comes first: the chunk the writer waits for always has one.
+			for buf := range free {
+				c := int(next.Add(1)) - 1
+				if c >= chunks {
+					return
+				}
+
+				for i := c * issuesPerChunk; i < min((c+1)*issuesPerChunk, n); i++ {
+					buf = appendIssue(buf, i)
+				}
+
+				ready[c] <- buf
+			}
+		}()
+	}
+
+	for _, chunk := range ready {
+		buf := <-chunk
+		if s.err == nil {
+			_, s.err = s.w.Write(buf)
+		}
+
+		free <- buf[:0]
+	}
+
+	close(free)
+}
+
 // ---- concise ----
 
 // writeConcise prints one `path:line:col: severity rule: message` line per unfixed issue.
 func writeConcise(w io.Writer, r *report) error {
 	out := newSink(w)
-	paths := relPaths{base: r.cwd}
+	out.issues(r, len(r.issues), func() issueAppender {
+		paths := relPaths{base: r.cwd}
 
-	for i := range r.issues {
-		issue := &r.issues[i]
-		if issue.WasFixed() {
-			continue
+		return func(buf []byte, i int) []byte {
+			issue := &r.issues[i]
+			if issue.WasFixed() {
+				return buf
+			}
+
+			start, _ := issueSpan(issue)
+
+			buf = append(buf, paths.of(issue.Path)...)
+			buf = append(buf, ':')
+			buf = strconv.AppendUint(buf, uint64(issue.Line), 10)
+			buf = append(buf, ':')
+			buf = strconv.AppendInt(buf, int64(start), 10)
+			buf = append(buf, ": "...)
+			buf = append(buf, issue.Severity.Name()...)
+			buf = append(buf, ' ')
+			buf = append(buf, ruleOut(issue.ID).name...)
+			buf = append(buf, ": "...)
+			from := len(buf)
+			buf = rules.AppendMessage(buf, issue)
+			flattenLineBreaks(buf[from:])
+
+			switch {
+			case issue.RequiresUnsafeFix():
+				buf = append(buf, " [unsafe fix]"...)
+			case issue.IsFixable():
+				buf = append(buf, " [fixable]"...)
+			}
+
+			return append(buf, '\n')
 		}
-
-		start, _ := issueSpan(issue)
-		buf := out.buf
-
-		buf = append(buf, paths.of(issue.Path)...)
-		buf = append(buf, ':')
-		buf = strconv.AppendUint(buf, uint64(issue.Line), 10)
-		buf = append(buf, ':')
-		buf = strconv.AppendInt(buf, int64(start), 10)
-		buf = append(buf, ": "...)
-		buf = append(buf, issue.Severity.Name()...)
-		buf = append(buf, ' ')
-		buf = append(buf, ruleOut(issue.ID).name...)
-		buf = append(buf, ": "...)
-		from := len(buf)
-		buf = rules.AppendMessage(buf, issue)
-		flattenLineBreaks(buf[from:])
-
-		switch {
-		case issue.RequiresUnsafeFix():
-			buf = append(buf, " [unsafe fix]"...)
-		case issue.IsFixable():
-			buf = append(buf, " [fixable]"...)
-		}
-
-		out.buf = append(buf, '\n')
-		out.spill()
-	}
+	})
 
 	return out.close()
 }
@@ -122,46 +179,46 @@ func flattenLineBreaks(b []byte) {
 // shows as an annotation on the changed file.
 func writeGitHub(w io.Writer, r *report) error {
 	out := newSink(w)
-	paths := relPaths{base: r.base}
-	var msg []byte
+	out.issues(r, len(r.issues), func() issueAppender {
+		paths := relPaths{base: r.base}
+		var msg []byte
 
-	for i := range r.issues {
-		issue := &r.issues[i]
-		if issue.WasFixed() {
-			continue
+		return func(buf []byte, i int) []byte {
+			issue := &r.issues[i]
+			if issue.WasFixed() {
+				return buf
+			}
+
+			start, end := issueSpan(issue)
+
+			buf = append(buf, "::"...)
+			buf = append(buf, githubLevel(issue.Severity)...)
+			buf = append(buf, " file="...)
+			buf = appendGitHubProperty(buf, paths.of(issue.Path))
+			buf = append(buf, ",line="...)
+			buf = strconv.AppendUint(buf, uint64(issue.Line), 10)
+			buf = append(buf, ",col="...)
+			buf = strconv.AppendInt(buf, int64(start), 10)
+
+			if end > 0 {
+				buf = append(buf, ",endColumn="...)
+				buf = strconv.AppendInt(buf, int64(end), 10)
+			}
+
+			buf = append(buf, ",title=serenity%3A "...)
+			buf = appendGitHubProperty(buf, ruleOut(issue.ID).name)
+			buf = append(buf, "::"...)
+
+			msg = rules.AppendMessage(msg[:0], issue)
+			buf = appendGitHubData(buf, unsafe.String(unsafe.SliceData(msg), len(msg)))
+
+			if issue.IsFixable() {
+				buf = append(buf, fixHint(issue)...)
+			}
+
+			return append(buf, '\n')
 		}
-
-		start, end := issueSpan(issue)
-		buf := out.buf
-
-		buf = append(buf, "::"...)
-		buf = append(buf, githubLevel(issue.Severity)...)
-		buf = append(buf, " file="...)
-		buf = appendGitHubProperty(buf, paths.of(issue.Path))
-		buf = append(buf, ",line="...)
-		buf = strconv.AppendUint(buf, uint64(issue.Line), 10)
-		buf = append(buf, ",col="...)
-		buf = strconv.AppendInt(buf, int64(start), 10)
-
-		if end > 0 {
-			buf = append(buf, ",endColumn="...)
-			buf = strconv.AppendInt(buf, int64(end), 10)
-		}
-
-		buf = append(buf, ",title=serenity%3A "...)
-		buf = appendGitHubProperty(buf, ruleOut(issue.ID).name)
-		buf = append(buf, "::"...)
-
-		msg = rules.AppendMessage(msg[:0], issue)
-		buf = appendGitHubData(buf, unsafe.String(unsafe.SliceData(msg), len(msg)))
-
-		if issue.IsFixable() {
-			buf = append(buf, fixHint(issue)...)
-		}
-
-		out.buf = append(buf, '\n')
-		out.spill()
-	}
+	})
 
 	return out.close()
 }
@@ -260,18 +317,17 @@ func writeJSON(w io.Writer, r *report) error {
 	buf = strconv.AppendBool(buf, r.limitReached)
 	out.buf = append(buf, `},"diagnostics":[`...)
 
-	paths := relPaths{base: r.cwd}
-	var msg []byte
+	out.issues(r, len(r.issues), func() issueAppender {
+		d := jsonDiagnostics{paths: relPaths{base: r.cwd}}
 
-	for i := range r.issues {
-		if i > 0 {
-			out.buf = append(out.buf, ',')
+		return func(buf []byte, i int) []byte {
+			if i > 0 {
+				buf = append(buf, ',')
+			}
+
+			return d.append(append(buf, '\n'), &r.issues[i])
 		}
-
-		out.buf = append(out.buf, '\n')
-		out.buf, msg = r.appendJSONDiagnostic(out.buf, msg, &r.issues[i], &paths)
-		out.spill()
-	}
+	})
 
 	if len(r.issues) > 0 {
 		out.buf = append(out.buf, '\n')
@@ -282,9 +338,14 @@ func writeJSON(w io.Writer, r *report) error {
 	return out.close()
 }
 
-// appendJSONDiagnostic appends one diagnostic. msg is scratch space for the message, returned
-// so the caller can reuse it.
-func (r *report) appendJSONDiagnostic(buf, msg []byte, issue *rules.Issue, paths *relPaths) (out, scratch []byte) {
+// jsonDiagnostics appends diagnostics, keeping the last file and a message buffer between them.
+type jsonDiagnostics struct {
+	sources sourceFiles
+	paths   relPaths
+	msg     []byte
+}
+
+func (d *jsonDiagnostics) append(buf []byte, issue *rules.Issue) []byte {
 	rule := ruleOut(issue.ID)
 	start, end := issueSpan(issue)
 
@@ -295,7 +356,7 @@ func (r *report) appendJSONDiagnostic(buf, msg []byte, issue *rules.Issue, paths
 	buf = append(buf, `,"severity":"`...)
 	buf = append(buf, issue.Severity.Name()...)
 	buf = append(buf, `","path":`...)
-	buf = appendJSONString(buf, paths.of(issue.Path))
+	buf = appendJSONString(buf, d.paths.of(issue.Path))
 	buf = append(buf, `,"line":`...)
 	buf = strconv.AppendUint(buf, uint64(issue.Line), 10)
 	buf = append(buf, `,"column":`...)
@@ -306,9 +367,9 @@ func (r *report) appendJSONDiagnostic(buf, msg []byte, issue *rules.Issue, paths
 		buf = strconv.AppendInt(buf, int64(end), 10)
 	}
 
-	msg = rules.AppendMessage(msg[:0], issue)
+	d.msg = rules.AppendMessage(d.msg[:0], issue)
 	buf = append(buf, `,"message":`...)
-	buf = appendJSONString(buf, unsafe.String(unsafe.SliceData(msg), len(msg)))
+	buf = appendJSONString(buf, unsafe.String(unsafe.SliceData(d.msg), len(d.msg)))
 	buf = append(buf, `,"fix":"`...)
 	buf = append(buf, fixState(issue)...)
 	buf = append(buf, `","docs":`...)
@@ -316,13 +377,13 @@ func (r *report) appendJSONDiagnostic(buf, msg []byte, issue *rules.Issue, paths
 
 	// A fixed issue describes code that is gone, so it has no source line.
 	if !issue.WasFixed() {
-		if line, ok := r.sources.line(issue.Path, int(issue.Line)); ok && len(line) <= maxSourceBytes {
+		if line, ok := d.sources.line(issue.Path, int(issue.Line)); ok && len(line) <= maxSourceBytes {
 			buf = append(buf, `,"source":`...)
 			buf = appendJSONString(buf, line)
 		}
 	}
 
-	return append(buf, '}'), msg
+	return append(buf, '}')
 }
 
 // writeJSONError writes the document a failed run leaves on stdout, so a reader that
@@ -475,27 +536,27 @@ func writeSARIF(w io.Writer, r *report) error {
 	out.buf = appendSARIFRules(out.buf, ids)
 	out.buf = append(out.buf, `]}},"columnKind":"utf16CodeUnits","results":[`...)
 
-	results := sarifResults{
-		index: index,
-		cols:  utf16Columns{sources: r.sources},
-		paths: relPaths{base: r.base},
-	}
-	first := true
+	first := slices.IndexFunc(r.issues, func(issue rules.Issue) bool { return !issue.WasFixed() })
 
-	for i := range r.issues {
-		issue := &r.issues[i]
-		if issue.WasFixed() {
-			continue
+	out.issues(r, len(r.issues), func() issueAppender {
+		results := sarifResults{
+			index: index,
+			cols:  utf16Columns{sources: newSourceFiles()},
+			paths: relPaths{base: r.base},
 		}
 
-		if !first {
-			out.buf = append(out.buf, ',')
-		}
+		return func(buf []byte, i int) []byte {
+			if r.issues[i].WasFixed() {
+				return buf
+			}
 
-		first = false
-		out.buf = results.appendResult(out.buf, issue)
-		out.spill()
-	}
+			if i > first {
+				buf = append(buf, ',')
+			}
+
+			return results.appendResult(buf, &r.issues[i])
+		}
+	})
 
 	out.buf = append(out.buf, "\n],\"invocations\":[{\"executionSuccessful\":true}]}]}\n"...)
 

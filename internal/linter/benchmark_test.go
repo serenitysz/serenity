@@ -274,7 +274,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 
 		var payload []byte
 		for range b.N {
-			payload = encodeCache(fixture.loadedInputs, fixture.issues, fixture.store.configHash)
+			payload = fixture.store.encodeCache(fixture.loadedInputs, fixture.issues)
 		}
 
 		if len(payload) == 0 {
@@ -293,7 +293,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 		var header cacheHeader
 		var err error
 		for range b.N {
-			header, err = validateCacheHeader(fixture.data, clonePackageInputs(fixture.probedInputs), fixture.store.configHash)
+			header, err = fixture.store.validateCacheHeader(fixture.data, clonePackageInputs(fixture.probedInputs))
 			if err != nil {
 				b.Fatalf("validateCacheHeader failed: %v", err)
 			}
@@ -576,7 +576,7 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 		b.Fatalf("read cache entry failed: %v", err)
 	}
 
-	header, err := validateCacheHeader(data, clonePackageInputs(probedInputs), l.Cache.configHash)
+	header, err := l.Cache.validateCacheHeader(data, clonePackageInputs(probedInputs))
 	if err != nil {
 		b.Fatalf("validateCacheHeader failed: %v", err)
 	}
