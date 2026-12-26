@@ -1,0 +1,15 @@
+{
+	"linter": {
+		"use": true,
+		"rules": {
+			"bestPractices": {
+				"use": true,
+				"avoidEmptyStructs": { "severity": "warn" }
+			},
+			"style": {
+				"use": true,
+				"preferIncDec": { "severity": "warn" }
+			}
+		}
+	}
+}
