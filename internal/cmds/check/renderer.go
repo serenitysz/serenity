@@ -33,6 +33,7 @@ const ellipsis = "…"
 type issueRenderer struct {
 	sources *sourceFiles
 	paths   relPaths
+	links   links
 	msg     []byte
 	color   bool
 }
@@ -42,9 +43,10 @@ func newIssueRenderer(src *sourceFiles, cwd string, noColor bool) issueRenderer 
 }
 
 // prettyFormat is the format for people. noColor: the output is a file.
-func prettyFormat(r *report, noColor bool) format {
+func prettyFormat(r *report, noColor bool, style *linkStyle) format {
 	return format{issues: func(src *sourceFiles) issueAppender {
 		w := newIssueRenderer(src, r.cwd, noColor)
+		w.links = links{style: style, base: r.cwd}
 
 		return func(c *chunk, issue *rules.Issue) {
 			w.msg = rules.AppendMessage(w.msg[:0], issue)
@@ -90,7 +92,10 @@ func (r *issueRenderer) appendIssue(buf []byte, issue *rules.Issue, msg string) 
 	buf = append(buf, ' ')
 	buf = r.paint(buf, "•", render.Gray)
 	buf = append(buf, ' ')
-	buf = r.paint(buf, ruleOut(issue.ID).name, render.Gray)
+	rule := ruleOut(issue.ID)
+	buf = r.links.openRule(buf, rule)
+	buf = r.paint(buf, rule.name, render.Gray)
+	buf = r.links.close(buf)
 
 	buf = r.open(buf, render.Gray)
 	buf = append(buf, " ("...)
@@ -111,6 +116,7 @@ func (r *issueRenderer) appendIssue(buf []byte, issue *rules.Issue, msg string) 
 	}
 
 	buf = append(buf, '\n')
+	buf = r.links.openPath(buf, issue.Path, int(issue.Line), start)
 	buf = r.paint(buf, r.paths.of(issue.Path), render.Gray)
 	buf = append(buf, ':')
 	buf = r.open(buf, render.Gray)
@@ -118,6 +124,7 @@ func (r *issueRenderer) appendIssue(buf []byte, issue *rules.Issue, msg string) 
 	buf = append(buf, ':')
 	buf = strconv.AppendInt(buf, int64(start), 10)
 	buf = r.close(buf, render.Gray)
+	buf = r.links.close(buf)
 	buf = append(buf, '\n', '\n')
 
 	// A fixed issue describes code that is gone; a frame of today's file would mislead.

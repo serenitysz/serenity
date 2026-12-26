@@ -31,9 +31,10 @@ const sarifSchemaURI = "https://json.schemastore.org/sarif-2.1.0.json"
 // ---- concise ----
 
 // conciseFormat prints one `path:line:col: severity rule: message` line per unfixed issue.
-func conciseFormat(r *report) format {
+func conciseFormat(r *report, style *linkStyle) format {
 	return format{issues: func(*sourceFiles) issueAppender {
 		paths := relPaths{base: r.cwd}
+		link := links{style: style, base: r.cwd}
 
 		return func(c *chunk, issue *rules.Issue) {
 			if issue.WasFixed() {
@@ -41,16 +42,21 @@ func conciseFormat(r *report) format {
 			}
 
 			start, _ := issueSpan(issue)
+			rule := ruleOut(issue.ID)
 
-			buf := append(c.buf, paths.of(issue.Path)...)
+			buf := link.openPath(c.buf, issue.Path, int(issue.Line), start)
+			buf = append(buf, paths.of(issue.Path)...)
 			buf = append(buf, ':')
 			buf = strconv.AppendUint(buf, uint64(issue.Line), 10)
 			buf = append(buf, ':')
 			buf = strconv.AppendInt(buf, int64(start), 10)
+			buf = link.close(buf)
 			buf = append(buf, ": "...)
 			buf = append(buf, issue.Severity.Name()...)
 			buf = append(buf, ' ')
-			buf = append(buf, ruleOut(issue.ID).name...)
+			buf = link.openRule(buf, rule)
+			buf = append(buf, rule.name...)
+			buf = link.close(buf)
 			buf = append(buf, ": "...)
 			from := len(buf)
 			buf = rules.AppendMessage(buf, issue)

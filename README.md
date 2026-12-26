@@ -278,6 +278,14 @@ serenity init --interactive
   <code>NO_COLOR</code>, <code>FORCE_COLOR</code> and <code>--no-color</code>.
 </p>
 
+<p>
+  In a terminal with hyperlinks, <code>pretty</code> and <code>concise</code> link
+  each rule to its page and each path to the file. Set <code>SERENITY_EDITOR</code> to
+  <code>vscode</code>, <code>cursor</code>, <code>zed</code> or <code>idea</code> to open
+  files in that editor, at the line. <code>SERENITY_HYPERLINKS=0</code> turns links off
+  and <code>1</code> turns them on.
+</p>
+
 </div>
 
 ```sh
