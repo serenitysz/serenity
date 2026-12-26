@@ -126,6 +126,7 @@ func (l *Linter) fixFile(pkg parsedPackage, f *fixed) error {
 	runner := rules.Runner{
 		File:         file,
 		Src:          pkg.pkgSrcs[f.index],
+		Package:      pkg.pkgFiles,
 		Fset:         fset,
 		Cfg:          l.Config,
 		Unsafe:       l.Unsafe,

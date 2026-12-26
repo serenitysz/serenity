@@ -19,7 +19,7 @@ func (d *NoDeferInLoopRule) Targets() []ast.Node {
 }
 
 func (d *NoDeferInLoopRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.LoopDepth == 0 || runner.Stopped() {
+	if runner.LoopDepth == 0 || runner.Stopped() || leavesLoops(runner) {
 		return
 	}
 

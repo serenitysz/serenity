@@ -22,7 +22,7 @@ func (r *ErrorNotWrappedRule) Targets() []ast.Node {
 
 // Run flags `return err` in a function whose only result is error. It needs no type
 // information: such a return compiles only when err is assignable to error, so wrapping it in
-// fmt.Errorf always type-checks.
+// fmt.Errorf always type-checks. An error that the function made or already wrapped needs none.
 //
 // The fix needs --unsafe. Wrapping changes the error's identity, so a caller comparing it
 // with == (io.EOF is the classic case) behaves differently. It is offered only where the
@@ -44,7 +44,7 @@ func (r *ErrorNotWrappedRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	if runner.Stopped() {
+	if runner.Stopped() || !returnsForeignError(runner.Stack, ident.Name) {
 		return
 	}
 

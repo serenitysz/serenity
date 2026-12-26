@@ -14,7 +14,7 @@ func punctuated(err error) error {
 }
 
 func both(name string) (int, error) {
-	return 0, fmt.Errorf("Unknown user %q?!", name) // want `error message "Unknown user %q?!" in function "both" should start with a lowercase letter and should not end with punctuation`
+	return 0, fmt.Errorf("Unknown user %q!!", name) // want `error message "Unknown user %q!!" in function "both" should start with a lowercase letter and should not end with punctuation`
 }
 
 // The fix keeps the quotes and escapes as written.

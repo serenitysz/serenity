@@ -50,10 +50,20 @@ func isBoolAt(stack []ast.Node, expr ast.Expr, depth int) bool {
 	return false
 }
 
-// identIsBool finds the declaration ident refers to by walking the scopes around it outwards,
-// the way Go scoping does, and reports whether it gives ident type bool. It answers false when
-// the declaration is not in the file or its type cannot be told without type checking.
+// identIsBool reports whether the declaration ident refers to gives it type bool. It answers
+// false when the declaration is not in the file or its type cannot be told without type
+// checking.
 func identIsBool(stack []ast.Node, ident *ast.Ident, depth int) bool {
+	d, at := findDeclaration(stack, ident)
+
+	return d != nil && d.isBool(stack[:at+1], depth)
+}
+
+// findDeclaration finds the declaration ident refers to by walking the scopes around it
+// outwards, the way Go scoping does, and the index in stack of the node it is in. It returns
+// nil when the declaration is not in the file, and an empty one when it says nothing of the
+// type.
+func findDeclaration(stack []ast.Node, ident *ast.Ident) (*declaration, int) {
 	name, use := ident.Name, ident.Pos()
 
 	for i := len(stack) - 1; i >= 0; i-- {
@@ -78,14 +88,18 @@ func identIsBool(stack []ast.Node, ident *ast.Ident, depth int) bool {
 			if d = declarationBefore(n.Init, name, use); d == nil {
 				// The symbol of switch v := x.(type) has a different type in each clause.
 				if declaresName(n.Assign, name) && n.Assign.End() <= use {
-					return false
+					return &declaration{}, i
 				}
 			}
 		case *ast.RangeStmt:
 			// Range variables are in scope only inside the body.
 			if n.Tok == token.DEFINE && n.Body != nil && n.Body.Pos() <= use &&
 				(isNamed(n.Key, name) || isNamed(n.Value, name)) {
-				return false
+				if isNamed(n.Value, name) {
+					return &declaration{element: n.X}, i
+				}
+
+				return &declaration{}, i
 			}
 		case *ast.FuncDecl:
 			d = declarationInFields(name, n.Recv, n.Type.TypeParams, n.Type.Params, n.Type.Results)
@@ -96,11 +110,11 @@ func identIsBool(stack []ast.Node, ident *ast.Ident, depth int) bool {
 		}
 
 		if d != nil {
-			return d.isBool(stack[:i+1], depth)
+			return d, i
 		}
 	}
 
-	return false
+	return nil, 0
 }
 
 // declaration is what a name was declared with: an explicit type, or the value it was
@@ -110,6 +124,10 @@ type declaration struct {
 	typ     ast.Expr
 	value   ast.Expr
 	commaOk bool
+	// first is the right side that gives several values, when the name takes the first one, and
+	// element what a range loop goes over, when the name takes its elements. Neither tells
+	// that the type is bool.
+	first, element ast.Expr
 }
 
 func (d *declaration) isBool(stack []ast.Node, depth int) bool {
@@ -176,7 +194,12 @@ func declarationIn(stmt ast.Stmt, name string) *declaration {
 			}
 
 			// v, ok := m[k], x.(T) or <-ch: the second value is an untyped bool.
-			return &declaration{commaOk: i == 1 && len(s.Lhs) == commaOkValues && len(s.Rhs) == 1 && isCommaOk(s.Rhs[0])}
+			d := &declaration{commaOk: i == 1 && len(s.Lhs) == commaOkValues && len(s.Rhs) == 1 && isCommaOk(s.Rhs[0])}
+			if i == 0 {
+				d.first = s.Rhs[0]
+			}
+
+			return d
 		}
 
 	case *ast.LabeledStmt:

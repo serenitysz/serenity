@@ -17,23 +17,28 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// lintPackage lints files, a package or one file alone, through the cache when it is on, and
-// returns their issues in output order, in dst when they fit, and whether the cache had them.
-// path names them there.
-func (l *Linter) lintPackage(path string, files []string, first *firstIssues, dst []rules.Issue) (
-	issues []rules.Issue, cached bool, err error,
-) {
+// linted is a package's issues, in output order.
+type linted struct {
+	issues []rules.Issue
+	// sources are the files that were parsed. There are none in a run that fixes files, or
+	// when the cache had the issues.
+	sources Sources
+	cached  bool
+}
+
+// lintPackage lints files, a package or one file alone, through the cache when it is on. path
+// names them there. The issues are in dst when they fit.
+func (l *Linter) lintPackage(path string, files []string, first *firstIssues, dst []rules.Issue) (linted, error) {
 	if l.Cache.enabledForRun() {
 		if inputs, err := probePackageInputs(files); err == nil {
 			if issues, ok := l.Cache.load(path, inputs, dst); ok {
 				first.addAll(issues)
-				return issues, true, nil
+				return linted{issues: issues, cached: true}, nil
 			}
 
 			// A file that cannot be read is reported below, like one that does not parse.
 			if loadPackageSources(inputs) == nil {
-				issues, err = l.lintInputs(path, inputs, first)
-				return issues, false, err
+				return l.lintInputs(path, inputs, first, dst)
 			}
 		}
 	}
@@ -41,23 +46,25 @@ func (l *Linter) lintPackage(path string, files []string, first *firstIssues, ds
 	pkg, parseIssues := l.parsePackage(files, first)
 	first.addAll(parseIssues)
 
-	issues = l.analyzePackage(&pkg, first)
-	if l.mutating {
-		issues, _, _, err = l.applyFixes(pkg, issues)
+	issues := l.analyzePackage(&pkg, first, dst)
+	if !l.mutating {
+		return linted{issues: inOutputOrder(parseIssues, issues), sources: pkg.sources()}, nil
 	}
 
-	return inOutputOrder(parseIssues, issues), false, err
+	issues, _, _, err := l.applyFixes(pkg, issues)
+
+	return linted{issues: inOutputOrder(parseIssues, issues)}, err
 }
 
 // lintInputs lints a package the cache has no answer for and stores its issues. It always lints
 // the whole package, even under a limit, so the entry it stores answers any later run.
-func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssues) ([]rules.Issue, error) {
+func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssues, dst []rules.Issue) (linted, error) {
 	pkg, parseIssues := l.parsePackageInputs(inputs, first)
 	if len(pkg.pkgFiles)+len(pkg.generated)+len(parseIssues) == 0 {
-		return nil, nil // the limit excluded it
+		return linted{}, nil // the limit excluded it
 	}
 
-	issues := l.analyzePackage(&pkg, nil)
+	issues := l.analyzePackage(&pkg, nil, dst)
 	left := issues
 
 	var err error
@@ -71,21 +78,29 @@ func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssu
 		}
 	}
 
-	// A package with a file that does not parse is never cached.
-	if err == nil && len(parseIssues) == 0 {
-		l.Cache.save(path, inputs, left)
+	// A package with a file that does not parse is never cached, nor is one that needed a file
+	// that could not be read.
+	if err == nil && len(parseIssues) == 0 && (pkg.others == nil || !pkg.others.incomplete) {
+		l.Cache.save(path, inputs, pkg.others, left)
 	}
 
-	issues = inOutputOrder(parseIssues, issues)
-	first.addAll(issues)
+	out := linted{issues: inOutputOrder(parseIssues, issues)}
+	first.addAll(out.issues)
 
-	return issues, err
+	if !l.mutating {
+		out.sources = pkg.sources()
+	}
+
+	return out, err
 }
 
 // inOutputOrder joins the issues of a package. They are already in order unless a file did not
 // parse or was fixed.
 func inOutputOrder(parseIssues, issues []rules.Issue) []rules.Issue {
-	issues = append(parseIssues, issues...)
+	if len(parseIssues) > 0 {
+		issues = append(parseIssues, issues...)
+	}
+
 	if !slices.IsSortedFunc(issues, compareIssues) {
 		slices.SortFunc(issues, compareIssues)
 	}
@@ -102,13 +117,13 @@ func compareIssues(a, b rules.Issue) int {
 	return rules.ComparePosition(&a, &b)
 }
 
-// analyzePackage lints pkg with the linter's rules, without fixes.
-func (l *Linter) analyzePackage(pkg *parsedPackage, first *firstIssues) []rules.Issue {
+// analyzePackage lints pkg with the linter's rules, without fixes, as Analyze does.
+func (l *Linter) analyzePackage(pkg *parsedPackage, first *firstIssues, dst []rules.Issue) []rules.Issue {
 	params := AnalysisParams{parsedPackage: *pkg, rules: l.ActiveRules, first: first}
-	params.candidates = l.buildConstCandidates(params)
+	params.candidates, pkg.others = findConstCandidates(params)
 	pkg.candidates = params.candidates
 
-	return l.Analyze(params)
+	return l.Analyze(params, dst)
 }
 
 // refreshInputs updates the inputs of the files that fixes rewrote. paths are those of the
@@ -203,6 +218,7 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte, first *firstIssues)
 	}
 
 	pkg := newParsedPackage(fset, n)
+	pkg.paths = paths
 	var parseIssues []rules.Issue
 
 	for i, path := range paths {
@@ -227,20 +243,27 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte, first *firstIssues)
 // finish last with a single worker.
 const parallelPackageBytes = 1 << 20
 
-// forEachLargestFirst calls fn for 0..n-1 on up to l.Workers goroutines, starting with the
-// largest items so a big file does not end up alone at the tail. It runs inline for small
-// packages, one item or one worker.
-func (l *Linter) forEachLargestFirst(n int, size func(int) int, fn func(int)) {
-	workers := min(l.Workers, n)
+// splits reports whether n items are worth more than one goroutine. Small packages gain
+// nothing: the other workers are busy with other packages, and extra goroutines only add
+// contention and live memory.
+func (l *Linter) splits(n int, size func(int) int) bool {
+	if min(l.Workers, n) <= 1 {
+		return false
+	}
 
 	total := 0
 	for i := 0; i < n && total < parallelPackageBytes; i++ {
 		total += size(i)
 	}
 
-	// Small packages gain nothing: the other workers are busy with other packages, and extra
-	// goroutines only add contention and live memory.
-	if workers <= 1 || total < parallelPackageBytes {
+	return total >= parallelPackageBytes
+}
+
+// forEachLargestFirst calls fn for 0..n-1 on up to l.Workers goroutines, starting with the
+// largest items so a big file does not end up alone at the tail. It runs inline for small
+// packages, one item or one worker.
+func (l *Linter) forEachLargestFirst(n int, size func(int) int, fn func(int)) {
+	if !l.splits(n, size) {
 		for i := range n {
 			fn(i)
 		}
@@ -255,7 +278,7 @@ func (l *Linter) forEachLargestFirst(n int, size func(int) int, fn func(int)) {
 
 	sort.SliceStable(order, func(a, b int) bool { return size(order[a]) > size(order[b]) })
 
-	parallel.For(workers, n, func(k int) { fn(order[k]) })
+	parallel.For(min(l.Workers, n), n, func(k int) { fn(order[k]) })
 }
 
 // parseFile parses one file from its source, with its comments only when they matter: a

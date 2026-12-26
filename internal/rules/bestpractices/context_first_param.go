@@ -39,6 +39,11 @@ func (c *ContextFirstRule) Run(runner *rules.Runner, node ast.Node) {
 		first++
 	}
 
+	// A test helper takes its *testing.T first, then the context.
+	if first == 0 && isTestType(params[0].Type) {
+		first = 1
+	}
+
 	for i := first + 1; i < len(params); i++ {
 		if isContextType(params[i].Type) {
 			c.report(runner, fn, i)
@@ -87,13 +92,18 @@ func (c *ContextFirstRule) report(runner *rules.Runner, fn *ast.FuncDecl, first 
 func reorderContextParams(runner *rules.Runner, params []*ast.Field) []*ast.Field {
 	reordered := make([]*ast.Field, 0, len(params))
 
-	for _, param := range params {
+	rest := params
+	if isTestType(params[0].Type) {
+		reordered, rest = append(reordered, params[0]), params[1:]
+	}
+
+	for _, param := range rest {
 		if isContextType(param.Type) {
 			reordered = append(reordered, param)
 		}
 	}
 
-	for _, param := range params {
+	for _, param := range rest {
 		if !isContextType(param.Type) {
 			reordered = append(reordered, param)
 		}
@@ -143,6 +153,22 @@ func hasComment(runner *rules.Runner, list *ast.FieldList) bool {
 	src := runner.Src[file.Offset(list.Opening):file.Offset(list.Closing)]
 
 	return bytes.Contains(src, []byte("//")) || bytes.Contains(src, []byte("/*"))
+}
+
+// isTestType reports *testing.T and its like, and testing.TB.
+func isTestType(expr ast.Expr) bool {
+	if star, ok := expr.(*ast.StarExpr); ok {
+		expr = star.X
+	}
+
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+
+	pkg, ok := sel.X.(*ast.Ident)
+
+	return ok && pkg.Name == "testing"
 }
 
 func isContextType(expr ast.Expr) bool {

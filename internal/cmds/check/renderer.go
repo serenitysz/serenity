@@ -31,20 +31,20 @@ const ellipsis = "…"
 // issueRenderer writes the pretty format. Every byte is appended into one buffer, so a block
 // costs no allocation beyond the buffer's growth.
 type issueRenderer struct {
-	sources sourceFiles
+	sources *sourceFiles
 	paths   relPaths
 	msg     []byte
 	color   bool
 }
 
-func newIssueRenderer(cwd string, noColor bool) issueRenderer {
-	return issueRenderer{paths: relPaths{base: cwd}, color: !render.NoColor(noColor)}
+func newIssueRenderer(src *sourceFiles, cwd string, noColor bool) issueRenderer {
+	return issueRenderer{sources: src, paths: relPaths{base: cwd}, color: !render.NoColor(noColor)}
 }
 
 // prettyFormat is the format for people. noColor: the output is a file.
 func prettyFormat(r *report, noColor bool) format {
-	return format{issues: func() issueAppender {
-		w := newIssueRenderer(r.cwd, noColor)
+	return format{issues: func(src *sourceFiles) issueAppender {
+		w := newIssueRenderer(src, r.cwd, noColor)
 
 		return func(c *chunk, issue *rules.Issue) {
 			w.msg = rules.AppendMessage(w.msg[:0], issue)

@@ -11,7 +11,7 @@ func (l *Linter) collect(targets ...string) ([]rules.Issue, error) {
 	var all []rules.Issue
 
 	err := l.Run(targets, func() Renderer {
-		return func(issues []rules.Issue) func() error {
+		return func(issues []rules.Issue, _ Sources) func() error {
 			kept := append([]rules.Issue(nil), issues...)
 
 			return func() error {

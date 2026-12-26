@@ -6,7 +6,14 @@ import (
 	"slices"
 )
 
-// buildConstCandidates finds variables declared with a literal and never changed afterwards,
+// buildConstCandidates returns the variables that could be constants: see findConstCandidates.
+func (l *Linter) buildConstCandidates(params AnalysisParams) map[*ast.Ident]struct{} {
+	candidates, _ := findConstCandidates(params)
+
+	return candidates
+}
+
+// findConstCandidates finds variables declared with a literal and never changed afterwards,
 // for always-prefer-const.
 //
 // It resolves names itself, in one walk per file, instead of asking the parser to resolve
@@ -16,9 +23,13 @@ import (
 // name. A name it cannot resolve is a package-level one, possibly declared in another file,
 // and a change through it marks every package-level candidate of that name. That also covers
 // files of different platforms that each declare the variable.
-func (l *Linter) buildConstCandidates(params AnalysisParams) map[*ast.Ident]struct{} {
+//
+// others are the files of the directory, not in params, that the answer took, if any.
+func findConstCandidates(params AnalysisParams) (
+	candidates map[*ast.Ident]struct{}, others *otherFiles,
+) {
 	if params.rules == nil || !params.rules.NeedsConstAnalysis || len(params.pkgFiles) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	w := constWalker{}
@@ -32,24 +43,33 @@ func (l *Linter) buildConstCandidates(params AnalysisParams) map[*ast.Ident]stru
 	}
 
 	if len(w.cands) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	out := make(map[*ast.Ident]struct{}, len(w.cands))
+	linked := linknames(params)
 
 	for i := range w.cands {
 		c := &w.cands[i]
-		if c.mutated {
+		if c.packageLevel {
+			c.uses |= w.pkgUses[c.ident.Name]
+		}
+
+		if !c.allows(c.uses) {
 			continue
 		}
 
 		if c.packageLevel {
-			if _, ok := w.pkgMutated[c.ident.Name]; ok {
+			// A generated file is not parsed, so any use of the name there may change it.
+			if _, ok := linked[c.ident.Name]; ok || usesName(params.generated, c.ident.Name) {
 				continue
 			}
 
-			// A generated file is not parsed, so any use of the name there may change it.
-			if usesName(params.generated, c.ident.Name) {
+			if others == nil {
+				others = readOtherFiles(params.paths)
+			}
+
+			if others.mayUse(c.ident.Name) {
 				continue
 			}
 		}
@@ -62,15 +82,16 @@ func (l *Linter) buildConstCandidates(params AnalysisParams) map[*ast.Ident]stru
 		out[c.ident] = struct{}{}
 	}
 
-	return out
+	return out, others
 }
 
 // constCand is a variable declared with a literal value.
 type constCand struct {
 	ident        *ast.Ident
+	value        *ast.BasicLit
 	typ          ast.Expr // as declared, nil without one
 	packageLevel bool
-	mutated      bool
+	uses         constUse
 }
 
 // constDecl is a declaration in scope that may matter: a candidate (cand >= 0) or a name that
@@ -84,11 +105,11 @@ type constDecl struct {
 type constWalker struct {
 	cands []constCand
 
-	// pkgNames holds the names of package-level candidates; pkgMutated the ones of them
-	// changed through an unresolved identifier.
-	pkgNames   map[string]struct{}
-	pkgMutated map[string]struct{}
-	pkgCands   map[*ast.Ident]int32
+	// pkgNames holds the names of package-level candidates; pkgUses how unresolved
+	// identifiers use them.
+	pkgNames map[string]struct{}
+	pkgUses  map[string]constUse
+	pkgCands map[*ast.Ident]int32
 
 	decls []constDecl
 	scope int32
@@ -113,11 +134,12 @@ func (w *constWalker) collectPackageCandidates(file *ast.File) {
 			for i, name := range vs.Names {
 				// Other packages can assign an exported variable, and the analysis sees one
 				// package; the linker's -X flag also sets such variables, but never constants.
-				if !isLiteralValue(vs, i) || name.Name == "_" || name.IsExported() {
+				value := literalValue(vs, i)
+				if value == nil || name.Name == "_" || name.IsExported() {
 					continue
 				}
 
-				w.cands = append(w.cands, constCand{ident: name, typ: vs.Type, packageLevel: true})
+				w.cands = append(w.cands, constCand{ident: name, value: value, typ: vs.Type, packageLevel: true})
 
 				if w.pkgCands == nil {
 					w.pkgCands = make(map[*ast.Ident]int32, packageVarsHint)
@@ -138,14 +160,15 @@ func (w *constWalker) collectPackageCandidates(file *ast.File) {
 // packageVarsHint is how many package-level variables a package usually declares.
 const packageVarsHint = 8
 
-func isLiteralValue(vs *ast.ValueSpec, i int) bool {
+// literalValue returns the literal that gives the i-th name of vs its value, or nil.
+func literalValue(vs *ast.ValueSpec, i int) *ast.BasicLit {
 	if i >= len(vs.Values) {
-		return false
+		return nil
 	}
 
-	_, ok := vs.Values[i].(*ast.BasicLit)
+	lit, _ := vs.Values[i].(*ast.BasicLit)
 
-	return ok
+	return lit
 }
 
 // isTypeParam reports whether typ is a type parameter of the function being walked, or of its
@@ -247,32 +270,35 @@ func (w *constWalker) declare(id *ast.Ident) {
 	w.decls = append(w.decls, constDecl{name: id.Name, scope: w.scope, cand: -1})
 }
 
-func (w *constWalker) declareCandidate(id *ast.Ident, typ ast.Expr) {
-	w.cands = append(w.cands, constCand{ident: id, typ: typ})
+func (w *constWalker) declareCandidate(id *ast.Ident, value *ast.BasicLit, typ ast.Expr) {
+	w.cands = append(w.cands, constCand{ident: id, value: value, typ: typ})
 	w.decls = append(w.decls, constDecl{name: id.Name, scope: w.scope, cand: int32(len(w.cands) - 1)})
 }
 
 // mutate records that id may be changed: assigned, incremented, addressed or used as the
 // receiver of a method, which takes its address when the method has a pointer receiver.
-func (w *constWalker) mutate(id *ast.Ident) {
+func (w *constWalker) mutate(id *ast.Ident) { w.use(id, usedChanged) }
+
+// use records one way id is used.
+func (w *constWalker) use(id *ast.Ident, how constUse) {
 	if len(w.decls) == 0 && !w.isPackageName(id.Name) {
 		return
 	}
 
 	if i := w.lookup(id.Name); i >= 0 {
 		if c := w.decls[i].cand; c >= 0 {
-			w.cands[c].mutated = true
+			w.cands[c].uses |= how
 		}
 
 		return
 	}
 
 	if w.isPackageName(id.Name) {
-		if w.pkgMutated == nil {
-			w.pkgMutated = make(map[string]struct{}, packageVarsHint)
+		if w.pkgUses == nil {
+			w.pkgUses = make(map[string]constUse, packageVarsHint)
 		}
 
-		w.pkgMutated[id.Name] = struct{}{}
+		w.pkgUses[id.Name] |= how
 	}
 }
 
@@ -488,8 +514,9 @@ func (w *constWalker) declStmt(s *ast.DeclStmt) {
 			w.exprs(sp.Values)
 
 			for i, name := range sp.Names {
-				if gen.Tok == token.VAR && name.Name != "_" && isLiteralValue(sp, i) && !w.isTypeParam(sp.Type) {
-					w.declareCandidate(name, sp.Type)
+				value := literalValue(sp, i)
+				if gen.Tok == token.VAR && name.Name != "_" && value != nil && !w.isTypeParam(sp.Type) {
+					w.declareCandidate(name, value, sp.Type)
 					continue
 				}
 
@@ -625,11 +652,7 @@ func (w *constWalker) expr(expr ast.Expr) {
 	case nil, *ast.Ident, *ast.BasicLit:
 
 	case *ast.UnaryExpr:
-		if e.Op == token.AND {
-			w.mutateExpr(e.X)
-			return
-		}
-		w.expr(e.X)
+		w.unary(e)
 
 	case *ast.SelectorExpr:
 		if id, ok := e.X.(*ast.Ident); ok {
@@ -639,10 +662,12 @@ func (w *constWalker) expr(expr ast.Expr) {
 		w.expr(e.X)
 
 	case *ast.BinaryExpr:
+		w.binary(e)
 		w.expr(e.X)
 		w.expr(e.Y)
 
 	case *ast.CallExpr:
+		w.conversion(e)
 		w.expr(e.Fun)
 		w.exprs(e.Args)
 

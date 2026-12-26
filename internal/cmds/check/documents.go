@@ -16,8 +16,8 @@ type format struct {
 	open  func(buf []byte) []byte
 	close func(buf []byte) []byte
 	// issues returns a function that appends one issue. Each goroutine has its own, for its
-	// scratch state.
-	issues func() issueAppender
+	// scratch state, and one src for all its formats.
+	issues func(src *sourceFiles) issueAppender
 	// complete fills in what only the order of the output tells, just before a chunk is written.
 	complete func(c *chunk)
 	// separated: every issue starts with a comma, which the first one drops.
@@ -80,12 +80,15 @@ func newFormat(rep *report, spec outputSpec) format {
 // newRenderer returns a goroutine's renderer. It appends the issues to one chunk per format,
 // and the function it returns adds them to the report and writes the chunks.
 func (d *documents) newRenderer() linter.Renderer {
+	src := new(sourceFiles)
 	appenders := make([]issueAppender, len(d.docs))
 	for i, doc := range d.docs {
-		appenders[i] = doc.issues()
+		appenders[i] = doc.issues(src)
 	}
 
-	return func(issues []rules.Issue) func() error {
+	return func(issues []rules.Issue, sources linter.Sources) func() error {
+		src.use(sources)
+
 		found := count(issues, d.report.failOn)
 		rendered := make([]*chunk, len(appenders))
 		pool := &chunks[bits.Len(uint(len(issues)))]
