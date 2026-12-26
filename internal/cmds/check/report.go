@@ -2,7 +2,6 @@ package check
 
 import (
 	"bytes"
-	"cmp"
 	"io"
 	"math"
 	"os"
@@ -83,47 +82,13 @@ func newReport(issues []rules.Issue, failOn rules.FailOn, maxIssues int, writeMo
 	return r
 }
 
-// comparePosition orders issues of one file: line, column, rule id, then every other field
-// so the order is total and never depends on worker timing.
-func comparePosition(a, b *rules.Issue) int {
-	if c := cmp.Compare(a.Line, b.Line); c != 0 {
-		return c
-	}
-
-	if c := cmp.Compare(a.Column, b.Column); c != 0 {
-		return c
-	}
-
-	if c := cmp.Compare(a.ID, b.ID); c != 0 {
-		return c
-	}
-
-	if c := cmp.Compare(a.Severity, b.Severity); c != 0 {
-		return c
-	}
-
-	if c := strings.Compare(a.ArgStr1, b.ArgStr1); c != 0 {
-		return c
-	}
-
-	if c := cmp.Compare(a.ArgInt1, b.ArgInt1); c != 0 {
-		return c
-	}
-
-	if c := cmp.Compare(a.ArgInt2, b.ArgInt2); c != 0 {
-		return c
-	}
-
-	return cmp.Compare(a.Flags, b.Flags)
-}
-
 // fileRun is a stretch of issues that share a path.
 type fileRun struct {
 	path       string
 	start, end int
 }
 
-// sortIssues orders issues by path, then by comparePosition, and returns the sorted slice.
+// sortIssues orders issues by path, then by rules.ComparePosition, and returns the sorted slice.
 //
 // The linter already emits each file's issues together, mostly in source order, so it sorts
 // whole runs of one file by path and each run by position, instead of comparing paths
@@ -158,7 +123,7 @@ func sortIssues(issues []rules.Issue) []rules.Issue {
 
 	if inOrder {
 		for _, run := range runs {
-			sortRun(issues[run.start:run.end])
+			rules.SortByPosition(issues[run.start:run.end])
 		}
 
 		return issues
@@ -181,20 +146,11 @@ func sortIssues(issues []rules.Issue) []rules.Issue {
 			out = append(out, issues[run.start:run.end]...)
 		}
 
-		sortRun(out[from:])
+		rules.SortByPosition(out[from:])
 		i = j
 	}
 
 	return out
-}
-
-func sortRun(run []rules.Issue) {
-	for i := 1; i < len(run); i++ {
-		if comparePosition(&run[i-1], &run[i]) > 0 {
-			slices.SortFunc(run, func(a, b rules.Issue) int { return comparePosition(&a, &b) })
-			return
-		}
-	}
 }
 
 func (r *report) total() int {

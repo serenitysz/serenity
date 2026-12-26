@@ -315,7 +315,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 		var issues []rules.Issue
 		for range b.N {
 			var ok bool
-			issues, ok = fixture.store.load(clonePackageInputs(fixture.probedInputs), 0)
+			issues, ok = fixture.store.load(clonePackageInputs(fixture.probedInputs))
 			if !ok {
 				b.Fatal("expected cache hit")
 			}
@@ -323,28 +323,6 @@ func BenchmarkCacheMatrix(b *testing.B) {
 
 		if len(issues) == 0 {
 			b.Fatal("expected issues from cache")
-		}
-
-		b.StopTimer()
-		reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: len(fixture.probedInputs), packages: 1, issues: len(issues)})
-	})
-
-	b.Run("load-hot/limit-32", func(b *testing.B) {
-		b.ReportAllocs()
-		b.SetBytes(int64(len(fixture.data)))
-		b.ResetTimer()
-
-		var issues []rules.Issue
-		for range b.N {
-			var ok bool
-			issues, ok = fixture.store.load(clonePackageInputs(fixture.probedInputs), 32)
-			if !ok {
-				b.Fatal("expected cache hit")
-			}
-		}
-
-		if len(issues) != 32 {
-			b.Fatalf("expected 32 cached issues, got %d", len(issues))
 		}
 
 		b.StopTimer()
@@ -359,7 +337,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 		var issues []rules.Issue
 		for range b.N {
 			var ok bool
-			issues, ok = decodeCachedIssues(fixture.data, fixture.header, fixture.probedInputs, 0)
+			issues, ok = decodeCachedIssues(fixture.data, fixture.header, fixture.probedInputs)
 			if !ok {
 				b.Fatal("expected decode success")
 			}
@@ -367,28 +345,6 @@ func BenchmarkCacheMatrix(b *testing.B) {
 
 		if len(issues) == 0 {
 			b.Fatal("expected decoded issues")
-		}
-
-		b.StopTimer()
-		reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: len(fixture.probedInputs), packages: 1, issues: len(issues)})
-	})
-
-	b.Run("decode/limit-32", func(b *testing.B) {
-		b.ReportAllocs()
-		b.SetBytes(int64(len(fixture.data)))
-		b.ResetTimer()
-
-		var issues []rules.Issue
-		for range b.N {
-			var ok bool
-			issues, ok = decodeCachedIssues(fixture.data, fixture.header, fixture.probedInputs, 32)
-			if !ok {
-				b.Fatal("expected decode success")
-			}
-		}
-
-		if len(issues) != 32 {
-			b.Fatalf("expected 32 decoded issues, got %d", len(issues))
 		}
 
 		b.StopTimer()
@@ -431,12 +387,17 @@ func BenchmarkWalkPackagesMatrix(b *testing.B) {
 					for range b.N {
 						jobCount = 0
 						fileCount = 0
+						run := &packageRun{jobs: make(chan PackageJob, 2*l.Workers)}
 
-						l.walkPackages(corpus.root, nil, func(job PackageJob) bool {
+						go func() {
+							defer close(run.jobs)
+							l.walkPackages(corpus.root, run)
+						}()
+
+						for job := range run.jobs {
 							jobCount++
 							fileCount += len(job.files)
-							return true
-						})
+						}
 					}
 
 					b.StopTimer()
@@ -509,20 +470,14 @@ func prepareAnalyzeFixture(b *testing.B, spec benchmarkCorpusSpec, scenario anal
 		b.Fatalf("loadPackageInputs failed: %v", err)
 	}
 
-	pkg, parseIssues := l.parsePackageInputs(inputs)
+	pkg, parseIssues := l.parsePackageInputs(inputs, nil)
 	if len(parseIssues) > 0 {
 		b.Fatal("expected benchmark package to parse without errors")
 	}
 
 	params := AnalysisParams{
 		parsedPackage: pkg,
-		maxIssues:     scenario.maxIssues,
 		rules:         l.ActiveRules,
-	}
-	if scenario.maxIssues > 0 {
-		params.shouldStop = func(current int) bool {
-			return current >= scenario.maxIssues
-		}
 	}
 
 	byteCount := int64(0)
@@ -546,9 +501,18 @@ func runAnalyzeBenchmark(b *testing.B, fixture analyzeFixture, maxIssues int) {
 
 	expectedIssues := -1
 	for range b.N {
-		issues, err := fixture.linter.Analyze(fixture.params)
+		params := fixture.params
+		if maxIssues > 0 {
+			params.first = newFirstIssues(maxIssues)
+		}
+
+		issues, err := fixture.linter.Analyze(params)
 		if err != nil {
 			b.Fatalf("Analyze failed: %v", err)
+		}
+
+		if maxIssues > 0 {
+			issues = params.first.take()
 		}
 
 		if expectedIssues < 0 {
@@ -580,7 +544,7 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 		b.Fatalf("loadPackageInputs failed: %v", err)
 	}
 
-	pkg, parseIssues := l.parsePackageInputs(loadedInputs)
+	pkg, parseIssues := l.parsePackageInputs(loadedInputs, nil)
 	if len(parseIssues) > 0 {
 		b.Fatal("expected cache benchmark package to parse without errors")
 	}

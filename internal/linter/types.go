@@ -70,10 +70,11 @@ func (p *parsedPackage) add(path string, src []byte, file *ast.File, suppression
 
 type AnalysisParams struct {
 	parsedPackage
-	maxIssues  int
-	autofix    bool
-	shouldStop func(int) bool
-	rules      *ActiveRules
+	autofix bool
+	rules   *ActiveRules
+	// first takes each file's issues in a run with an issue limit, and skips the files past
+	// it. Nil without a limit.
+	first *firstIssues
 }
 
 type ActiveRules struct {
@@ -258,9 +259,5 @@ func (a *ActiveRules) Run(runner *rules.Runner, node ast.Node) {
 func runRules(active []rules.Rule, runner *rules.Runner, node ast.Node) {
 	for _, rule := range active {
 		rule.Run(runner, node)
-
-		if runner.ReachedMax() || (runner.ShouldStop != nil && runner.ShouldStop()) {
-			return
-		}
 	}
 }
