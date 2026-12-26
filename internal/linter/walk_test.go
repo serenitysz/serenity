@@ -1,0 +1,129 @@
+package linter
+
+import (
+	"go/ast"
+	"go/build"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/serenitysz/serenity/internal/rules"
+)
+
+// recordingRules returns rules that record every visit to a node some rule can run on.
+func recordingRules() (*visitRecorder, *ActiveRules) {
+	recorder, active := &visitRecorder{}, &ActiveRules{}
+
+	slots := reflect.ValueOf(active).Elem()
+	for i := range slots.NumField() {
+		if slots.Type().Field(i).Type == reflect.TypeFor[[]rules.Rule]() {
+			slots.Field(i).Set(reflect.ValueOf([]rules.Rule{recorder}))
+		}
+	}
+
+	return recorder, active
+}
+
+// inspectVisits is what runFile must do, written with ast.Inspect and no shortcut.
+func inspectVisits(file *ast.File) []ruleVisit {
+	var visits []ruleVisit
+	var stack []ast.Node
+
+	slots := reflect.TypeFor[ActiveRules]()
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+
+		stack = append(stack, n)
+
+		if _, ok := slots.FieldByName(reflect.TypeOf(n).Elem().Name()); !ok {
+			return true
+		}
+
+		v := ruleVisit{node: n, stack: slices.Clone(stack)}
+		if len(stack) > 1 {
+			v.parent = stack[len(stack)-2]
+		}
+
+		for _, above := range stack {
+			switch a := above.(type) {
+			case *ast.FuncDecl:
+				v.fn, v.loopDepth = functionContextForDecl(a), 0
+			case *ast.FuncLit:
+				v.fn, v.loopDepth = functionContextForLit(a), 0
+			case *ast.ForStmt, *ast.RangeStmt:
+				v.loopDepth++
+			case *ast.GenDecl:
+				if a.Tok == token.CONST {
+					v.constDepth++
+				}
+			}
+		}
+
+		visits = append(visits, v)
+
+		return true
+	})
+
+	return visits
+}
+
+// TestWalkMatchesInspect compares the walk with ast.Inspect: the nodes, their order, their
+// ancestors and the state the rules read. The parser's own tests have the rarest syntax.
+func TestWalkMatchesInspect(t *testing.T) {
+	src := filepath.Join(build.Default.GOROOT, "src")
+	files := 0
+
+	for _, dir := range []string{
+		"go/parser", "go/parser/testdata/resolution", "go/printer/testdata", "go/types", "internal/types/testdata/fixedbugs",
+		"internal/types/testdata/check", "net/http", "reflect", "runtime", "slices",
+	} {
+		entries, err := os.ReadDir(filepath.Join(src, filepath.FromSlash(dir)))
+		if err != nil {
+			t.Logf("skipped: %v", err)
+			continue
+		}
+
+		for _, entry := range entries {
+			path := filepath.Join(src, filepath.FromSlash(dir), entry.Name())
+			if entry.IsDir() || !strings.HasSuffix(path, ".go") {
+				continue
+			}
+
+			file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments|parser.SkipObjectResolution)
+			if err != nil {
+				continue // the linter does not walk it either
+			}
+
+			recorder, active := recordingRules()
+			(&Linter{}).runFile(&rules.Runner{File: file}, file, active)
+
+			want := inspectVisits(file)
+			if len(recorder.visits) != len(want) {
+				t.Fatalf("%s: %d visits, want %d", path, len(recorder.visits), len(want))
+			}
+
+			for i, got := range recorder.visits {
+				w := want[i]
+				if got.node != w.node || got.parent != w.parent || !slices.Equal(got.stack, w.stack) ||
+					got.loopDepth != w.loopDepth || got.constDepth != w.constDepth || !reflect.DeepEqual(got.fn, w.fn) {
+					t.Fatalf("%s: visit %d is\n%+v, want\n%+v", path, i, got, w)
+				}
+			}
+
+			files++
+		}
+	}
+
+	if files < 100 {
+		t.Skipf("only %d files of the standard library found", files)
+	}
+}
