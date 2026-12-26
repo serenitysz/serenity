@@ -32,8 +32,29 @@ const (
 
 // Renderer prepares the output of a few issues, sorted by path and position, and returns the
 // function that writes it. Run creates one per goroutine, so it can keep scratch state, and
-// calls the returned functions one at a time, in output order. It must not keep the issues.
-type Renderer func(issues []rules.Issue) (write func() error)
+// calls the returned functions one at a time, in output order. It must not keep the issues or
+// the sources, which spare it reading the files again. A file may be missing from them.
+type Renderer func(issues []rules.Issue, sources Sources) (write func() error)
+
+// Sources are the files of a package as they were linted, sorted by path.
+type Sources []Source
+
+type Source struct {
+	Path string
+	Data []byte
+	// Lines has the offset of the start of each line.
+	Lines []int
+}
+
+// Find returns the source of the file at path, or nil.
+func (s Sources) Find(path string) *Source {
+	i, ok := slices.BinarySearchFunc(s, path, func(src Source, path string) int { return strings.Compare(src.Path, path) })
+	if !ok {
+		return nil
+	}
+
+	return &s[i]
+}
 
 // run is what the walker, the workers and the writer of one Run share.
 type run struct {
@@ -217,24 +238,24 @@ func (w *worker) lint(job *packageJob) (cached bool) {
 		}
 	}
 
-	issues, cached, err := l.lintPackage(job.path, files, r.first, w.scratch[:0])
+	pkg, err := l.lintPackage(job.path, files, r.first, w.scratch[:0])
 	if err != nil {
 		render.Warnf("%s  %s", job.path, exception.Message(err))
-		return cached
+		return pkg.cached
 	}
 
 	if l.MaxIssues == 0 {
-		w.scratch = issues // with a limit, the chunks keep them
+		w.scratch = pkg.issues // with a limit, the chunks keep them
 	}
 
-	w.renderChunks(job, issues)
+	w.renderChunks(job, pkg.issues, pkg.sources)
 	r.addPending(job.issues)
 
-	return cached
+	return pkg.cached
 }
 
 // renderChunks renders the issues of a job in chunks, some on idle workers when there are many.
-func (w *worker) renderChunks(job *packageJob, issues []rules.Issue) {
+func (w *worker) renderChunks(job *packageJob, issues []rules.Issue, sources Sources) {
 	job.issues = len(issues)
 	job.chunks = make([][]chunk, len(job.starts))
 
@@ -259,7 +280,7 @@ func (w *worker) renderChunks(job *packageJob, issues []rules.Issue) {
 
 			renderChunk := func(render Renderer) {
 				defer rendering.Done()
-				c.write = render(c.issues)
+				c.write = render(c.issues, sources)
 			}
 
 			select {
@@ -334,7 +355,7 @@ func (w *writer) write(s segment) error {
 	for _, c := range s.job.chunks[s.index] {
 		if limit > 0 {
 			if len(c.issues) > w.left {
-				c.write = w.render(c.issues[:w.left])
+				c.write = w.render(c.issues[:w.left], nil)
 			}
 
 			w.left = max(0, w.left-len(c.issues))

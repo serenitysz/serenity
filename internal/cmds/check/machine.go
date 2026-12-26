@@ -1,9 +1,12 @@
 package check
 
 import (
+	"encoding/binary"
 	"io"
+	"math/bits"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -29,7 +32,7 @@ const sarifSchemaURI = "https://json.schemastore.org/sarif-2.1.0.json"
 
 // conciseFormat prints one `path:line:col: severity rule: message` line per unfixed issue.
 func conciseFormat(r *report) format {
-	return format{issues: func() issueAppender {
+	return format{issues: func(*sourceFiles) issueAppender {
 		paths := relPaths{base: r.cwd}
 
 		return func(c *chunk, issue *rules.Issue) {
@@ -79,7 +82,7 @@ func flattenLineBreaks(b []byte) {
 // githubFormat prints a GitHub Actions workflow command per unfixed issue, which GitHub
 // shows as an annotation on the changed file.
 func githubFormat(r *report) format {
-	return format{issues: func() issueAppender {
+	return format{issues: func(*sourceFiles) issueAppender {
 		paths := relPaths{base: r.base}
 		var msg []byte
 
@@ -201,8 +204,8 @@ func jsonFormat(r *report) format {
 
 			return append(buf, `,"diagnostics":[`...)
 		},
-		issues: func() issueAppender {
-			d := jsonDiagnostics{paths: relPaths{base: r.cwd}}
+		issues: func(src *sourceFiles) issueAppender {
+			d := jsonDiagnostics{sources: src, paths: relPaths{base: r.cwd}}
 
 			return func(c *chunk, issue *rules.Issue) { c.buf = d.append(append(c.buf, ",\n"...), issue) }
 		},
@@ -231,26 +234,35 @@ func jsonFormat(r *report) format {
 	}
 }
 
-// jsonDiagnostics appends diagnostics, keeping the last file and a message buffer between them.
+// jsonDiagnostics appends diagnostics, keeping what consecutive ones share: the path, the source
+// line and a message buffer.
 type jsonDiagnostics struct {
-	sources sourceFiles
+	sources *sourceFiles
 	paths   relPaths
 	msg     []byte
+
+	path     string // whose JSON is in jsonPath
+	jsonPath []byte
+
+	line   int    // of path, whose JSON is in source; 0 for none
+	source []byte // empty when the line is left out
 }
 
 func (d *jsonDiagnostics) append(buf []byte, issue *rules.Issue) []byte {
 	rule := ruleOut(issue.ID)
 	start, end := issueSpan(issue)
 
-	buf = append(buf, `{"rule":`...)
-	buf = append(buf, rule.jsonName...)
-	buf = append(buf, `,"id":`...)
+	if issue.Path != d.path || d.jsonPath == nil {
+		d.path, d.line = issue.Path, 0
+		d.jsonPath = appendJSONString(append(d.jsonPath[:0], `","path":`...), d.paths.of(issue.Path))
+		d.jsonPath = append(d.jsonPath, `,"line":`...)
+	}
+
+	buf = append(buf, rule.jsonStart...)
 	buf = strconv.AppendUint(buf, uint64(issue.ID), 10)
 	buf = append(buf, `,"severity":"`...)
 	buf = append(buf, issue.Severity.Name()...)
-	buf = append(buf, `","path":`...)
-	buf = appendJSONString(buf, d.paths.of(issue.Path))
-	buf = append(buf, `,"line":`...)
+	buf = append(buf, d.jsonPath...)
 	buf = strconv.AppendUint(buf, uint64(issue.Line), 10)
 	buf = append(buf, `,"column":`...)
 	buf = strconv.AppendInt(buf, int64(start), 10)
@@ -270,13 +282,24 @@ func (d *jsonDiagnostics) append(buf []byte, issue *rules.Issue) []byte {
 
 	// A fixed issue describes code that is gone, so it has no source line.
 	if !issue.WasFixed() {
-		if line, ok := d.sources.line(issue.Path, int(issue.Line)); ok && len(line) <= maxSourceBytes {
-			buf = append(buf, `,"source":`...)
-			buf = appendJSONString(buf, line)
-		}
+		buf = append(buf, d.sourceField(int(issue.Line))...)
 	}
 
 	return append(buf, '}')
+}
+
+// sourceField returns the field with a line of the file at path, or nothing when the line
+// cannot be read or is too long.
+func (d *jsonDiagnostics) sourceField(n int) []byte {
+	if n != d.line {
+		d.line, d.source = n, d.source[:0]
+
+		if line, ok := d.sources.line(d.path, n); ok && len(line) <= maxSourceBytes {
+			d.source = appendJSONString(append(d.source, `,"source":`...), line)
+		}
+	}
+
+	return d.source
 }
 
 // writeJSONError writes the document a failed run leaves on stdout, so a reader that
@@ -336,16 +359,17 @@ const (
 	typicalReportedRules = 16
 )
 
-// plainJSONWord reports whether 8 bytes need no JSON escaping and are all ASCII: no control
-// character, quote or backslash. It tests the 8 bytes at once (SWAR).
-func plainJSONWord(x uint64) bool {
-	ctrl := (x - swarLo*firstPrintable) & ^x & swarHi
+// specialJSONBytes marks the bytes of x that are not plain JSON text: control characters,
+// quotes, backslashes and anything past ASCII. The lowest bit set belongs to the first one; the
+// bits above it may not be exact. It tests the 8 bytes at once (SWAR).
+func specialJSONBytes(x uint64) uint64 {
+	ctrl := (x - swarLo*firstPrintable) & ^x
 	q := x ^ (swarLo * '"')
-	quote := (q - swarLo) & ^q & swarHi
+	quote := (q - swarLo) & ^q
 	b := x ^ (swarLo * '\\')
-	backslash := (b - swarLo) & ^b & swarHi
+	backslash := (b - swarLo) & ^b
 
-	return (ctrl | quote | backslash | x&swarHi) == 0
+	return (ctrl | quote | backslash | x) & swarHi
 }
 
 // appendEscapedASCII appends the JSON escape of an ASCII byte that cannot appear as is.
@@ -366,55 +390,60 @@ func appendEscapedASCII(buf []byte, c byte) []byte {
 
 // appendJSONString appends s as a JSON string. It escapes quotes, backslashes and control
 // characters, replaces invalid UTF-8 with U+FFFD and escapes U+2028 and U+2029, like
-// encoding/json without HTML escaping. Plain ASCII is copied 8 bytes per step.
+// encoding/json without HTML escaping. Text is copied 8 bytes per step while it is checked.
 func appendJSONString(buf []byte, s string) []byte {
 	buf = append(buf, '"')
-	start := 0
-	i := 0
 
-	for i < len(s) {
-		for i+swarWidth <= len(s) && plainJSONWord(*(*uint64)(unsafe.Pointer(unsafe.StringData(s[i:])))) {
-			i += swarWidth
-		}
+	for len(s) >= swarWidth {
+		buf = slices.Grow(buf, len(s)+maxJSONEscape)
 
-		if i >= len(s) {
-			break
-		}
+		word := binary.LittleEndian.Uint64(unsafe.Slice(unsafe.StringData(s), swarWidth))
+		binary.LittleEndian.PutUint64(buf[len(buf):len(buf)+swarWidth], word)
 
-		c := s[i]
-
-		if c < utf8.RuneSelf {
-			if c >= firstPrintable && c != '"' && c != '\\' {
-				i++
-				continue
-			}
-
-			buf = appendEscapedASCII(append(buf, s[start:i]...), c)
-			i++
-			start = i
-
+		special := specialJSONBytes(word)
+		if special == 0 {
+			buf, s = buf[:len(buf)+swarWidth], s[swarWidth:]
 			continue
 		}
 
-		r, size := utf8.DecodeRuneInString(s[i:])
-
-		switch {
-		case r == utf8.RuneError && size == 1:
-			buf = append(buf, s[start:i]...)
-			buf = append(buf, `\ufffd`...)
-			start = i + size
-		case r == '\u2028' || r == '\u2029':
-			buf = append(buf, s[start:i]...)
-			buf = append(buf, '\\', 'u', '2', '0', '2', hexDigits[r&nibbleMask])
-			start = i + size
-		}
-
-		i += size
+		plain := bits.TrailingZeros64(special) / swarWidth
+		buf, s = appendJSONChar(buf[:len(buf)+plain], s[plain:])
 	}
 
-	buf = append(buf, s[start:]...)
+	for len(s) > 0 {
+		buf, s = appendJSONChar(buf, s)
+	}
 
 	return append(buf, '"')
+}
+
+// maxJSONEscape is the length of the longest escape.
+const maxJSONEscape = len(`\u2028`)
+
+// appendJSONChar appends the first character of s and returns the rest of it.
+func appendJSONChar(buf []byte, s string) (out []byte, rest string) {
+	c := s[0]
+
+	if c < utf8.RuneSelf {
+		if c >= firstPrintable && c != '"' && c != '\\' {
+			return append(buf, c), s[1:]
+		}
+
+		return appendEscapedASCII(buf, c), s[1:]
+	}
+
+	r, size := utf8.DecodeRuneInString(s)
+
+	switch {
+	case r == utf8.RuneError && size == 1:
+		buf = append(buf, `\ufffd`...)
+	case r == '\u2028' || r == '\u2029':
+		buf = append(buf, '\\', 'u', '2', '0', '2', hexDigits[r&nibbleMask])
+	default:
+		buf = append(buf, s[:size]...)
+	}
+
+	return buf, s[size:]
 }
 
 // ---- sarif ----
@@ -432,8 +461,8 @@ func sarifFormat(r *report) format {
 		open: func(buf []byte) []byte {
 			return append(appendSARIFOpening(buf, r.base), `"columnKind":"utf16CodeUnits","results":[`...)
 		},
-		issues: func() issueAppender {
-			results := sarifResults{paths: relPaths{base: r.base}}
+		issues: func(src *sourceFiles) issueAppender {
+			results := sarifResults{cols: utf16Columns{sources: src}, paths: relPaths{base: r.base}}
 
 			return func(c *chunk, issue *rules.Issue) {
 				if !issue.WasFixed() {
@@ -638,7 +667,7 @@ func sarifLevel(s rules.Severity) string {
 // utf16Columns converts 1-based byte columns to 1-based UTF-16 columns. Issues arrive
 // sorted, so it remembers whether the last line was ASCII, where both columns match.
 type utf16Columns struct {
-	sources   sourceFiles
+	sources   *sourceFiles
 	path      string
 	line      int
 	text      string

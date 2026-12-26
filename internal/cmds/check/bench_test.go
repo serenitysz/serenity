@@ -46,7 +46,7 @@ func benchCorpus(b *testing.B) []rules.Issue {
 		cfg := config.GenDefaultConfig(new(bool))
 		config.ApplyRecommended(cfg)
 		benchErr = linter.New(cfg, linter.Options{}).Run([]string{root}, func() linter.Renderer {
-			return func(issues []rules.Issue) func() error {
+			return func(issues []rules.Issue, _ linter.Sources) func() error {
 				kept := slices.Clone(issues)
 
 				return func() error {
@@ -75,7 +75,7 @@ func benchmarkFormat(b *testing.B, f outputFormat) {
 		render := docs.newRenderer()
 
 		for part := range slices.Chunk(issues, 1024) {
-			if err := render(part)(); err != nil {
+			if err := render(part, nil)(); err != nil {
 				b.Fatal(err)
 			}
 		}
