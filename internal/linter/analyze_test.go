@@ -323,7 +323,7 @@ func TestProcessPath_CachePreservesSyntheticIssuePath(t *testing.T) {
 
 	t.Setenv("SERENITY_CACHE_DIR", cacheDir)
 
-	src := `// @serenity-ignore-all no-dot-imports: test
+	src := `// @serenity-ignore-file no-dot-imports: test
 package sample
 
 func keep() {}

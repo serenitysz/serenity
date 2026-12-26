@@ -1,4 +1,4 @@
-// @serenity-ignore-all prefer-inc-dec: covers the whole file
+// @serenity-ignore-file prefer-inc-dec: covers the whole file
 
 package sample
 

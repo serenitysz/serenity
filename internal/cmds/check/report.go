@@ -23,7 +23,14 @@ type report struct {
 	failOn       rules.FailOn
 	writeMode    bool
 	limitReached bool
+	suppressed   int // see suppressedTotal
 	counts
+}
+
+// suppressedTotal returns how many issues comments suppress. ok is false in a run that reached its
+// limit, which did not look at every file.
+func (r *report) suppressedTotal() (n int, ok bool) {
+	return r.suppressed, !r.limitReached
 }
 
 // counts sums up issues.

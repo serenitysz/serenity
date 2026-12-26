@@ -69,7 +69,7 @@ var issueBuffers = sync.Pool{New: func() any { return new([]rules.Issue) }}
 func (l *Linter) analyzeFile(params AnalysisParams, i int, issues []rules.Issue) []rules.Issue {
 	file := params.pkgFiles[i]
 	filePath := params.pkgPaths[i]
-	suppressions := params.suppressions[filePath]
+	suppressions := params.pkgSups[i]
 	before := len(issues)
 
 	runner := rules.Runner{
@@ -86,8 +86,8 @@ func (l *Linter) analyzeFile(params AnalysisParams, i int, issues []rules.Issue)
 
 	l.runFile(&runner, file, params.rules.ForFile(filePath))
 
-	if len(suppressions) > 0 {
-		issues = append(issues[:before], rules.ApplySuppressions(filePath, issues[before:], suppressions)...)
+	if suppressions != nil {
+		issues = append(issues[:before], suppressions.Apply(filePath, issues[before:])...)
 	}
 
 	if l.lintGenerated && ast.IsGenerated(file) {

@@ -27,32 +27,32 @@ func AppendMessage(dst []byte, issue *Issue) []byte {
 // messageAppenders builds the message of each rule whose issues carry details; the others
 // print their template. Each one gets the rule's template for issues without details.
 var messageAppenders = [...]func(dst []byte, issue *Issue, template string) []byte{
-	ErrorStringFormatID:       appendErrorStringFormatMessage,
-	ErrorNotWrappedID:         appendErrorNotWrappedMessage,
-	NoDotImportsID:            appendNoDotImportsMessage,
-	RedundantImportAliasID:    appendRedundantImportAliasMessage,
-	NoDeferInLoopID:           appendNoDeferInLoopMessage,
-	UseContextInFirstParamID:  appendUseContextInFirstParamMessage,
-	NoBareReturnsID:           appendNoBareReturnsMessage,
-	NoMagicNumbersID:          appendNoMagicNumbersMessage,
-	UseSliceCapacityID:        appendUseSliceCapacityMessage,
-	MaxParamsID:               appendFunctionLimitMessage,
-	MaxFuncLinesID:            appendFunctionLimitMessage,
-	MaxLineLengthID:           appendMaxLineLengthMessage,
-	AmbiguousReturnID:         appendAmbiguousReturnMessage,
-	AvoidEmptyStructsID:       appendAvoidEmptyStructsMessage,
-	AlwaysPreferConstID:       appendAlwaysPreferConstMessage,
-	GetMustReturnValueID:      appendGetMustReturnValueMessage,
-	EmptyBlockID:              appendEmptyBlockMessage,
-	BoolLiteralExpressionsID:  appendBoolLiteralExpressionsMessage,
-	ParseErrorID:              appendParseErrorMessage,
-	DisallowedPackagesID:      appendDisallowedPackagesMessage,
-	UnusedSuppressionID:       appendUnusedSuppressionMessage,
-	MisplacedFileWideIgnoreID: appendMisplacedFileWideIgnoreMessage,
-	ReceiverNameID:            appendReceiverNameMessage,
-	ExportedIdentifiersID:     appendExportedIdentifiersMessage,
-	ImportedIdentifiersID:     appendImportedIdentifiersMessage,
-	PreferIncDecID:            appendPreferIncDecMessage,
+	ErrorStringFormatID:      appendErrorStringFormatMessage,
+	ErrorNotWrappedID:        appendErrorNotWrappedMessage,
+	NoDotImportsID:           appendNoDotImportsMessage,
+	RedundantImportAliasID:   appendRedundantImportAliasMessage,
+	NoDeferInLoopID:          appendNoDeferInLoopMessage,
+	UseContextInFirstParamID: appendUseContextInFirstParamMessage,
+	NoBareReturnsID:          appendNoBareReturnsMessage,
+	NoMagicNumbersID:         appendNoMagicNumbersMessage,
+	UseSliceCapacityID:       appendUseSliceCapacityMessage,
+	MaxParamsID:              appendFunctionLimitMessage,
+	MaxFuncLinesID:           appendFunctionLimitMessage,
+	MaxLineLengthID:          appendMaxLineLengthMessage,
+	AmbiguousReturnID:        appendAmbiguousReturnMessage,
+	AvoidEmptyStructsID:      appendAvoidEmptyStructsMessage,
+	AlwaysPreferConstID:      appendAlwaysPreferConstMessage,
+	GetMustReturnValueID:     appendGetMustReturnValueMessage,
+	EmptyBlockID:             appendEmptyBlockMessage,
+	BoolLiteralExpressionsID: appendBoolLiteralExpressionsMessage,
+	ParseErrorID:             appendParseErrorMessage,
+	DisallowedPackagesID:     appendDisallowedPackagesMessage,
+	UnusedSuppressionID:      appendUnusedSuppressionMessage,
+	InvalidSuppressionID:     appendInvalidSuppressionMessage,
+	ReceiverNameID:           appendReceiverNameMessage,
+	ExportedIdentifiersID:    appendExportedIdentifiersMessage,
+	ImportedIdentifiersID:    appendImportedIdentifiersMessage,
+	PreferIncDecID:           appendPreferIncDecMessage,
 }
 
 func appendErrorStringFormatMessage(dst []byte, issue *Issue, template string) []byte {
@@ -316,13 +316,12 @@ func appendUnusedSuppressionMessage(dst []byte, issue *Issue, _ string) []byte {
 	return append(dst, " does not match any issue"...)
 }
 
-func appendMisplacedFileWideIgnoreMessage(dst []byte, issue *Issue, _ string) []byte {
-	a := issue.ArgStr1
+func appendInvalidSuppressionMessage(dst []byte, issue *Issue, template string) []byte {
+	if issue.ArgStr1 == "" {
+		return append(dst, template...)
+	}
 
-	dst = append(dst, "file-wide suppression for rule "...)
-	dst = appendQuote(dst, a)
-
-	return append(dst, " must appear before the package declaration"...)
+	return append(dst, issue.ArgStr1...)
 }
 
 func appendReceiverNameMessage(dst []byte, issue *Issue, template string) []byte {

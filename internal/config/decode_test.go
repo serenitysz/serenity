@@ -203,7 +203,7 @@ func TestSchemaNamesEveryRule(t *testing.T) {
 		}
 	}
 
-	notRules := []string{"unused-suppression", "misplaced-file-wide-ignore", "parse-error"}
+	notRules := []string{"unused-suppression", "invalid-suppression", "parse-error"}
 
 	for id := range rules.RuleIDLimit() {
 		name := rules.GetRuleName(uint16(id))

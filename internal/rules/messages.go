@@ -121,10 +121,10 @@ var registry = map[uint16]RuleMetadata{
 		Name:     "unused-suppression",
 		Template: "suppression for rule %q does not match any issue",
 	},
-	MisplacedFileWideIgnoreID: {
-		ID:       MisplacedFileWideIgnoreID,
-		Name:     "misplaced-file-wide-ignore",
-		Template: "file-wide suppression for rule %q must appear before the package declaration",
+	InvalidSuppressionID: {
+		ID:       InvalidSuppressionID,
+		Name:     "invalid-suppression",
+		Template: "suppression comment has a mistake",
 	},
 
 	// ---- PARSING ----

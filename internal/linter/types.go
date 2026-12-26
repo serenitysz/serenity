@@ -12,14 +12,14 @@ import (
 
 const defaultFileMode = os.FileMode(0o644)
 
-// parsedPackage holds the files of a package that parsed. pkgFiles, pkgPaths and pkgSrcs
-// are parallel.
+// parsedPackage holds the files of a package that parsed. pkgFiles, pkgPaths, pkgSrcs
+// and pkgSups are parallel.
 type parsedPackage struct {
-	pkgFiles     []*ast.File
-	pkgPaths     []string
-	pkgSrcs      [][]byte
-	fset         *token.FileSet
-	suppressions map[string][]rules.Suppression
+	pkgFiles []*ast.File
+	pkgPaths []string
+	pkgSrcs  [][]byte
+	pkgSups  []*rules.Suppressions
+	fset     *token.FileSet
 	// generated holds the sources of the package's generated files, which are not parsed.
 	generated [][]byte
 	// paths are those of all the files the run gives the package, parsed or not.
@@ -32,19 +32,32 @@ type parsedPackage struct {
 
 func newParsedPackage(fset *token.FileSet, files int) parsedPackage {
 	return parsedPackage{
-		pkgFiles:     make([]*ast.File, 0, files),
-		pkgPaths:     make([]string, 0, files),
-		pkgSrcs:      make([][]byte, 0, files),
-		fset:         fset,
-		suppressions: make(map[string][]rules.Suppression, files),
+		pkgFiles: make([]*ast.File, 0, files),
+		pkgPaths: make([]string, 0, files),
+		pkgSrcs:  make([][]byte, 0, files),
+		pkgSups:  make([]*rules.Suppressions, 0, files),
+		fset:     fset,
 	}
 }
 
-func (p *parsedPackage) add(path string, src []byte, file *ast.File, suppressions []rules.Suppression) {
+func (p *parsedPackage) add(path string, src []byte, file *ast.File, sups *rules.Suppressions) {
 	p.pkgFiles = append(p.pkgFiles, file)
 	p.pkgPaths = append(p.pkgPaths, path)
 	p.pkgSrcs = append(p.pkgSrcs, src)
-	p.suppressions[path] = suppressions
+	p.pkgSups = append(p.pkgSups, sups)
+}
+
+// suppressed is how many issues the suppressions of the files dropped.
+func (p *parsedPackage) suppressed() int {
+	n := 0
+
+	for _, sups := range p.pkgSups {
+		if sups != nil {
+			n += sups.Hidden
+		}
+	}
+
+	return n
 }
 
 // sources returns the parsed files for the output.

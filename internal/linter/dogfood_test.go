@@ -403,7 +403,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 		{Path: path, Line: 301, Column: 1, ID: 4, Flags: rules.IssueFixableFlag},
 	}
 	store := &cacheStore{enabled: true, path: filepath.Join(t.TempDir(), "index"), build: "build"}
-	store.save("key", inputs, readOtherFiles([]string{path}), issues)
+	store.save("key", inputs, packageResult{issues: issues, others: readOtherFiles([]string{path}), suppressed: 3})
 
 	if err := store.close(); err != nil {
 		t.Fatal(err)
@@ -411,7 +411,9 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 
 	load := func() ([]rules.Issue, bool) {
 		store.open()
-		return store.load("key", slices.Clone(inputs), nil)
+		got, suppressed, ok := store.load("key", slices.Clone(inputs), nil)
+
+		return got, ok && suppressed == 3
 	}
 
 	if got, ok := load(); !ok || !slices.Equal(got, issues) {

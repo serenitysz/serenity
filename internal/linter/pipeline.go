@@ -24,6 +24,8 @@ type linted struct {
 	// when the cache had the issues.
 	sources Sources
 	cached  bool
+	// suppressed is how many issues comments suppress.
+	suppressed int
 }
 
 // lintPackage lints files, a package or one file alone, through the cache when it is on. path
@@ -31,9 +33,9 @@ type linted struct {
 func (l *Linter) lintPackage(path string, files []string, first *firstIssues, dst []rules.Issue) (linted, error) {
 	if l.Cache.enabledForRun() {
 		if inputs, err := probePackageInputs(files); err == nil {
-			if issues, ok := l.Cache.load(path, inputs, dst); ok {
+			if issues, suppressed, ok := l.Cache.load(path, inputs, dst); ok {
 				first.addAll(issues)
-				return linted{issues: issues, cached: true}, nil
+				return linted{issues: issues, cached: true, suppressed: suppressed}, nil
 			}
 
 			// A file that cannot be read is reported below, like one that does not parse.
@@ -48,12 +50,14 @@ func (l *Linter) lintPackage(path string, files []string, first *firstIssues, ds
 
 	issues := l.analyzePackage(&pkg, first, dst)
 	if !l.mutating {
-		return linted{issues: inOutputOrder(parseIssues, issues), sources: pkg.sources()}, nil
+		return linted{
+			issues: inOutputOrder(parseIssues, issues), sources: pkg.sources(), suppressed: pkg.suppressed(),
+		}, nil
 	}
 
-	issues, _, _, err := l.applyFixes(pkg, issues)
+	issues, _, _, err := l.applyFixes(&pkg, issues)
 
-	return linted{issues: inOutputOrder(parseIssues, issues)}, err
+	return linted{issues: inOutputOrder(parseIssues, issues), suppressed: pkg.suppressed()}, err
 }
 
 // lintInputs lints a package the cache has no answer for and stores its issues. It always lints
@@ -72,7 +76,7 @@ func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssu
 	if l.mutating {
 		var done []fixed
 
-		issues, left, done, err = l.applyFixes(pkg, issues)
+		issues, left, done, err = l.applyFixes(&pkg, issues)
 		if err == nil {
 			err = refreshInputs(inputs, pkg.pkgPaths, done)
 		}
@@ -81,10 +85,10 @@ func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssu
 	// A package with a file that does not parse is never cached, nor is one that needed a file
 	// that could not be read.
 	if err == nil && len(parseIssues) == 0 && (pkg.others == nil || !pkg.others.incomplete) {
-		l.Cache.save(path, inputs, pkg.others, left)
+		l.Cache.save(path, inputs, packageResult{issues: left, others: pkg.others, suppressed: pkg.suppressed()})
 	}
 
-	out := linted{issues: inOutputOrder(parseIssues, issues)}
+	out := linted{issues: inOutputOrder(parseIssues, issues), suppressed: pkg.suppressed()}
 	first.addAll(out.issues)
 
 	if !l.mutating {
@@ -188,7 +192,7 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte, first *firstIssues)
 	n := len(paths)
 	fset := token.NewFileSet()
 	files := make([]*ast.File, n)
-	sups := make([][]rules.Suppression, n)
+	sups := make([]*rules.Suppressions, n)
 	errs := make([]error, n)
 
 	readMissing(paths, srcs, errs)
@@ -209,7 +213,7 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte, first *firstIssues)
 		}
 
 		files[i] = file
-		sups[i] = rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package)
+		sups[i] = rules.ParseSuppressions(file, fset, srcs[i])
 	})
 
 	// The bound only moves down: a file skipped above is still excluded here.

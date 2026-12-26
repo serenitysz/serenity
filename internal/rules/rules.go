@@ -22,7 +22,7 @@ type Runner struct {
 	ConstCandidates map[*ast.Ident]struct{}
 	IssuesCount     *uint16
 	MaxIssues       int
-	Suppressions    []Suppression
+	Suppressions    *Suppressions
 	tokenFile       *token.File
 	CurrentFunc     *FunctionContext
 	Parent          ast.Node
@@ -149,7 +149,7 @@ func (r *Runner) CanFixUnsafe(id uint16, pos token.Pos) bool {
 
 // Suppressed reports whether a suppression comment covers the issue id reported at pos.
 func (r *Runner) Suppressed(id uint16, pos token.Pos) bool {
-	if r == nil || len(r.Suppressions) == 0 {
+	if r == nil || r.Suppressions == nil {
 		return false
 	}
 
@@ -160,13 +160,7 @@ func (r *Runner) Suppressed(id uint16, pos token.Pos) bool {
 		}
 	}
 
-	for i := range r.Suppressions {
-		if r.Suppressions[i].Covers(id, line) {
-			return true
-		}
-	}
-
-	return false
+	return r.Suppressions.Covers(id, line)
 }
 
 // Ancestor returns the node n levels above the visited node: 1 is its parent.
@@ -310,7 +304,7 @@ const (
 	// SUPPRESSION
 
 	UnusedSuppressionID
-	MisplacedFileWideIgnoreID
+	InvalidSuppressionID
 
 	// PARSING
 

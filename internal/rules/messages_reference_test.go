@@ -101,9 +101,15 @@ func refFormatMessage(issue Issue) string {
 		return meta.Template
 
 	case DisallowedPackagesID,
-		UnusedSuppressionID,
-		MisplacedFileWideIgnoreID:
+		UnusedSuppressionID:
 		return fmt.Sprintf(meta.Template, issue.ArgStr1)
+
+	case InvalidSuppressionID:
+		if issue.ArgStr1 != "" {
+			return issue.ArgStr1
+		}
+
+		return meta.Template
 
 	case ReceiverNameID:
 		return refFormatReceiverNameMessage(issue)

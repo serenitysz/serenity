@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	// v11: entries have the files next to the package that its issues depend on.
-	cacheSchemaVersion = "v11"
+	// v12: entries have the number of issues that comments suppress.
+	cacheSchemaVersion = "v12"
 	cacheHashSize      = sha256.Size
 	// racyWindow is how long before a run a file must have last changed for the run to store
 	// its stamps, like git's racy index entries: another change within the same clock tick
@@ -222,31 +222,33 @@ func (c *cacheStore) close() error {
 }
 
 // load appends the stored issues of key to dst when its files are still the ones in inputs.
-func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) ([]rules.Issue, bool) {
+func (c *cacheStore) load(
+	key string, inputs []packageInput, dst []rules.Issue,
+) (issues []rules.Issue, suppressed int, ok bool) {
 	i, found := slices.BinarySearchFunc(c.entries, key, func(e cacheEntry, key string) int {
 		return strings.Compare(e.key, key)
 	})
 	if !found {
-		return dst, false
+		return dst, 0, false
 	}
 
 	dec := cacheDecoder{data: c.entries[i].body}
-	fixable := dec.takeUvarint()
+	counts := packageCounts{fixable: dec.takeUvarint(), suppressed: dec.takeUvarint()}
 
-	if dec.takeUvarint() != uint64(len(inputs)) || (c.mutating && fixable > 0) {
-		return dst, false
+	if dec.takeUvarint() != uint64(len(inputs)) || (c.mutating && counts.fixable > 0) {
+		return dst, 0, false
 	}
 
 	for i := range inputs {
 		cached := dec.takeInput()
 		if dec.err != nil || !checkCachedInput(&inputs[i], &cached) {
-			return dst, false
+			return dst, 0, false
 		}
 	}
 
 	others, ok := dec.takeOthers(inputs)
 	if !ok {
-		return dst, false
+		return dst, 0, false
 	}
 
 	encoded := dec.data[dec.off:]
@@ -258,10 +260,10 @@ func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) 
 
 	// An issue takes at least a byte per field: a larger count is damage.
 	if total < 0 || total > len(encoded) {
-		return dst, false
+		return dst, 0, false
 	}
 
-	issues := slices.Grow(dst, total)
+	issues = slices.Grow(dst, total)
 
 	for i := range inputs {
 		line := uint32(0)
@@ -269,16 +271,16 @@ func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) 
 		for range inputs[i].Issues {
 			line = dec.takeIssue(&issues, inputs[i].Path, line)
 			if dec.err != nil {
-				return dst, false
+				return dst, 0, false
 			}
 		}
 	}
 
 	if c.hasNewStamps(inputs) || others != nil && c.hasNewStamps(others.inputs) {
-		c.put(key, append(c.encodeInputs(inputs, others, int(fixable), len(encoded)), encoded...))
+		c.put(key, append(c.encodeInputs(inputs, others, counts, len(encoded)), encoded...))
 	}
 
-	return issues, true
+	return issues, int(counts.suppressed), true
 }
 
 // hasNewStamps reports whether one of the files was read and is unchanged: storing its new
@@ -293,16 +295,31 @@ func (c *cacheStore) hasNewStamps(inputs []packageInput) bool {
 	return false
 }
 
-// save stores the issues of key, sorted in the order of inputs. others are the files that the
-// issues also depend on, nil when they were not needed.
-func (c *cacheStore) save(key string, inputs []packageInput, others *otherFiles, issues []rules.Issue) {
-	next, fixable := 0, 0
+// packageCounts starts an entry.
+type packageCounts struct {
+	fixable    uint64 // how many issues have a fix
+	suppressed uint64 // how many issues comments suppress
+}
+
+// packageResult is what the cache holds about a package, next to its files.
+type packageResult struct {
+	issues []rules.Issue // sorted in the order of the files
+	// others are the files that the issues also depend on, nil when they were not needed.
+	others *otherFiles
+	// suppressed is how many issues comments suppress.
+	suppressed int
+}
+
+func (c *cacheStore) save(key string, inputs []packageInput, result packageResult) {
+	issues := result.issues
+	next := 0
+	counts := packageCounts{suppressed: uint64(result.suppressed)}
 
 	for i := range inputs {
 		from := next
 		for next < len(issues) && issues[next].Path == inputs[i].Path {
 			if issues[next].IsFixable() {
-				fixable++
+				counts.fixable++
 			}
 
 			next++
@@ -315,7 +332,7 @@ func (c *cacheStore) save(key string, inputs []packageInput, others *otherFiles,
 		return // an issue outside the inputs: the entry could not hold it
 	}
 
-	buf := c.encodeInputs(inputs, others, fixable, len(issues)*cacheIssueSizeHint)
+	buf := c.encodeInputs(inputs, result.others, counts, len(issues)*cacheIssueSizeHint)
 	line := uint32(0)
 
 	for i := range issues {
@@ -426,11 +443,12 @@ func matchesFastPath(input, cached *packageInput) bool {
 		input.Inode == cached.Inode
 }
 
-// encodeInputs starts an entry: how many issues have a fix, the files, and the other files, if
-// the issues depend on them. It leaves room for issues, the size in bytes of what follows.
-func (c *cacheStore) encodeInputs(inputs []packageInput, others *otherFiles, fixable, issues int) []byte {
+// encodeInputs starts an entry: its counts, the files, and the other files, if the issues depend on
+// them. It leaves room for issues, the size in bytes of what follows.
+func (c *cacheStore) encodeInputs(inputs []packageInput, others *otherFiles, counts packageCounts, issues int) []byte {
 	buf := make([]byte, 0, len(inputs)*cacheInputSizeHint+issues)
-	buf = binary.AppendUvarint(buf, uint64(fixable))
+	buf = binary.AppendUvarint(buf, counts.fixable)
+	buf = binary.AppendUvarint(buf, counts.suppressed)
 	buf = c.appendInputs(buf, inputs)
 
 	// None at all is not the same as not having looked: one may appear.
