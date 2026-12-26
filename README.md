@@ -55,7 +55,7 @@
   </tr>
   <tr>
     <td><strong>Config</strong></td>
-    <td>Loads JSON, YAML or TOML from the current tree, an explicit path, or <code>SERENITY_CONFIG_PATH</code>.</td>
+    <td>Loads JSON, with comments, from the current tree, an explicit path, or <code>SERENITY_CONFIG_PATH</code>.</td>
   </tr>
   <tr>
     <td><strong>Output</strong></td>
@@ -117,7 +117,7 @@ serenity check --write --unsafe ./...
 <div align="center">
 
 <p>
-  For an interactive setup that can choose JSON, YAML or TOML, strict mode and
+  For an interactive setup that can choose the path, strict mode and
   autofix defaults, run:
 </p>
 
@@ -146,7 +146,7 @@ serenity init --interactive
   </tr>
   <tr>
     <td><code>serenity init -i</code></td>
-    <td>Interactively choose config format, path, strict preset and autofix.</td>
+    <td>Interactively choose the config path, strict preset and autofix.</td>
   </tr>
   <tr>
     <td><code>serenity status</code></td>
@@ -345,7 +345,14 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 </p>
 
 <p>
-  <code>serenity.json</code> · <code>serenity.yaml</code> · <code>serenity.yml</code> · <code>serenity.toml</code>
+  <code>serenity.json</code> · <code>serenity.jsonc</code>
+</p>
+
+<p>
+  Both can have <code>//</code> and <code>/* */</code> comments and trailing
+  commas. A folder with both files is a configuration error, and so is one with
+  a <code>serenity.yaml</code>, <code>serenity.yml</code> or
+  <code>serenity.toml</code>, which Serenity no longer reads.
 </p>
 
 <p>

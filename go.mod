@@ -4,8 +4,6 @@ go 1.26.0
 
 require (
 	github.com/creativeprojects/go-selfupdate v1.7.2
-	github.com/goccy/go-yaml v1.19.1
-	github.com/pelletier/go-toml/v2 v2.2.4
 	github.com/spf13/cobra v1.10.2
 )
 

@@ -10,8 +10,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/goccy/go-yaml"
-	"github.com/pelletier/go-toml/v2"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
@@ -19,31 +17,28 @@ import (
 )
 
 func Read(path string) (*rules.LinterOptions, error) {
+	if err := CheckFormat(path); err != nil {
+		return nil, err
+	}
+
 	data, err := os.ReadFile(path)
 
 	if err != nil {
 		return nil, exception.ConfigError("could not read config file %q: %w", path, err)
 	}
 
-	ext := strings.ToLower(filepath.Ext(path))
-
-	if ext == "" {
-		return nil, exception.WithHint(
-			exception.ConfigError("config file %q has no extension", path),
-			"use serenity.json, serenity.yaml, serenity.yml or serenity.toml",
-		)
-	}
-
 	var cfg rules.LinterOptions
 
-	if err := unmarshalByExt(ext, data, &cfg); err != nil {
+	blankComments(data)
+
+	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, exception.WithHint(
-			exception.ConfigError("could not parse config file %q: %w", path, err),
+			exception.ConfigError("could not parse config file %s: %w", errorPosition(path, data, err), err),
 			"validate it against "+version.DocsURL+"schema.json",
 		)
 	}
 
-	if ext == ".json" && bytes.Contains(data, legacyUnusedParams) {
+	if bytes.Contains(data, legacyUnusedParams) {
 		applyLegacyUnusedParams(path, data, &cfg)
 	}
 
@@ -79,8 +74,7 @@ func Read(path string) (*rules.LinterOptions, error) {
 	return &cfg, nil
 }
 
-// legacyUnusedParams is the misspelled JSON key that unusedParams had. YAML and TOML always
-// had the right one.
+// legacyUnusedParams is the misspelled key that unusedParams had.
 var legacyUnusedParams = []byte(`"ununsedParams"`)
 
 // applyLegacyUnusedParams keeps a config with the old key working: it warns once and copies
@@ -105,25 +99,6 @@ func applyLegacyUnusedParams(path string, data []byte, cfg *rules.LinterOptions)
 
 	if group := cfg.Linter.Rules.Correctness; group != nil && group.UnusedParams == nil {
 		group.UnusedParams = legacy.Linter.Rules.Correctness.UnusedParams
-	}
-}
-
-func unmarshalByExt(ext string, data []byte, out any) error {
-	switch ext {
-	case ".json":
-		return json.Unmarshal(data, out)
-
-	case ".toml":
-		return toml.Unmarshal(data, out)
-
-	case ".yml", ".yaml":
-		return yaml.Unmarshal(data, out)
-
-	default:
-		return exception.ConfigError(
-			"unsupported config format %q; supported formats: .json, .toml, .yaml, .yml",
-			ext,
-		)
 	}
 }
 
@@ -178,7 +153,7 @@ func validateExcludes(cfg *rules.LinterOptions) error {
 				continue
 			}
 
-			key := "linter.rules." + jsonName(groups.Type().Field(i)) + "." + jsonName(group.Elem().Type().Field(j))
+			key := "linter.rules." + fieldName(groups.Type().Field(i)) + "." + fieldName(group.Elem().Type().Field(j))
 
 			for _, pattern := range *exclude.Interface().(*[]string) {
 				if err := rules.ValidateExclude(pattern); err != nil {
@@ -191,7 +166,7 @@ func validateExcludes(cfg *rules.LinterOptions) error {
 	return nil
 }
 
-func jsonName(field reflect.StructField) string {
+func fieldName(field reflect.StructField) string {
 	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 	return name
 }

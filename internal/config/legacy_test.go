@@ -47,7 +47,7 @@ func TestRead_UnusedParamsKey(t *testing.T) {
 		{"both, old first", "serenity.json", `{"linter":{"rules":{"correctness":{"ununsedParams":{"severity":"warn"},"unusedParams":{"severity":"error"}}}}}`, "error", 1},
 		{"old name only as a value", "serenity.json", `{"linter":{"rules":{"correctness":{"emptyBlock":{"severity":"warn","exclude":["ununsedParams"]}}}}}`, "", 0},
 		{"neither", "serenity.json", `{"linter":{"rules":{"correctness":{"use":true}}}}`, "", 0},
-		{"yaml", "serenity.yaml", "linter:\n  rules:\n    correctness:\n      unusedParams:\n        severity: error\n", "error", 0},
+		{"comments", "serenity.jsonc", `{"linter":{"rules":{"correctness":{/* "ununsedParams" */"unusedParams":{"severity":"error"},}}}} // ununsedParams`, "error", 0},
 	}
 
 	for _, tt := range tests {

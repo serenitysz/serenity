@@ -84,7 +84,7 @@
 				"maxLineLength": {
 					"severity": "warn",
 					"max": 120,
-					"exclude": ["*_test.go", "internal/rules/config_types.go"]
+					"exclude": ["*_test.go"]
 				}
 			},
 			"naming": {

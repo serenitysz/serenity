@@ -293,7 +293,8 @@ func (o *output) name() string {
 // so `-f json=serenity.json` would otherwise erase the config it was about to load.
 func guardOutputs(specs []outputSpec, configPath string) error {
 	if configPath == "" {
-		// A failing search is reported by loadConfig, with its own hint.
+		// A failing search is reported by loadConfig, with its own hint. It can fail because the
+		// folder has two configs, which IsConfigFile protects.
 		configPath, _ = config.SearchConfigPath()
 	}
 
@@ -305,9 +306,9 @@ func guardOutputs(specs []outputSpec, configPath string) error {
 		case strings.EqualFold(filepath.Ext(spec.path), ".go"):
 			return exception.WithHint(
 				exception.CommandError("output file %q is a Go source file", spec.path),
-				"write the report to a file such as serenity.json or serenity.sarif",
+				"write the report to a file such as serenity-report.json or serenity.sarif",
 			)
-		case configInfo != nil && sameFile(spec.path, configInfo):
+		case configInfo != nil && sameFile(spec.path, configInfo), config.IsConfigFile(spec.path):
 			return exception.WithHint(
 				exception.CommandError("output file %q is the configuration file", spec.path),
 				"write the report to another file, such as serenity-report.json",
