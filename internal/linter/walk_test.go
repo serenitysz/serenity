@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"bytes"
 	"go/ast"
 	"go/build"
 	"go/parser"
@@ -125,5 +126,42 @@ func TestWalkMatchesInspect(t *testing.T) {
 
 	if files < 100 {
 		t.Skipf("only %d files of the standard library found", files)
+	}
+}
+
+// TestSourcesHaveEveryLine compares the lines handed to the output with those of the file.
+func TestSourcesHaveEveryLine(t *testing.T) {
+	for name, src := range map[string]string{
+		"final newline":    "package a\n\nvar x = 1\n",
+		"no final newline": "package a\n\nvar x = 1",
+		"blank end":        "package a\n\n\n",
+		"windows":          "package a\r\n\r\nvar x = `a\r\nb`\r\n",
+		"byte order mark":  "\ufeffpackage a\n// é\n",
+		"line directive":   "package a\n//line other.go:90\nvar x = 1\n/*\n\n*/\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := New(magicNumbersConfig(false), Options{})
+
+			pkg, issues := l.parseSources([]string{"a.go"}, [][]byte{[]byte(src)}, nil)
+			if len(issues) > 0 {
+				t.Fatalf("does not parse: %+v", issues)
+			}
+
+			want := []int{0}
+			for i := range src {
+				if src[i] == '\n' && i+1 < len(src) {
+					want = append(want, i+1)
+				}
+			}
+
+			got := pkg.sources().Find("a.go")
+			if got == nil || !slices.Equal(got.Lines, want) || !bytes.Equal(got.Data, []byte(src)) {
+				t.Fatalf("got %+v, want lines %v", got, want)
+			}
+
+			if pkg.sources().Find("b.go") != nil {
+				t.Fatal("found a file that is not there")
+			}
+		})
 	}
 }

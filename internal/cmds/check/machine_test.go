@@ -124,7 +124,7 @@ func writeReport(t testing.TB, dir string, f outputFormat, chunks iter.Seq[[]rul
 	docs := newDocuments(rep, []*output{{w: &buf, spec: outputSpec{format: f, path: "report"}}})
 
 	for part := range chunks {
-		if err := docs.newRenderer()(part)(); err != nil {
+		if err := docs.newRenderer()(part, nil)(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -542,6 +542,43 @@ func TestFormatsDoNotDependOnChunks(t *testing.T) {
 			var doc any
 			if err := json.Unmarshal([]byte(want), &doc); err != nil {
 				t.Fatalf("%v: %v", format, err)
+			}
+		}
+	}
+}
+
+// TestJSONStringAtEveryOffset puts each kind of character at every place of the 8 bytes that
+// are copied at once, with and without room left in the buffer.
+func TestJSONStringAtEveryOffset(t *testing.T) {
+	const plain = "abcdefghijklmnopqrst"
+
+	for _, special := range []string{"", `"`, `\`, "\n", "\t", "\x00", "\x1f", "\x7f", "é", "界", "😀", "\u2028", "\xff", "\xe2\x80", `"\`} {
+		for at := range len(plain) + 1 {
+			for tail := range 10 {
+				in := plain[:at] + special + plain[:tail]
+
+				var want bytes.Buffer
+				enc := json.NewEncoder(&want)
+				enc.SetEscapeHTML(false)
+				if err := enc.Encode(in); err != nil {
+					t.Fatal(err)
+				}
+
+				for _, room := range []int{0, 1, 64} {
+					var got, expected string
+					out := appendJSONString(append(make([]byte, 0, 1+room), 'x'), in)
+					if err := json.Unmarshal(out[1:], &got); err != nil {
+						t.Fatalf("%q: %v in %s", in, err, out)
+					}
+
+					if err := json.Unmarshal(want.Bytes(), &expected); err != nil {
+						t.Fatal(err)
+					}
+
+					if out[0] != 'x' || got != expected {
+						t.Fatalf("%q became %q, want %q", in, got, expected)
+					}
+				}
 			}
 		}
 	}

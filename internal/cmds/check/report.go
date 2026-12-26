@@ -2,12 +2,13 @@ package check
 
 import (
 	"bytes"
-	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unsafe"
 
+	"github.com/serenitysz/serenity/internal/linter"
 	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/version"
@@ -166,16 +167,20 @@ type ruleOutput struct {
 	docs     string
 	jsonName []byte // quoted JSON string
 	jsonDocs []byte // quoted JSON string
+	// jsonStart is how a JSON diagnostic of the rule starts, up to its id.
+	jsonStart []byte
 }
 
 func newRuleOutput(name string) ruleOutput {
 	docs := version.RuleDocsURL(name)
+	jsonName := appendJSONString(nil, name)
 
 	return ruleOutput{
-		name:     name,
-		docs:     docs,
-		jsonName: appendJSONString(nil, name),
-		jsonDocs: appendJSONString(nil, docs),
+		name:      name,
+		docs:      docs,
+		jsonName:  jsonName,
+		jsonDocs:  appendJSONString(nil, docs),
+		jsonStart: slices.Concat([]byte(`{"rule":`), jsonName, []byte(`,"id":`)),
 	}
 }
 
@@ -227,16 +232,27 @@ func fixState(issue *rules.Issue) string {
 	}
 }
 
-// sourceFiles serves lines of the file being written. Issues come sorted by path, so it keeps
-// one file at a time in a buffer it reuses and indexes line starts once per file: memory stays
-// at the largest file and reading a line allocates nothing.
+// sourceFiles serves lines of the file being written. The linter hands over the files it
+// parsed, with their lines already found. Others, such as those of a package the cache had, are
+// read again: issues come sorted by path, so it keeps one of them at a time in a buffer it
+// reuses, and memory stays at the largest file.
 //
-// Lines it returns alias that buffer and are valid until the next call with another path.
+// Lines it returns are valid until the next call with another path, or another linted.
 type sourceFiles struct {
+	linted linter.Sources
 	path   string
 	data   []byte
-	starts []int32 // byte offset of each line start
+	starts []int // byte offset of each line start
 	ok     bool
+
+	// buf and index are the memory of data and starts for a file it reads.
+	buf   []byte
+	index []int
+}
+
+// use sets the files the linter parsed for the next issues.
+func (s *sourceFiles) use(linted linter.Sources) {
+	*s = sourceFiles{linted: linted, buf: s.buf, index: s.index}
 }
 
 func (s *sourceFiles) load(path string) bool {
@@ -245,24 +261,24 @@ func (s *sourceFiles) load(path string) bool {
 	}
 
 	s.path, s.ok = path, false
-	s.data = s.data[:0]
-	s.starts = s.starts[:0]
+
+	if src := s.linted.Find(path); src != nil {
+		s.data, s.starts, s.ok = src.Data, src.Lines, true
+		return true
+	}
+
+	s.data, s.starts = nil, nil
 
 	if path == "" {
 		return false
 	}
 
-	data, err := readfile.Into(s.data, path)
+	data, err := readfile.Into(s.buf, path)
 	if err != nil {
 		return false
 	}
 
-	s.data = data
-
-	// Offsets are int32; a file over 2 GiB gets no frame or source line.
-	if len(s.data) > math.MaxInt32 {
-		return false
-	}
+	s.buf, s.data, s.starts = data, data, s.index[:0]
 
 	if len(s.data) > 0 {
 		s.starts = append(s.starts, 0)
@@ -275,12 +291,12 @@ func (s *sourceFiles) load(path string) bool {
 
 			off += i + 1
 			if off < len(s.data) {
-				s.starts = append(s.starts, int32(off))
+				s.starts = append(s.starts, off)
 			}
 		}
 	}
 
-	s.ok = true
+	s.index, s.ok = s.starts, true
 
 	return true
 }
@@ -305,11 +321,11 @@ func (s *sourceFiles) line(path string, n int) (string, bool) {
 
 // lineAt returns line n of the loaded file; n must be within 1..len(s.starts).
 func (s *sourceFiles) lineAt(n int) string {
-	start := int(s.starts[n-1])
+	start := s.starts[n-1]
 	end := len(s.data)
 
 	if n < len(s.starts) {
-		end = int(s.starts[n]) - 1
+		end = s.starts[n] - 1
 	} else if end > start && s.data[end-1] == '\n' {
 		end--
 	}

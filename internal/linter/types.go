@@ -43,6 +43,16 @@ func (p *parsedPackage) add(path string, src []byte, file *ast.File, suppression
 	p.suppressions[path] = suppressions
 }
 
+// sources returns the parsed files for the output.
+func (p *parsedPackage) sources() Sources {
+	sources := make(Sources, len(p.pkgFiles))
+	for i, file := range p.pkgFiles {
+		sources[i] = Source{Path: p.pkgPaths[i], Data: p.pkgSrcs[i], Lines: p.fset.File(file.Package).Lines()}
+	}
+
+	return sources
+}
+
 type AnalysisParams struct {
 	parsedPackage
 	rules *ActiveRules

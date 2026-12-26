@@ -17,23 +17,28 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// lintPackage lints files, a package or one file alone, through the cache when it is on, and
-// returns their issues in output order, in dst when they fit, and whether the cache had them.
-// path names them there.
-func (l *Linter) lintPackage(path string, files []string, first *firstIssues, dst []rules.Issue) (
-	issues []rules.Issue, cached bool, err error,
-) {
+// linted is a package's issues, in output order.
+type linted struct {
+	issues []rules.Issue
+	// sources are the files that were parsed. There are none in a run that fixes files, or
+	// when the cache had the issues.
+	sources Sources
+	cached  bool
+}
+
+// lintPackage lints files, a package or one file alone, through the cache when it is on. path
+// names them there. The issues are in dst when they fit.
+func (l *Linter) lintPackage(path string, files []string, first *firstIssues, dst []rules.Issue) (linted, error) {
 	if l.Cache.enabledForRun() {
 		if inputs, err := probePackageInputs(files); err == nil {
 			if issues, ok := l.Cache.load(path, inputs, dst); ok {
 				first.addAll(issues)
-				return issues, true, nil
+				return linted{issues: issues, cached: true}, nil
 			}
 
 			// A file that cannot be read is reported below, like one that does not parse.
 			if loadPackageSources(inputs) == nil {
-				issues, err = l.lintInputs(path, inputs, first, dst)
-				return issues, false, err
+				return l.lintInputs(path, inputs, first, dst)
 			}
 		}
 	}
@@ -41,22 +46,22 @@ func (l *Linter) lintPackage(path string, files []string, first *firstIssues, ds
 	pkg, parseIssues := l.parsePackage(files, first)
 	first.addAll(parseIssues)
 
-	issues = l.analyzePackage(&pkg, first, dst)
-	if l.mutating {
-		issues, _, _, err = l.applyFixes(pkg, issues)
+	issues := l.analyzePackage(&pkg, first, dst)
+	if !l.mutating {
+		return linted{issues: inOutputOrder(parseIssues, issues), sources: pkg.sources()}, nil
 	}
 
-	return inOutputOrder(parseIssues, issues), false, err
+	issues, _, _, err := l.applyFixes(pkg, issues)
+
+	return linted{issues: inOutputOrder(parseIssues, issues)}, err
 }
 
 // lintInputs lints a package the cache has no answer for and stores its issues. It always lints
 // the whole package, even under a limit, so the entry it stores answers any later run.
-func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssues, dst []rules.Issue) (
-	[]rules.Issue, error,
-) {
+func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssues, dst []rules.Issue) (linted, error) {
 	pkg, parseIssues := l.parsePackageInputs(inputs, first)
 	if len(pkg.pkgFiles)+len(pkg.generated)+len(parseIssues) == 0 {
-		return nil, nil // the limit excluded it
+		return linted{}, nil // the limit excluded it
 	}
 
 	issues := l.analyzePackage(&pkg, nil, dst)
@@ -78,10 +83,14 @@ func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssu
 		l.Cache.save(path, inputs, left)
 	}
 
-	issues = inOutputOrder(parseIssues, issues)
-	first.addAll(issues)
+	out := linted{issues: inOutputOrder(parseIssues, issues)}
+	first.addAll(out.issues)
 
-	return issues, err
+	if !l.mutating {
+		out.sources = pkg.sources()
+	}
+
+	return out, err
 }
 
 // inOutputOrder joins the issues of a package. They are already in order unless a file did not

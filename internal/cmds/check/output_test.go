@@ -55,7 +55,7 @@ func TestIssueRendererWritesBiomeStyleBlock(t *testing.T) {
 	render.SetNoColor(true)
 	defer render.SetNoColor(false)
 
-	r := newIssueRenderer(dir, true)
+	r := newIssueRenderer(new(sourceFiles), dir, true)
 	got := string(r.appendIssue(nil, &rules.Issue{
 		ID:       rules.UseContextInFirstParamID,
 		Path:     path,
@@ -82,7 +82,7 @@ func TestIssueRendererMarksFixableIssues(t *testing.T) {
 	render.SetNoColor(true)
 	defer render.SetNoColor(false)
 
-	r := newIssueRenderer("", true)
+	r := newIssueRenderer(new(sourceFiles), "", true)
 	got := string(r.appendIssue(nil, &rules.Issue{
 		ID:       rules.RedundantImportAliasID,
 		Path:     "sample.go",
@@ -101,7 +101,7 @@ func TestIssueRendererMarksUnsafeFixableIssues(t *testing.T) {
 	render.SetNoColor(true)
 	defer render.SetNoColor(false)
 
-	r := newIssueRenderer("", true)
+	r := newIssueRenderer(new(sourceFiles), "", true)
 	got := string(r.appendIssue(nil, &rules.Issue{
 		ID:       rules.UseContextInFirstParamID,
 		Path:     "sample.go",
@@ -128,7 +128,7 @@ func TestIssueRendererHighlightsLongLineOverflow(t *testing.T) {
 	render.SetNoColor(true)
 	defer render.SetNoColor(false)
 
-	r := newIssueRenderer(dir, true)
+	r := newIssueRenderer(new(sourceFiles), dir, true)
 	got := string(r.appendIssue(nil, &rules.Issue{
 		ID:        rules.MaxLineLengthID,
 		Path:      path,
