@@ -77,7 +77,7 @@ func TestReadNamesThePositionOfAnError(t *testing.T) {
 		writeConfig(t, path, tt.src)
 
 		_, err := Read(path)
-		if exception.ExitCode(err) != exception.ExitUsage || !strings.Contains(err.Error(), path+tt.want) {
+		if exception.ExitCode(err) != exception.ExitUsage || !strings.Contains(err.Error(), filepath.ToSlash(path)+tt.want) {
 			t.Errorf("%s: got %v, want position %s", name, err, tt.want)
 		}
 	}
