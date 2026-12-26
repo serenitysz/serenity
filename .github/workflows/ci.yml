@@ -87,6 +87,9 @@ jobs:
     name: Performance and determinism
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read # the labels of the pull request
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,6 +99,7 @@ jobs:
         with:
           go-version: stable
       - name: Build head and the commit it is compared with
+        id: build
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -105,8 +109,23 @@ jobs:
           go build -C "$RUNNER_TEMP/base-src" -o "$RUNNER_TEMP/base" .
           echo "Comparing with $(git rev-parse --short "$BASE")" >> "$GITHUB_STEP_SUMMARY"
       - name: Base against head on the standard library
-        run: python3 .github/ci/perf.py "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" "$(go env GOROOT)/src" 5 .github/ci/corpus.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        # A changed diagnostic fails a pull request without the changes-diagnostics label. The
+        # label is read from the API: a re-run keeps the labels of the original event. Outside
+        # pull requests the change was already accepted, so it is only reported.
+        run: |
+          flags=()
+          if [ -z "$PR" ]; then
+            flags=(--allow-changes)
+          else
+            labelled=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'any(.labels[]; .name == "changes-diagnostics")')
+            if [ "$labelled" = true ]; then flags=(--allow-changes); fi
+          fi
+          python3 .github/ci/perf.py "${flags[@]}" "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" "$(go env GOROOT)/src" 5 .github/ci/corpus.json
       - name: Same diagnostics with a cold cache, a warm cache, one thread and no cache
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .github/ci/determinism.sh "$RUNNER_TEMP/head" "$(go env GOROOT)/src"
 
   corpus:
