@@ -2,7 +2,6 @@ package bestpractices
 
 import (
 	"go/ast"
-	"go/token"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -31,52 +30,49 @@ func (c *ContextFirstRule) Run(runner *rules.Runner, node ast.Node) {
 	}
 
 	params := fn.Type.Params.List
-	offenders := make([]rules.Issue, 0, len(params)-1)
-	positions := make([]token.Pos, 0, len(params)-1)
 
 	for i := 1; i < len(params); i++ {
-		p := params[i]
-
-		if isContextType(p.Type) {
-			if runner.ReachedMax() {
-				break
-			}
-
-			paramName := ""
-			if len(p.Names) > 0 {
-				paramName = p.Names[0].Name
-			}
-
-			offenders = append(offenders, rules.Issue{
-				ArgStr1:  rules.PackContext2(paramName, fn.Name.Name),
-				ArgInt1:  uint32(i + 1),
-				ID:       rules.UseContextInFirstParamID,
-				Severity: c.Severity,
-			})
-			positions = append(positions, p.Pos())
+		if isContextType(params[i].Type) {
+			c.report(runner, fn, i)
+			return
 		}
 	}
+}
 
-	if len(offenders) == 0 {
-		return
-	}
+// report reports every context parameter from the first misplaced one on. The issues do not
+// pass through a slice: most functions have none, and the fix keeps params as it was.
+func (c *ContextFirstRule) report(runner *rules.Runner, fn *ast.FuncDecl, first int) {
+	params := fn.Type.Params.List
+	report := runner.ReportUnsafeFixable
 
 	// The fix reorders the whole parameter list, so one suppressed offender keeps it as is.
-	if runner.ShouldAutofixUnsafe() && !anySuppressed(runner, positions) {
+	if runner.ShouldAutofixUnsafe() && !anySuppressed(runner, params[first:]) {
 		reordered := reorderContextParams(params)
 		if !sameFieldOrder(params, reordered) {
 			fn.Type.Params.List = reordered
 			runner.Modified = true
 		}
 
-		for i, issue := range offenders {
-			runner.ReportFixedUnsafe(positions[i], issue)
-		}
-		return
+		report = runner.ReportFixedUnsafe
 	}
 
-	for i, issue := range offenders {
-		runner.ReportUnsafeFixable(positions[i], issue)
+	for i := first; i < len(params); i++ {
+		p := params[i]
+		if !isContextType(p.Type) {
+			continue
+		}
+
+		paramName := ""
+		if len(p.Names) > 0 {
+			paramName = p.Names[0].Name
+		}
+
+		report(p.Pos(), rules.Issue{
+			ArgStr1:  rules.PackContext2(paramName, fn.Name.Name),
+			ArgInt1:  uint32(i + 1),
+			ID:       rules.UseContextInFirstParamID,
+			Severity: c.Severity,
+		})
 	}
 }
 
@@ -129,9 +125,10 @@ func isContextType(expr ast.Expr) bool {
 	return false
 }
 
-func anySuppressed(runner *rules.Runner, positions []token.Pos) bool {
-	for _, pos := range positions {
-		if runner.Suppressed(rules.UseContextInFirstParamID, pos) {
+// anySuppressed reports whether a suppression covers one of the context parameters in params.
+func anySuppressed(runner *rules.Runner, params []*ast.Field) bool {
+	for _, p := range params {
+		if isContextType(p.Type) && runner.Suppressed(rules.UseContextInFirstParamID, p.Pos()) {
 			return true
 		}
 	}

@@ -2,7 +2,6 @@ package imports
 
 import (
 	"go/ast"
-	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -42,7 +41,7 @@ func (r *DisallowedPackagesRule) Run(runner *rules.Runner, node ast.Node) {
 	}
 
 	spec := node.(*ast.ImportSpec)
-	path := strings.Trim(spec.Path.Value, `"`)
+	path := rules.ImportPath(spec)
 
 	if _, blocked := r.Packages[path]; blocked {
 		runner.Report(spec.Path.ValuePos, rules.Issue{

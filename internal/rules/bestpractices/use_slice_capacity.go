@@ -40,7 +40,15 @@ type emptySlice struct {
 func (u *UseSliceCapacityRule) Run(runner *rules.Runner, node ast.Node) {
 	block := node.(*ast.BlockStmt)
 
-	for i, stmt := range block.List {
+	// Only a statement before a range loop matters, and most blocks have no such loop.
+	end := len(block.List) - 1
+	for end > 0 && !isRangeLoop(block.List[end]) {
+		end--
+	}
+
+	for i := 0; i < end; i++ {
+		stmt := block.List[i]
+
 		if runner.Stopped() {
 			return
 		}
@@ -50,13 +58,20 @@ func (u *UseSliceCapacityRule) Run(runner *rules.Runner, node ast.Node) {
 			continue
 		}
 
-		loop := nextRangeLoop(block.List[i+1:], slice.name)
-		if loop == nil || !appendsOncePerIteration(loop.Body, slice.name) {
-			continue
+		rest := block.List[i+1:]
+
+		at := 0
+		for !isRangeLoop(rest[at]) {
+			at++
 		}
 
+		loop := rest[at].(*ast.RangeStmt)
+
+		// The checks that walk the tree come after the ones that look at one node: few empty
+		// slices get past those.
 		over, ok := loop.X.(*ast.Ident)
-		if !ok || !hasLength(runner, over.Name) {
+		if !ok || over.Name == slice.name || !appendsOncePerIteration(loop.Body, slice.name) ||
+			anyMentions(rest[:at], slice.name) || !hasLength(runner, over.Name) {
 			continue
 		}
 
@@ -171,24 +186,19 @@ func isZero(expr ast.Expr) bool {
 	return ok && lit.Kind == token.INT && lit.Value == "0"
 }
 
-// nextRangeLoop returns the first range loop after the declaration, provided nothing before
-// it, including the loop's own range expression, mentions the slice.
-func nextRangeLoop(stmts []ast.Stmt, name string) *ast.RangeStmt {
+func isRangeLoop(stmt ast.Stmt) bool {
+	_, ok := stmt.(*ast.RangeStmt)
+	return ok
+}
+
+func anyMentions(stmts []ast.Stmt, name string) bool {
 	for _, stmt := range stmts {
-		if loop, ok := stmt.(*ast.RangeStmt); ok {
-			if mentions(loop.X, name) {
-				return nil
-			}
-
-			return loop
-		}
-
 		if mentions(stmt, name) {
-			return nil
+			return true
 		}
 	}
 
-	return nil
+	return false
 }
 
 func mentions(node ast.Node, name string) bool {

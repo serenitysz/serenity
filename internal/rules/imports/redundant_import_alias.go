@@ -32,7 +32,7 @@ func (r *RedundantImportAliasRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	path := strings.Trim(spec.Path.Value, `"`)
+	path := rules.ImportPath(spec)
 
 	defaultName := defaultImportName(path)
 
