@@ -415,19 +415,9 @@ var report = 7
 		t.Fatalf("expected 1 always-prefer-const issue, got %d", got)
 	}
 
-	probes, err := probePackageInputs([]string{path})
+	before, err := os.Stat(l.Cache.path)
 	if err != nil {
-		t.Fatalf("probe cache path: %v", err)
-	}
-
-	entryPath, err := l.Cache.entryPath(probes)
-	if err != nil {
-		t.Fatalf("resolve cache entry path: %v", err)
-	}
-
-	before, err := os.Stat(entryPath)
-	if err != nil {
-		t.Fatalf("stat cache entry: %v", err)
+		t.Fatalf("stat cache index: %v", err)
 	}
 
 	time.Sleep(10 * time.Millisecond)
@@ -446,7 +436,7 @@ var report = 7
 		t.Fatalf("expected cache hit after metadata-only change, got %d issues", got)
 	}
 
-	after, err := os.Stat(entryPath)
+	after, err := os.Stat(l.Cache.path)
 	if err != nil {
 		t.Fatalf("stat cache entry after touch: %v", err)
 	}

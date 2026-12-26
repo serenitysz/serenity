@@ -52,20 +52,17 @@ func TestIssueRendererWritesBiomeStyleBlock(t *testing.T) {
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	var buf bytes.Buffer
-
 	render.SetNoColor(true)
 	defer render.SetNoColor(false)
 
-	r := newIssueRenderer(&buf, dir, newSourceFiles(), true)
-
-	r.write(rules.Issue{
+	r := newIssueRenderer(dir, true)
+	got := string(r.appendIssue(nil, &rules.Issue{
 		ID:       rules.UseContextInFirstParamID,
 		Path:     path,
 		Line:     2,
 		Column:   13,
 		Severity: rules.SeverityWarn,
-	}, `parameter "ctx" in function "handle" has type context.Context and must be the first parameter`)
+	}, `parameter "ctx" in function "handle" has type context.Context and must be the first parameter`))
 
 	want := "Warn • context-first-param (7)\n" +
 		"sample.go:2:13\n\n" +
@@ -76,51 +73,45 @@ func TestIssueRendererWritesBiomeStyleBlock(t *testing.T) {
 		"  parameter \"ctx\" in function \"handle\" has type context.Context and must be the first parameter\n\n" +
 		"──────────────────\n"
 
-	if got := buf.String(); got != want {
+	if got != want {
 		t.Fatalf("unexpected rendered issue block:\n%s", got)
 	}
 }
 
 func TestIssueRendererMarksFixableIssues(t *testing.T) {
-	var buf bytes.Buffer
-
 	render.SetNoColor(true)
 	defer render.SetNoColor(false)
 
-	r := newIssueRenderer(&buf, "", newSourceFiles(), true)
-
-	r.write(rules.Issue{
+	r := newIssueRenderer("", true)
+	got := string(r.appendIssue(nil, &rules.Issue{
 		ID:       rules.RedundantImportAliasID,
 		Path:     "sample.go",
 		Line:     4,
 		Column:   2,
 		Flags:    rules.IssueFixableFlag,
 		Severity: rules.SeverityWarn,
-	}, `import alias "fmt" is redundant for package "fmt"`)
+	}, `import alias "fmt" is redundant for package "fmt"`))
 
-	if got := buf.String(); !bytes.Contains([]byte(got), []byte("[fixable]")) {
+	if !strings.Contains(got, "[fixable]") {
 		t.Fatalf("expected fixable marker in output, got %q", got)
 	}
 }
 
 func TestIssueRendererMarksUnsafeFixableIssues(t *testing.T) {
-	var buf bytes.Buffer
-
 	render.SetNoColor(true)
 	defer render.SetNoColor(false)
 
-	r := newIssueRenderer(&buf, "", newSourceFiles(), true)
-
-	r.write(rules.Issue{
+	r := newIssueRenderer("", true)
+	got := string(r.appendIssue(nil, &rules.Issue{
 		ID:       rules.UseContextInFirstParamID,
 		Path:     "sample.go",
 		Line:     4,
 		Column:   2,
 		Flags:    rules.IssueUnsafeFixableFlag,
 		Severity: rules.SeverityWarn,
-	}, `parameter "ctx" in function "handle" has type context.Context and must be the first parameter`)
+	}, `parameter "ctx" in function "handle" has type context.Context and must be the first parameter`))
 
-	if got := buf.String(); !bytes.Contains([]byte(got), []byte("[unsafe fix]")) {
+	if !strings.Contains(got, "[unsafe fix]") {
 		t.Fatalf("expected unsafe fix marker in output, got %q", got)
 	}
 }
@@ -134,14 +125,11 @@ func TestIssueRendererHighlightsLongLineOverflow(t *testing.T) {
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	var buf bytes.Buffer
-
 	render.SetNoColor(true)
 	defer render.SetNoColor(false)
 
-	r := newIssueRenderer(&buf, dir, newSourceFiles(), true)
-
-	r.write(rules.Issue{
+	r := newIssueRenderer(dir, true)
+	got := string(r.appendIssue(nil, &rules.Issue{
 		ID:       rules.MaxLineLengthID,
 		Path:     path,
 		Line:     2,
@@ -149,15 +137,13 @@ func TestIssueRendererHighlightsLongLineOverflow(t *testing.T) {
 		ArgInt1:  100,
 		ArgInt2:  138,
 		Severity: rules.SeverityWarn,
-	}, `line has 138 characters; limit is 100`)
+	}, `line has 138 characters; limit is 100`))
 
-	got := buf.String()
-
-	if !bytes.Contains([]byte(got), []byte("^^^^^^^^^^^^…")) {
+	if !strings.Contains(got, "^^^^^^^^^^^^…") {
 		t.Fatalf("expected overflow highlight marker, got %q", got)
 	}
 
-	if !bytes.Contains([]byte(got), []byte("…")) {
+	if !strings.Contains(got, "…") {
 		t.Fatalf("expected cropped long line to include ellipsis, got %q", got)
 	}
 }
@@ -194,23 +180,11 @@ func TestSummaryErrorMentionsUnsafeFixes(t *testing.T) {
 	}
 }
 
-// testReport builds a report whose counts match errors, warnings and infos unfixed issues.
+// testReport builds a report of errors, warnings and infos unfixed issues.
 func testReport(errs, warnings, infos int) *report {
-	issues := make([]rules.Issue, 0, errs+warnings+infos)
-
-	for range errs {
-		issues = append(issues, rules.Issue{ID: rules.EmptyBlockID, Severity: rules.SeverityError})
-	}
-
-	for range warnings {
-		issues = append(issues, rules.Issue{ID: rules.EmptyBlockID, Severity: rules.SeverityWarn})
-	}
-
-	for range infos {
-		issues = append(issues, rules.Issue{ID: rules.EmptyBlockID, Severity: rules.SeverityInfo})
-	}
-
-	return newReport(issues, rules.FailOnInfo, 0, 4)
+	return &report{counts: counts{
+		total: errs + warnings + infos, errors: errs, warnings: warnings, infos: infos, failing: errs + warnings + infos,
+	}}
 }
 
 func TestJoinSummaryPartsReadsAsAnEnglishList(t *testing.T) {

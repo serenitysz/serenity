@@ -1,7 +1,6 @@
 package check
 
 import (
-	"io"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -32,46 +31,26 @@ const ellipsis = "…"
 // issueRenderer writes the pretty format. Every byte is appended into one buffer, so a block
 // costs no allocation beyond the buffer's growth.
 type issueRenderer struct {
-	sources *sourceFiles
-	out     io.Writer
+	sources sourceFiles
 	paths   relPaths
 	msg     []byte
 	color   bool
 }
 
-func newIssueRenderer(out io.Writer, cwd string, sources *sourceFiles, noColor bool) issueRenderer {
-	if sources == nil {
-		sources = newSourceFiles()
-	}
-
-	return issueRenderer{
-		out:     out,
-		sources: sources,
-		paths:   relPaths{base: cwd},
-		color:   !render.NoColor(noColor),
-	}
+func newIssueRenderer(cwd string, noColor bool) issueRenderer {
+	return issueRenderer{paths: relPaths{base: cwd}, color: !render.NoColor(noColor)}
 }
 
-// writeAll renders every issue.
-func (r *issueRenderer) writeAll(rep *report) error {
-	out := newSink(r.out)
+// prettyFormat is the format for people. noColor: the output is a file.
+func prettyFormat(r *report, noColor bool) format {
+	return format{issues: func() issueAppender {
+		w := newIssueRenderer(r.cwd, noColor)
 
-	out.issues(rep, len(rep.issues), func() issueAppender {
-		w := issueRenderer{sources: newSourceFiles(), paths: relPaths{base: r.paths.base}, color: r.color}
-
-		return func(buf []byte, i int) []byte {
-			w.msg = rules.AppendMessage(w.msg[:0], &rep.issues[i])
-
-			return w.appendIssue(buf, &rep.issues[i], unsafe.String(unsafe.SliceData(w.msg), len(w.msg)))
+		return func(c *chunk, issue *rules.Issue) {
+			w.msg = rules.AppendMessage(w.msg[:0], issue)
+			c.buf = w.appendIssue(c.buf, issue, unsafe.String(unsafe.SliceData(w.msg), len(w.msg)))
 		}
-	})
-
-	return out.close()
-}
-
-// write renders one issue with a given message.
-func (r *issueRenderer) write(issue rules.Issue, msg string) {
-	_, _ = r.out.Write(r.appendIssue(nil, &issue, msg))
+	}}
 }
 
 // paint appends content wrapped in an ANSI color when color is on.

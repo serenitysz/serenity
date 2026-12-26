@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -46,7 +45,16 @@ func benchCorpus(b *testing.B) []rules.Issue {
 
 		cfg := config.GenDefaultConfig(new(bool))
 		config.ApplyRecommended(cfg)
-		benchIssues, benchErr = linter.New(cfg, linter.Options{}).ProcessPath(root)
+		benchErr = linter.New(cfg, linter.Options{}).Run([]string{root}, func() linter.Renderer {
+			return func(issues []rules.Issue) func() error {
+				kept := slices.Clone(issues)
+
+				return func() error {
+					benchIssues = append(benchIssues, kept...)
+					return nil
+				}
+			}
+		})
 	})
 
 	if benchErr != nil {
@@ -56,18 +64,23 @@ func benchCorpus(b *testing.B) []rules.Issue {
 	return benchIssues
 }
 
-func benchmarkFormat(b *testing.B, write func(io.Writer, *report) error) {
+// benchmarkFormat renders on one goroutine, in the chunks a run makes.
+func benchmarkFormat(b *testing.B, f outputFormat) {
 	issues := benchCorpus(b)
-	work := make([]rules.Issue, len(issues))
 
 	b.ReportAllocs()
-	b.ResetTimer()
 
 	for b.Loop() {
-		copy(work, issues)
-		rep := newReport(work, rules.DefaultFailOn, 0, runtime.GOMAXPROCS(0))
+		docs := newDocuments(newReport(rules.DefaultFailOn), []*output{{w: io.Discard, spec: outputSpec{format: f, path: "report"}}})
+		render := docs.newRenderer()
 
-		if err := write(io.Discard, rep); err != nil {
+		for part := range slices.Chunk(issues, 1024) {
+			if err := render(part)(); err != nil {
+				b.Fatal(err)
+			}
+		}
+
+		if err := docs.close(); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -75,32 +88,8 @@ func benchmarkFormat(b *testing.B, write func(io.Writer, *report) error) {
 	b.ReportMetric(float64(len(issues)), "issues")
 }
 
-func BenchmarkReport(b *testing.B) {
-	benchmarkFormat(b, func(io.Writer, *report) error { return nil })
-}
-
-func BenchmarkConcise(b *testing.B) { benchmarkFormat(b, writeConcise) }
-func BenchmarkJSON(b *testing.B)    { benchmarkFormat(b, writeJSON) }
-func BenchmarkSARIF(b *testing.B)   { benchmarkFormat(b, writeSARIF) }
-func BenchmarkGitHub(b *testing.B)  { benchmarkFormat(b, writeGitHub) }
-
-func BenchmarkPretty(b *testing.B) {
-	benchmarkFormat(b, func(w io.Writer, rep *report) error {
-		r := newIssueRenderer(w, rep.cwd, nil, true)
-		return r.writeAll(rep)
-	})
-}
-
-func BenchmarkSort(b *testing.B) {
-	issues := benchCorpus(b)
-	work := make([]rules.Issue, len(issues))
-	shuffled := slices.Clone(issues)
-	slices.Reverse(shuffled)
-
-	b.ResetTimer()
-
-	for b.Loop() {
-		copy(work, shuffled)
-		sortIssues(work, runtime.GOMAXPROCS(0))
-	}
-}
+func BenchmarkConcise(b *testing.B) { benchmarkFormat(b, formatConcise) }
+func BenchmarkJSON(b *testing.B)    { benchmarkFormat(b, formatJSON) }
+func BenchmarkSARIF(b *testing.B)   { benchmarkFormat(b, formatSARIF) }
+func BenchmarkGitHub(b *testing.B)  { benchmarkFormat(b, formatGitHub) }
+func BenchmarkPretty(b *testing.B)  { benchmarkFormat(b, formatPretty) }

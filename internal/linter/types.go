@@ -15,31 +15,6 @@ const (
 	defaultFileMode   = os.FileMode(0o644)
 )
 
-type PackageJob struct {
-	dirPath string
-	files   []string
-}
-
-type cachedBatch struct {
-	data       []byte
-	issueCount int
-	issueStart int
-	inputs     []packageInput
-}
-
-type issueBatch struct {
-	issues []rules.Issue
-	cached *cachedBatch
-}
-
-func (b issueBatch) count() int {
-	if b.cached != nil {
-		return b.cached.issueCount
-	}
-
-	return len(b.issues)
-}
-
 // parsedPackage holds the files of a package that parsed. pkgFiles, pkgPaths and pkgSrcs
 // are parallel.
 type parsedPackage struct {

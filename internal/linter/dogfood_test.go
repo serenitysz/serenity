@@ -331,7 +331,7 @@ func TestMatchExclude(t *testing.T) {
 	}
 }
 
-// Builds without version flags share one version string, so the cache key must change when
+// Builds without version flags share one version string, so the index's build must change when
 // the executable does, or an upgraded binary reuses results computed by its old rules.
 func TestCacheKeyChangesWithTheExecutable(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "serenity")
@@ -344,9 +344,9 @@ func TestCacheKeyChangesWithTheExecutable(t *testing.T) {
 	t.Cleanup(func() { executablePath = saved })
 
 	cfg := magicNumbersConfig(true)
-	before := cacheConfigHash(cfg)
+	before := newCacheStore(cfg, false, false)
 
-	if cacheConfigHash(cfg) != before {
+	if again := newCacheStore(cfg, false, false); again.build != before.build || again.path != before.path {
 		t.Fatal("the key must be stable for the same executable")
 	}
 
@@ -354,7 +354,7 @@ func TestCacheKeyChangesWithTheExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cacheConfigHash(cfg) == before {
+	if newCacheStore(cfg, false, false).build == before.build {
 		t.Fatal("a rebuilt executable must not reuse the old cache entries")
 	}
 }
@@ -398,44 +398,48 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 
 	issues := []rules.Issue{
 		{Path: path, Line: 300, Column: 2, ID: 3, ArgStr1: "x", ArgInt1: 1 << 20},
-		{Path: filepath.Join(t.TempDir(), "elsewhere.go"), Line: 1, Column: 1, ID: 4},
+		{Path: path, Line: 301, Column: 1, ID: 4, Flags: rules.IssueFixableFlag},
 	}
-	store := &cacheStore{configHash: "config"}
-	data := store.encodeCache(inputs, issues)
+	store := &cacheStore{enabled: true, path: filepath.Join(t.TempDir(), "index"), build: "build"}
+	store.save("key", inputs, issues)
 
-	header, err := store.validateCacheHeader(data, inputs)
+	if err := store.close(); err != nil {
+		t.Fatal(err)
+	}
+
+	load := func() ([]rules.Issue, bool) {
+		store.open()
+		return store.load("key", slices.Clone(inputs), nil)
+	}
+
+	if got, ok := load(); !ok || !slices.Equal(got, issues) {
+		t.Fatalf("round-tripped to %+v, %v, want %+v", got, ok, issues)
+	}
+
+	data, err := os.ReadFile(store.path)
 	if err != nil {
-		t.Fatalf("intact entry rejected: %v", err)
-	}
-
-	decoded, ok := decodeCachedIssues(data, header, inputs)
-	if !ok || len(decoded) != len(issues) {
-		t.Fatalf("intact entry decoded to %v, %v", decoded, ok)
-	}
-
-	for i := range issues {
-		if decoded[i] != issues[i] {
-			t.Fatalf("issue %d round-tripped to %+v, want %+v", i, decoded[i], issues[i])
-		}
+		t.Fatal(err)
 	}
 
 	for n := range len(data) {
-		cut := data[:n]
-
-		h, err := store.validateCacheHeader(cut, inputs)
-		if err != nil {
-			continue
+		if err := os.WriteFile(store.path, data[:n], 0o644); err != nil {
+			t.Fatal(err)
 		}
 
-		if _, ok := decodeCachedIssues(cut, h, inputs); ok {
-			t.Fatalf("entry cut to %d of %d bytes was accepted", n, len(data))
+		if _, ok := load(); ok {
+			t.Fatalf("an index cut to %d of %d bytes was accepted", n, len(data))
 		}
 	}
 
-	damaged := slices.Clone(data)
-	damaged[header.IssueStart] = 9 // the first issue's path reference: past the single input
+	// Damage inside the file must not crash the run, whatever it decodes to.
+	for i := range data {
+		damaged := slices.Clone(data)
+		damaged[i] ^= 0xff
 
-	if _, ok := decodeCachedIssues(damaged, header, inputs); ok {
-		t.Fatal("a path reference past the inputs was accepted")
+		if err := os.WriteFile(store.path, damaged, 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		load()
 	}
 }

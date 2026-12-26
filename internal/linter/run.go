@@ -1,0 +1,507 @@
+package linter
+
+import (
+	"cmp"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/render"
+	"github.com/serenitysz/serenity/internal/rules"
+)
+
+const (
+	// jobsPerWorker keeps the walker this many packages ahead of each worker.
+	jobsPerWorker = 2
+	// segmentsAhead is how many segments may wait for the ones before them.
+	segmentsAhead = 1024
+	// maxPendingIssues is how many rendered issues may wait for a slow package or a slow reader
+	// before the walker stops handing out work. It bounds the memory of the output.
+	maxPendingIssues = 16 << 10
+	// issuesPerChunk makes a chunk about 200 KB of output: large writes, and buffers that fit a
+	// core's cache.
+	issuesPerChunk = 1024
+	// maxCachedWorkers is enough for packages the cache answers: reading and rendering issues is
+	// bound by memory, and more workers only add CPU time.
+	maxCachedWorkers = 6
+)
+
+// Renderer prepares the output of a few issues, sorted by path and position, and returns the
+// function that writes it. Run creates one per goroutine, so it can keep scratch state, and
+// calls the returned functions one at a time, in output order. It must not keep the issues.
+type Renderer func(issues []rules.Issue) (write func() error)
+
+// run is what the walker, the workers and the writer of one Run share.
+type run struct {
+	l     *Linter
+	jobs  chan *packageJob
+	order chan segment
+	// chunks offers the chunks of a large package to idle workers.
+	chunks chan func(Renderer)
+	first  *firstIssues
+
+	mu      sync.Mutex
+	settled sync.Cond // signaled when pending drops or the run stops
+	pending int       // issues rendered and not yet written
+}
+
+// packageJob is one package to lint, or a file linted alone.
+type packageJob struct {
+	path  string
+	files []string // sorted
+	// starts has the index in files where each segment starts: the files between two
+	// subdirectories stay together, as the output has the subdirectory's files in between.
+	starts []int
+	done   chan struct{}
+	chunks [][]chunk // of each segment, set before done closes
+	issues int
+}
+
+// segment is a stretch of a package's files that no file of another package comes between.
+type segment struct {
+	job   *packageJob
+	index int
+}
+
+type chunk struct {
+	write func() error
+	// issues are what it writes. After write is set they are only valid in a run with a limit,
+	// which renders them again to cut the last chunk.
+	issues []rules.Issue
+}
+
+// Run lints targets and writes their issues in output order, by path and then by position,
+// each file as soon as it and all the files before it are done. targets are absolute paths in
+// that order, none inside another. The error is the first one a write returned.
+func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
+	dirs := make([]bool, len(targets))
+
+	for i, target := range targets {
+		info, err := os.Stat(target)
+		if err != nil {
+			return exception.InternalError("could not access %q: %w", target, err)
+		}
+
+		dirs[i] = info.IsDir()
+	}
+
+	l.Cache.open()
+
+	workers := max(l.Workers, 1)
+	r := &run{
+		l:      l,
+		jobs:   make(chan *packageJob, workers*jobsPerWorker),
+		order:  make(chan segment, segmentsAhead),
+		chunks: make(chan func(Renderer)),
+		first:  newFirstIssues(l.MaxIssues),
+	}
+	r.settled.L = &r.mu
+
+	var wg sync.WaitGroup
+	r.startWorkers(&wg, workers, newRenderer)
+
+	go func() {
+		defer close(r.order)
+		defer close(r.jobs)
+
+		for i, target := range targets {
+			if dirs[i] {
+				r.walk(target, true)
+			} else if job := newPackageJob(target, []string{target}); !r.first.excludes(target) {
+				r.send(job, 0)
+			}
+		}
+	}()
+
+	out := writer{run: r, render: newRenderer(), left: l.MaxIssues}
+	err := out.writeAll(&wg)
+	wg.Wait()
+
+	// The next run is slower without the cache, and nothing else.
+	_ = l.Cache.close()
+
+	return err // @serenity-ignore error-not-wrapped: the caller's own error, passed back
+}
+
+// startWorkers starts the first workers, and another for each package linted, up to workers.
+//
+// With a limit it starts one, and stops adding them once the limit is reached: a limit often
+// falls in the first packages, and the packages other workers would have started by then are
+// wasted CPU. With a filled cache it starts maxCachedWorkers, and only packages that changed add
+// more. The workers can double with every round, so a run that needs all of them soon has them.
+func (r *run) startWorkers(wg *sync.WaitGroup, workers int, newRenderer func() Renderer) {
+	var started, linting atomic.Int64
+	var work func()
+
+	work = func() {
+		w := worker{run: r, render: newRenderer()}
+
+		for job := w.next(); job != nil; job = w.next() {
+			most := int64(workers)
+			if cached := w.lint(job); cached {
+				most = min(most, maxCachedWorkers)
+			}
+
+			if n := started.Load(); n < most && !r.first.reached() && started.CompareAndSwap(n, n+1) {
+				linting.Add(1)
+				wg.Go(work)
+			}
+		}
+
+		// Only a worker that lints offers chunks: after the last one, none are left.
+		if linting.Add(-1) == 0 {
+			close(r.chunks)
+		}
+
+		for render := range r.chunks {
+			render(w.render)
+		}
+	}
+
+	initial := workers
+
+	switch {
+	case r.l.MaxIssues > 0:
+		initial = 1
+	case r.l.Cache.filled():
+		initial = min(workers, maxCachedWorkers)
+	}
+
+	started.Store(int64(initial))
+	linting.Store(int64(initial))
+
+	for range initial {
+		wg.Go(work)
+	}
+}
+
+type worker struct {
+	run     *run
+	render  Renderer
+	scratch []rules.Issue
+}
+
+// next returns the next package, or nil after the last one. It renders chunks of other workers'
+// packages while there is none.
+func (w *worker) next() *packageJob {
+	for {
+		select {
+		case job := <-w.run.jobs:
+			return job
+		case render := <-w.run.chunks:
+			render(w.render)
+		}
+	}
+}
+
+// lint lints one package and renders its issues. It reports whether the cache had them.
+func (w *worker) lint(job *packageJob) (cached bool) {
+	defer close(job.done)
+
+	r, l := w.run, w.run.l
+
+	// Files come in path order: when the first one is excluded, so is the package.
+	if r.first.excludes(job.files[0]) {
+		return cached
+	}
+
+	files := job.files
+	if l.MaxFileSize > 0 {
+		files = slices.DeleteFunc(slices.Clone(files), l.tooLarge)
+		if len(files) == 0 {
+			return cached
+		}
+	}
+
+	issues, cached, err := l.lintPackage(job.path, files, r.first, w.scratch[:0])
+	if err != nil {
+		render.Warnf("%s  %s", job.path, exception.Message(err))
+		return cached
+	}
+
+	if l.MaxIssues == 0 {
+		w.scratch = issues // with a limit, the chunks keep them
+	}
+
+	w.renderChunks(job, issues)
+	r.addPending(job.issues)
+
+	return cached
+}
+
+// renderChunks renders the issues of a job in chunks, some on idle workers when there are many.
+func (w *worker) renderChunks(job *packageJob, issues []rules.Issue) {
+	job.issues = len(issues)
+	job.chunks = make([][]chunk, len(job.starts))
+
+	var rendering sync.WaitGroup
+	defer rendering.Wait()
+
+	for i := range job.chunks {
+		end := len(issues)
+		if i+1 < len(job.starts) {
+			end, _ = slices.BinarySearchFunc(issues, job.files[job.starts[i+1]], func(issue rules.Issue, path string) int {
+				return strings.Compare(issue.Path, path)
+			})
+		}
+
+		job.chunks[i] = make([]chunk, (end+issuesPerChunk-1)/issuesPerChunk)
+
+		for j := range job.chunks[i] {
+			c := &job.chunks[i][j]
+			c.issues = issues[j*issuesPerChunk : min((j+1)*issuesPerChunk, end)]
+
+			rendering.Add(1)
+
+			renderChunk := func(render Renderer) {
+				defer rendering.Done()
+				c.write = render(c.issues)
+			}
+
+			select {
+			case w.run.chunks <- renderChunk:
+			default:
+				renderChunk(w.render)
+			}
+		}
+
+		issues = issues[end:]
+	}
+}
+
+// writer writes the segments in output order until the limit, an error or the end.
+type writer struct {
+	run    *run
+	render Renderer
+	left   int // issues the limit still lets through
+}
+
+func (w *writer) writeAll(linted *sync.WaitGroup) error {
+	r := w.run
+
+	// Writing can end the process, when the reader closes a pipe. A run that fixes files
+	// finishes them all first.
+	var held []segment
+	if r.l.mutating {
+		for s := range r.order {
+			held = append(held, s)
+		}
+
+		linted.Wait()
+	}
+
+	var err error
+
+	write := func(s segment) {
+		if err != nil || r.first.stopped() {
+			return
+		}
+
+		if err = w.write(s); err != nil {
+			r.stop()
+		}
+	}
+
+	for _, s := range held {
+		write(s)
+	}
+
+	for s := range r.order {
+		write(s)
+	}
+
+	return err // @serenity-ignore error-not-wrapped: the caller's own error, passed back
+}
+
+// write writes one segment when its package is done.
+func (w *writer) write(s segment) error {
+	<-s.job.done
+
+	if s.index == 0 {
+		w.run.addPending(-s.job.issues)
+	}
+
+	if s.job.chunks == nil {
+		return nil // skipped, or it failed
+	}
+
+	limit := w.run.l.MaxIssues
+
+	for _, c := range s.job.chunks[s.index] {
+		if limit > 0 {
+			if len(c.issues) > w.left {
+				c.write = w.render(c.issues[:w.left])
+			}
+
+			w.left = max(0, w.left-len(c.issues))
+		}
+
+		if err := c.write(); err != nil {
+			return err // @serenity-ignore error-not-wrapped: the caller's own error, passed back
+		}
+
+		if limit > 0 && w.left == 0 {
+			w.run.stop()
+			break
+		}
+	}
+
+	s.job.chunks[s.index] = nil
+
+	return nil
+}
+
+func (r *run) stop() {
+	r.first.stop()
+	r.addPending(0)
+}
+
+func (r *run) addPending(issues int) {
+	r.mu.Lock()
+	r.pending += issues
+	r.mu.Unlock()
+	r.settled.Broadcast()
+}
+
+// send queues a segment in output order, and its package for the workers with the first one.
+func (r *run) send(job *packageJob, index int) {
+	if index == 0 {
+		// The writer never waits for a package that is not handed out, so pending always drops.
+		r.mu.Lock()
+		for r.pending > maxPendingIssues && !r.l.mutating && !r.first.stopped() {
+			r.settled.Wait()
+		}
+		r.mu.Unlock()
+
+		r.jobs <- job
+	}
+
+	r.order <- segment{job: job, index: index}
+}
+
+func newPackageJob(path string, files []string) *packageJob {
+	return &packageJob{path: path, files: files, starts: []int{0}, done: make(chan struct{})}
+}
+
+// walk sends the packages under dir in output order. It skips a directory it cannot read, one
+// the issue limit already excludes, and, below the target, other modules.
+func (r *run) walk(dir string, target bool) {
+	if r.first.excludesDir(dir) {
+		return
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil || (!target && isNestedModule(entries)) {
+		return
+	}
+
+	job, items := scan(dir, entries)
+
+	for _, item := range items {
+		if item.subdir != "" {
+			r.walk(item.subdir, false)
+		} else {
+			r.send(job, item.segment)
+		}
+	}
+}
+
+// dirItem is a subdirectory to walk or a segment of the directory's own files.
+type dirItem struct {
+	subdir  string
+	segment int
+}
+
+// scan splits the entries of dir into the job of its Go files and what to send, in output order.
+func scan(dir string, entries []os.DirEntry) (*packageJob, []dirItem) {
+	// Paths order a directory as if its name ended in a separator: a-b/x.go, a.go, a/x.go.
+	inOrder := slices.IsSortedFunc(entries, compareEntries)
+	if !inOrder {
+		slices.SortFunc(entries, compareEntries)
+	}
+
+	job := newPackageJob(dir, make([]string, 0, len(entries)))
+	job.starts = job.starts[:0]
+
+	var items []dirItem
+	inSegment := false
+
+	for _, entry := range entries {
+		name := entry.Name()
+
+		switch {
+		case entry.IsDir():
+			if !skipDir(name) {
+				items = append(items, dirItem{subdir: filepath.Join(dir, name)})
+				inSegment = false
+			}
+		case strings.HasSuffix(name, ".go") && !ignoredByGo(name):
+			if !inSegment {
+				items = append(items, dirItem{segment: len(job.starts)})
+				job.starts = append(job.starts, len(job.files))
+				inSegment = true
+			}
+
+			job.files = append(job.files, filepath.Join(dir, name))
+		}
+	}
+
+	return job, items
+}
+
+func compareEntries(a, b os.DirEntry) int {
+	x, y := a.Name(), b.Name()
+	n := min(len(x), len(y))
+
+	if c := strings.Compare(x[:n], y[:n]); c != 0 {
+		return c
+	}
+
+	return cmp.Compare(byteAfter(a, n), byteAfter(b, n))
+}
+
+// byteAfter returns the byte at n in the path of a file below entry, or -1 past its end.
+func byteAfter(entry os.DirEntry, n int) int {
+	switch name := entry.Name(); {
+	case n < len(name):
+		return int(name[n])
+	case entry.IsDir():
+		return os.PathSeparator
+	default:
+		return -1
+	}
+}
+
+// tooLarge reports whether a file is over --max-file-size.
+func (l *Linter) tooLarge(path string) bool {
+	info, err := os.Stat(path)
+
+	return err == nil && info.Size() > l.MaxFileSize
+}
+
+// skipDir reports whether walking a directory tree leaves out the directory name, as the go
+// command does for ./...: vendor, testdata, and names starting with "." or "_".
+func skipDir(name string) bool {
+	return name == "vendor" || name == "testdata" || ignoredByGo(name)
+}
+
+// ignoredByGo reports whether the go command ignores a file or directory by its name.
+func ignoredByGo(name string) bool {
+	return name[0] == '.' || name[0] == '_'
+}
+
+// isNestedModule reports whether a directory below the walked root holds its own go.mod: it is
+// another module, which ./... does not enter.
+func isNestedModule(entries []os.DirEntry) bool {
+	for _, entry := range entries {
+		if entry.Name() == "go.mod" && !entry.IsDir() {
+			return true
+		}
+	}
+
+	return false
+}
