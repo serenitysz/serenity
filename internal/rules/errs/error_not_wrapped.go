@@ -184,12 +184,10 @@ func canReferenceFmt(runner *rules.Runner) bool {
 		return false
 	}
 
-	if _, _, ok := lookupImport(runner.File, "fmt", "fmt"); !ok {
-		return false
-	}
-
-	if rules.Remember(&runner.Memo, "fmt-declared-in-file", func() bool {
-		return declaresTopLevel(runner.File, "fmt")
+	// The answer for the file stands for the whole walk: the only import a fix adds is "fmt".
+	if !rules.Remember(&runner.Memo, "fmt-usable-in-file", func() bool {
+		_, _, ok := lookupImport(runner.File, "fmt", "fmt")
+		return ok && !declaresTopLevel(runner.File, "fmt")
 	}) {
 		return false
 	}
