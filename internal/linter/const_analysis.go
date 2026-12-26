@@ -3,6 +3,7 @@ package linter
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 )
 
 // buildConstCandidates finds variables declared with a literal and never changed afterwards,
@@ -53,6 +54,11 @@ func (l *Linter) buildConstCandidates(params AnalysisParams) map[*ast.Ident]stru
 			}
 		}
 
+		// No constant can have the type of an interface: var boxed any = 5.
+		if isInterfaceType(params.pkgFiles, c.typ) {
+			continue
+		}
+
 		out[c.ident] = struct{}{}
 	}
 
@@ -62,6 +68,7 @@ func (l *Linter) buildConstCandidates(params AnalysisParams) map[*ast.Ident]stru
 // constCand is a variable declared with a literal value.
 type constCand struct {
 	ident        *ast.Ident
+	typ          ast.Expr // as declared, nil without one
 	packageLevel bool
 	mutated      bool
 }
@@ -85,6 +92,9 @@ type constWalker struct {
 
 	decls []constDecl
 	scope int32
+
+	// fn is the function declaration being walked.
+	fn *ast.FuncDecl
 }
 
 func (w *constWalker) collectPackageCandidates(file *ast.File) {
@@ -107,7 +117,7 @@ func (w *constWalker) collectPackageCandidates(file *ast.File) {
 					continue
 				}
 
-				w.cands = append(w.cands, constCand{ident: name, packageLevel: true})
+				w.cands = append(w.cands, constCand{ident: name, typ: vs.Type, packageLevel: true})
 
 				if w.pkgCands == nil {
 					w.pkgCands = make(map[*ast.Ident]int32, packageVarsHint)
@@ -136,6 +146,50 @@ func isLiteralValue(vs *ast.ValueSpec, i int) bool {
 	_, ok := vs.Values[i].(*ast.BasicLit)
 
 	return ok
+}
+
+// isTypeParam reports whether typ is a type parameter of the function being walked, or of its
+// receiver: no constant can have such a type.
+func (w *constWalker) isTypeParam(typ ast.Expr) bool {
+	id, ok := typ.(*ast.Ident)
+	if !ok || w.fn == nil {
+		return false
+	}
+
+	if params := w.fn.Type.TypeParams; params != nil {
+		for _, field := range params.List {
+			for _, name := range field.Names {
+				if name.Name == id.Name {
+					return true
+				}
+			}
+		}
+	}
+
+	return w.fn.Recv != nil && len(w.fn.Recv.List) > 0 && isReceiverTypeParam(w.fn.Recv.List[0].Type, id.Name)
+}
+
+// isReceiverTypeParam reports whether recv, a receiver type such as *Set[K, V], names one of
+// its type parameters name.
+func isReceiverTypeParam(recv ast.Expr, name string) bool {
+	for {
+		switch t := recv.(type) {
+		case *ast.ParenExpr:
+			recv = t.X
+		case *ast.StarExpr:
+			recv = t.X
+		case *ast.IndexExpr:
+			id, ok := t.Index.(*ast.Ident)
+			return ok && id.Name == name
+		case *ast.IndexListExpr:
+			return slices.ContainsFunc(t.Indices, func(e ast.Expr) bool {
+				id, ok := e.(*ast.Ident)
+				return ok && id.Name == name
+			})
+		default:
+			return false
+		}
+	}
 }
 
 func (w *constWalker) isPackageName(name string) bool {
@@ -193,8 +247,8 @@ func (w *constWalker) declare(id *ast.Ident) {
 	w.decls = append(w.decls, constDecl{name: id.Name, scope: w.scope, cand: -1})
 }
 
-func (w *constWalker) declareCandidate(id *ast.Ident) {
-	w.cands = append(w.cands, constCand{ident: id})
+func (w *constWalker) declareCandidate(id *ast.Ident, typ ast.Expr) {
+	w.cands = append(w.cands, constCand{ident: id, typ: typ})
 	w.decls = append(w.decls, constDecl{name: id.Name, scope: w.scope, cand: int32(len(w.cands) - 1)})
 }
 
@@ -251,6 +305,8 @@ func (w *constWalker) walkFile(file *ast.File) {
 				continue
 			}
 
+			w.fn = d
+
 			mark := w.open()
 			w.fields(d.Recv)
 			w.fields(d.Type.TypeParams)
@@ -259,6 +315,8 @@ func (w *constWalker) walkFile(file *ast.File) {
 			// The body's outermost block is the function block, with the parameters.
 			w.stmts(d.Body.List)
 			w.close(mark)
+
+			w.fn = nil
 		}
 	}
 }
@@ -430,8 +488,8 @@ func (w *constWalker) declStmt(s *ast.DeclStmt) {
 			w.exprs(sp.Values)
 
 			for i, name := range sp.Names {
-				if gen.Tok == token.VAR && name.Name != "_" && isLiteralValue(sp, i) {
-					w.declareCandidate(name)
+				if gen.Tok == token.VAR && name.Name != "_" && isLiteralValue(sp, i) && !w.isTypeParam(sp.Type) {
+					w.declareCandidate(name, sp.Type)
 					continue
 				}
 

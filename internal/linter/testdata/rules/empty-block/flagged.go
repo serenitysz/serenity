@@ -18,3 +18,16 @@ func branches(items []int) {
 }
 
 var callback = func() {} // want `empty block in function "anonymous function"; remove it or add a clarifying comment`
+
+func spin(kind int) {
+	// want `empty block in function "spin"; remove it or add a clarifying comment`
+	switch kind {
+	}
+
+	select {
+	default:
+		// want `empty block in function "spin"; remove it or add a clarifying comment`
+		for {
+		}
+	}
+}

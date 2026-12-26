@@ -204,25 +204,13 @@ func ruleOut(id uint16) *ruleOutput {
 }
 
 // issueSpan returns the 1-based byte columns an issue covers. end is 0 when the rule does
-// not know where the problem ends. max-line-length points at the first byte over the limit.
+// not know where the problem ends. A //line directive can leave the column unknown.
 func issueSpan(issue *rules.Issue) (start, end int) {
-	if issue.ID == rules.MaxLineLengthID {
-		start = int(issue.ArgInt1) + 1
-		end = int(issue.ArgInt2) + 1
-
-		if end <= start {
-			end = start + 1
-		}
-
-		return start, end
+	if issue.Column < 1 {
+		return 1, 0
 	}
 
-	start = int(issue.Column)
-	if start < 1 {
-		start = 1
-	}
-
-	return start, 0
+	return int(issue.Column), int(issue.EndColumn)
 }
 
 // fixState names what an automatic fix can do for an issue: safe, unsafe, fixed or none.

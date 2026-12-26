@@ -43,7 +43,12 @@ func (r *ImportedIdentifiersRule) Run(runner *rules.Runner, node ast.Node) {
 	spec := node.(*ast.ImportSpec)
 	name := spec.Name
 
-	if name != nil && (r.Pattern == nil || !r.Pattern.match(name.Name)) {
+	// _ and . are not names: they import a package for its effects or into the file's scope.
+	if name == nil || name.Name == "_" || name.Name == "." {
+		return
+	}
+
+	if r.Pattern == nil || !r.Pattern.match(name.Name) {
 		runner.Report(spec.Pos(), rules.Issue{
 			ArgStr1:  rules.PackContext2(name.Name, rules.ImportPath(spec)),
 			ID:       rules.ImportedIdentifiersID,

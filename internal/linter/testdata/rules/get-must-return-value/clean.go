@@ -11,3 +11,8 @@ func getReady() {}
 func Reset() {}
 
 func Forget() error { return nil }
+
+// Get is not a word of these names.
+func Getaway() {}
+
+func Getúlio() {}

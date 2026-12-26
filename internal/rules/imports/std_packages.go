@@ -3,7 +3,7 @@
 package imports
 
 // stdPackages holds the importable standard library packages whose name is the
-// last element of their path: removing an equal alias keeps the file valid.
+// last element of their path, major version aside: removing an equal alias keeps the file valid.
 var stdPackages = map[string]struct{}{
 	"archive/tar":            {},
 	"archive/zip":            {},
@@ -69,6 +69,7 @@ var stdPackages = map[string]struct{}{
 	"encoding/hex":           {},
 	"encoding/json":          {},
 	"encoding/json/jsontext": {},
+	"encoding/json/v2":       {},
 	"encoding/pem":           {},
 	"encoding/xml":           {},
 	"errors":                 {},
@@ -118,6 +119,7 @@ var stdPackages = map[string]struct{}{
 	"math/bits":              {},
 	"math/cmplx":             {},
 	"math/rand":              {},
+	"math/rand/v2":           {},
 	"mime":                   {},
 	"mime/multipart":         {},
 	"mime/quotedprintable":   {},

@@ -27,13 +27,14 @@ func TestMaxLineLength(t *testing.T) {
 		{"at the limit", "package p\n" + fits + "\nvar a = 1\n", nil},
 		{"over the limit", "package p\n" + long + "\n" + long + "\nvar a = 1\n", []uint32{22, 22}},
 		{"first line", "package p " + fits + "\nvar a = 1\n", []uint32{30}},
-		{"a carriage return counts", "package p\r\n" + fits + "\r\nvar a = 1\r\n", []uint32{21}},
-		{"a byte order mark counts", "\ufeffpackage p // 90123456\n", []uint32{25}},
+		{"carriage returns", "package p\r\n" + fits + "\r\n" + long + "\r\n" + fits + "\r\n", []uint32{22}},
+		{"a byte order mark counts", "\ufeffpackage p // 90123456\n", []uint32{22}},
 		{"last line without a line feed", "package p\n" + long, []uint32{22}},
-		// The final line feed counts in the length of the last line, except after a //line
-		// directive, where the end of the file has another line number.
 		{"last line at the limit", "package p\n" + fits, nil},
-		{"last line with a line feed", "package p\n" + fits + "\n", []uint32{21}},
+		{"last line with a line feed", "package p\n" + fits + "\n", nil},
+		{"last line over the limit", "package p\n" + long + "\n", []uint32{22}},
+		{"characters, not bytes", "package p\n// " + strings.Repeat("é", limit-3) + "\n", nil},
+		{"too many characters", "package p\n// " + strings.Repeat("é", limit-2) + "\n", []uint32{21}},
 		{"last line after a directive", "package p\n//line a.go:90\n" + fits + "\n", nil},
 		{"over the limit after a directive", "package p\n//line a.go:90\n" + long + "\nvar a = 1\n", []uint32{22}},
 	} {
@@ -61,5 +62,35 @@ func TestMaxLineLength(t *testing.T) {
 				t.Errorf("got lengths %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// The columns are in bytes and cover the characters over the limit.
+func TestMaxLineLength_Columns(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		line       string
+		start, end uint32
+	}{
+		{"// 45678901", 11, 12},
+		{"// é5678901", 12, 13},
+		{"// 4567890éé\r", 11, 15},
+	} {
+		src := "package p\n" + tc.line + "\n"
+		fset := token.NewFileSet()
+
+		file, err := parser.ParseFile(fset, "x.go", src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var issues []rules.Issue
+		rule := CheckMaxLineLengthRule{Limit: 10}
+		rule.Run(&rules.Runner{File: file, Fset: fset, Src: []byte(src), Issues: &issues}, file)
+
+		if len(issues) != 1 || issues[0].Line != 2 || issues[0].Column != tc.start || issues[0].EndColumn != tc.end {
+			t.Errorf("%q: got %+v, want columns %d to %d", tc.line, issues, tc.start, tc.end)
+		}
 	}
 }

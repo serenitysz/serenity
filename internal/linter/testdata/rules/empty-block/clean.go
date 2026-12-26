@@ -24,3 +24,8 @@ func full(kind int) int {
 }
 
 func external() int
+
+// An empty select blocks forever.
+func forever() {
+	select {}
+}
