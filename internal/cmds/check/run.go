@@ -83,27 +83,27 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 		MaxFileSize: opts.MaxFileSize,
 	})
 
-	// The linter lifts the limit when fixes can rewrite files; report against the limit it uses.
-	effectiveMax := l.MaxIssues
-
-	issues, err := lintTargets(l, targets)
-	if err != nil {
-		return err
-	}
-
-	rep := newReport(issues, failOn, effectiveMax, l.Workers)
+	rep := newReport(failOn)
 	rep.writeMode = opts.Write
+	docs := newDocuments(rep, outs)
 
-	prettyOnStderr, err := emit(rep, outs)
-	if err != nil {
+	if err := l.Run(targets, docs.newRenderer); err != nil {
 		return err
 	}
 
-	if prettyOnStderr && !rep.failed() && rep.total() > 0 {
+	// The linter lifts the limit when fixes can rewrite files; report against the one it used.
+	rep.limitReached = l.MaxIssues > 0 && rep.total >= l.MaxIssues
+
+	if err := docs.close(); err != nil {
+		return err
+	}
+
+	onStderr := prettyOnStderr(outs)
+	if onStderr && !rep.failed() && rep.total > 0 {
 		writeFooter(os.Stderr, rep.footer(), false)
 	}
 
-	return rep.result(!prettyOnStderr)
+	return rep.result(!onStderr)
 }
 
 func validateOptions(opts *CheckOptions) error {
@@ -267,44 +267,9 @@ func (t lintTarget) coveredBy(all []lintTarget, self int) bool {
 	return false
 }
 
-func lintTargets(l *linter.Linter, targets []string) ([]rules.Issue, error) {
-	var all []rules.Issue
-	limit := l.MaxIssues
-	remaining := limit
-
-	for _, p := range targets {
-		if limit > 0 && remaining == 0 {
-			break
-		}
-
-		if limit > 0 {
-			l.MaxIssues = remaining
-		}
-
-		issues, err := l.ProcessPath(p)
-		if err != nil {
-			return nil, exception.InternalError("could not lint %q: %w", p, err)
-		}
-
-		if all == nil {
-			all = issues
-		} else {
-			all = append(all, issues...)
-		}
-
-		if limit > 0 {
-			remaining = max(0, remaining-len(issues))
-		}
-	}
-
-	l.MaxIssues = limit
-
-	return all, nil
-}
-
-// output is one opened destination of a --format value. Writers buffer their own bytes and
-// write them in large blocks, so w is the file itself: once a writer returns, everything it
-// wrote is out, and the footer that follows on stderr cannot overtake it.
+// output is one opened destination of a --format value. Output comes
+// in large chunks, so w is the file itself: whatever was written is out, and the footer that
+// follows on stderr cannot overtake it.
 type output struct {
 	w       io.Writer
 	file    *os.File
@@ -402,50 +367,6 @@ func closeOutputs(outs []*output) error {
 	}
 
 	return first
-}
-
-// emit writes the report in every requested format. It reports whether pretty output went
-// to stderr, which is when the human footer belongs there too.
-func emit(rep *report, outs []*output) (bool, error) {
-	prettyOnStderr := false
-
-	for _, o := range outs {
-		if o.spec.format == formatPretty && o.spec.path == "" {
-			prettyOnStderr = true
-		}
-
-		if err := writeFormat(rep, o); err != nil {
-			return prettyOnStderr, err
-		}
-	}
-
-	return prettyOnStderr, nil
-}
-
-func writeFormat(rep *report, o *output) error {
-	var err error
-
-	switch o.spec.format {
-	case formatPretty:
-		r := newIssueRenderer(o.w, rep.cwd, nil, o.spec.path != "")
-		err = r.writeAll(rep)
-	case formatConcise:
-		err = writeConcise(o.w, rep)
-	case formatJSON:
-		err = writeJSON(o.w, rep)
-	case formatSARIF:
-		err = writeSARIF(o.w, rep)
-	case formatGitHub:
-		err = writeGitHub(o.w, rep)
-	}
-
-	o.written = true
-
-	if err != nil {
-		return exception.InternalError("could not write %s output to %s: %w", o.spec.format, o.name(), err)
-	}
-
-	return nil
 }
 
 // writeErrorDocuments gives json and sarif readers that have not received a report a

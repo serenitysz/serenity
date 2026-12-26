@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -113,10 +114,32 @@ func TestAppendJSONStringMatchesEncodingJSON(t *testing.T) {
 	}
 }
 
-func sampleReport(t *testing.T) *report {
+// writeReport writes chunks of issues, which are in output order, in one format.
+func writeReport(t testing.TB, dir string, f outputFormat, chunks iter.Seq[[]rules.Issue]) string {
 	t.Helper()
 
-	dir := t.TempDir()
+	rep := &report{cwd: dir, base: dir, failOn: rules.FailOnWarn}
+
+	var buf bytes.Buffer
+	docs := newDocuments(rep, []*output{{w: &buf, spec: outputSpec{format: f, path: "report"}}})
+
+	for part := range chunks {
+		if err := docs.newRenderer()(part)(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := docs.close(); err != nil {
+		t.Fatal(err)
+	}
+
+	return buf.String()
+}
+
+func sampleIssues(t *testing.T) (dir string, issues []rules.Issue) {
+	t.Helper()
+
+	dir = t.TempDir()
 	path := filepath.Join(dir, "a.go")
 	src := "package a\n\ts := \"ação\"; x := 42\nfunc f() {}\n"
 
@@ -124,45 +147,24 @@ func sampleReport(t *testing.T) *report {
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	issues := []rules.Issue{
-		{ID: rules.EmptyBlockID, Path: path, Line: 3, Column: 10, Severity: rules.SeverityInfo},
-		{ID: rules.NoMagicNumbersID, Path: path, Line: 2, Column: 24, Severity: rules.SeverityWarn, ArgStr1: "42"},
+	return dir, []rules.Issue{
 		{ID: rules.RedundantImportAliasID, Path: path, Line: 1, Column: 1, Severity: rules.SeverityWarn, Flags: rules.IssueFixableFlag | rules.IssueFixedFlags},
 		{ID: rules.ErrorNotWrappedID, Path: path, Line: 2, Column: 2, Severity: rules.SeverityError, Flags: rules.IssueFixableFlag},
+		{ID: rules.NoMagicNumbersID, Path: path, Line: 2, Column: 24, Severity: rules.SeverityWarn, ArgStr1: "42"},
+		{ID: rules.EmptyBlockID, Path: path, Line: 3, Column: 10, Severity: rules.SeverityInfo},
 	}
-
-	rep := newReport(issues, rules.FailOnWarn, 0, 4)
-	rep.cwd = dir
-	rep.base = dir
-
-	return rep
 }
 
-func TestReportSortsAndCounts(t *testing.T) {
+func TestCount(t *testing.T) {
 	t.Parallel()
 
-	rep := sampleReport(t)
-
-	var lines []uint32
-	for _, issue := range rep.issues {
-		lines = append(lines, issue.Line)
-	}
-
-	if want := []uint32{1, 2, 2, 3}; !equalUint32(lines, want) {
-		t.Fatalf("issues not sorted by line: %v", lines)
-	}
-
-	if rep.issues[1].Column != 2 || rep.issues[2].Column != 24 {
-		t.Fatalf("issues on one line not sorted by column: %+v", rep.issues[1:3])
-	}
-
-	if rep.errors != 1 || rep.warnings != 2 || rep.infos != 1 || rep.fixed != 1 || rep.fixables != 1 {
-		t.Fatalf("unexpected counts: %+v", rep)
-	}
+	_, issues := sampleIssues(t)
 
 	// The fixed warning and the info do not fail with fail-on warn; the error and warning do.
-	if rep.failing != 2 {
-		t.Fatalf("expected 2 failing issues, got %d", rep.failing)
+	want := counts{total: 4, errors: 1, warnings: 2, infos: 1, fixed: 1, fixables: 1, failing: 2}
+
+	if got := count(issues, rules.FailOnWarn); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
 
@@ -187,7 +189,7 @@ func TestFailOnThresholds(t *testing.T) {
 	}
 
 	for i, c := range cases {
-		rep := newReport(c.issues, c.failOn, 0, 4)
+		rep := &report{failOn: c.failOn, counts: count(c.issues, c.failOn)}
 		err := rep.result(true)
 
 		if got := err != nil; got != c.fail {
@@ -203,12 +205,8 @@ func TestFailOnThresholds(t *testing.T) {
 func TestWriteJSONDocument(t *testing.T) {
 	t.Parallel()
 
-	rep := sampleReport(t)
-
-	var buf bytes.Buffer
-	if err := writeJSON(&buf, rep); err != nil {
-		t.Fatalf("writeJSON: %v", err)
-	}
+	dir, issues := sampleIssues(t)
+	got := writeReport(t, dir, formatJSON, slices.Chunk(issues, 1))
 
 	var doc struct {
 		Version int `json:"version"`
@@ -233,8 +231,8 @@ func TestWriteJSONDocument(t *testing.T) {
 		} `json:"diagnostics"`
 	}
 
-	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, buf.String())
+	if err := json.Unmarshal([]byte(got), &doc); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, got)
 	}
 
 	if doc.Version != jsonSchemaVersion || doc.Summary.Total != 4 || doc.Summary.Fixed != 1 ||
@@ -269,14 +267,9 @@ func TestWriteJSONOmitsHugeSource(t *testing.T) {
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	rep := newReport([]rules.Issue{{ID: rules.NoMagicNumbersID, Path: path, Line: 2, Column: 16}}, rules.FailOnWarn, 0, 4)
+	got := writeReport(t, dir, formatJSON, slices.Chunk([]rules.Issue{{ID: rules.NoMagicNumbersID, Path: path, Line: 2, Column: 16}}, 1))
 
-	var buf bytes.Buffer
-	if err := writeJSON(&buf, rep); err != nil {
-		t.Fatalf("writeJSON: %v", err)
-	}
-
-	if strings.Contains(buf.String(), `"source"`) {
+	if strings.Contains(got, `"source"`) {
 		t.Fatalf("expected source to be omitted for a %d-byte line", 6000)
 	}
 }
@@ -284,12 +277,8 @@ func TestWriteJSONOmitsHugeSource(t *testing.T) {
 func TestWriteSARIFDocument(t *testing.T) {
 	t.Parallel()
 
-	rep := sampleReport(t)
-
-	var buf bytes.Buffer
-	if err := writeSARIF(&buf, rep); err != nil {
-		t.Fatalf("writeSARIF: %v", err)
-	}
+	dir, issues := sampleIssues(t)
+	got := writeReport(t, dir, formatSARIF, slices.Chunk(issues, 1))
 
 	var doc struct {
 		Version string `json:"version"`
@@ -326,8 +315,8 @@ func TestWriteSARIFDocument(t *testing.T) {
 		} `json:"runs"`
 	}
 
-	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
-		t.Fatalf("invalid SARIF JSON: %v\n%s", err, buf.String())
+	if err := json.Unmarshal([]byte(got), &doc); err != nil {
+		t.Fatalf("invalid SARIF JSON: %v\n%s", err, got)
 	}
 
 	run := doc.Runs[0]
@@ -407,34 +396,27 @@ func TestErrorDocuments(t *testing.T) {
 func TestWriteConciseAndGitHub(t *testing.T) {
 	t.Parallel()
 
-	rep := sampleReport(t)
+	dir, issues := sampleIssues(t)
+	concise := writeReport(t, dir, formatConcise, slices.Chunk(issues, 1))
 
-	var concise bytes.Buffer
-	if err := writeConcise(&concise, rep); err != nil {
-		t.Fatalf("writeConcise: %v", err)
-	}
-
-	lines := strings.Split(strings.TrimSpace(concise.String()), "\n")
+	lines := strings.Split(strings.TrimSpace(concise), "\n")
 	if len(lines) != 3 {
-		t.Fatalf("expected 3 concise lines (fixed issue left out), got %q", concise.String())
+		t.Fatalf("expected 3 concise lines (fixed issue left out), got %q", concise)
 	}
 
 	if want := "a.go:2:2: error error-not-wrapped: "; !strings.HasPrefix(lines[0], want) || !strings.HasSuffix(lines[0], " [fixable]") {
 		t.Fatalf("unexpected concise line: %q", lines[0])
 	}
 
-	var gh bytes.Buffer
-	if err := writeGitHub(&gh, rep); err != nil {
-		t.Fatalf("writeGitHub: %v", err)
-	}
+	gh := writeReport(t, dir, formatGitHub, slices.Chunk(issues, 1))
 
-	first := strings.SplitN(gh.String(), "\n", 2)[0]
+	first := strings.SplitN(gh, "\n", 2)[0]
 	if !strings.HasPrefix(first, "::error file=a.go,line=2,col=2,title=serenity%3A error-not-wrapped::") {
 		t.Fatalf("unexpected annotation: %q", first)
 	}
 
-	if !strings.Contains(gh.String(), "::notice file=a.go,line=3") {
-		t.Fatalf("expected info to become a notice: %q", gh.String())
+	if !strings.Contains(gh, "::notice file=a.go,line=3") {
+		t.Fatalf("expected info to become a notice: %q", gh)
 	}
 
 	if got := string(appendGitHubData(nil, "50% done\nnext")); got != "50%25 done%0Anext" {
@@ -464,19 +446,14 @@ func TestPrettyRendersHugeLinesInBoundedTime(t *testing.T) {
 		})
 	}
 
-	var buf bytes.Buffer
-	r := newIssueRenderer(&buf, dir, newSourceFiles(), true)
-
 	start := time.Now()
-	if err := r.writeAll(newReport(issues, rules.DefaultFailOn, 0, 4)); err != nil {
-		t.Fatalf("writeAll: %v", err)
-	}
+	got := writeReport(t, dir, formatPretty, slices.Chunk(issues, len(issues)))
 
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("rendering 2000 issues on a 560 KB line took %v", elapsed)
 	}
 
-	block := strings.SplitN(buf.String(), issueSeparator, 3)[1]
+	block := strings.SplitN(got, issueSeparator, 3)[1]
 	if !strings.Contains(block, "…") || !strings.Contains(block, "^") {
 		t.Fatalf("expected a cropped frame with a caret:\n%s", block)
 	}
@@ -529,25 +506,11 @@ func TestResolveFailOn(t *testing.T) {
 	}
 }
 
-func equalUint32(a, b []uint32) bool {
-	if len(a) != len(b) {
-		return false
-	}
-
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-
-	return true
-}
-
-// Every format writes the same bytes on one worker and on many, across chunk boundaries and
-// with fixed issues, which some formats leave out, at the start of the list.
-func TestFormatsDoNotDependOnWorkers(t *testing.T) {
+// Every format writes the same bytes however the issues are split into chunks, with fixed
+// issues, which some formats leave out, at the start.
+func TestFormatsDoNotDependOnChunks(t *testing.T) {
 	dir := t.TempDir()
-	issues := make([]rules.Issue, 0, 5*issuesPerChunk+7)
+	issues := make([]rules.Issue, 0, 9*600)
 
 	for f := range 9 {
 		path := filepath.Join(dir, fmt.Sprintf("f%d.go", f))
@@ -567,27 +530,17 @@ func TestFormatsDoNotDependOnWorkers(t *testing.T) {
 	}
 
 	for _, format := range []outputFormat{formatPretty, formatConcise, formatJSON, formatSARIF, formatGitHub} {
-		var want []byte
+		want := writeReport(t, dir, format, slices.Chunk(issues, len(issues)))
 
-		for _, workers := range []int{1, 2, 16} {
-			rep := newReport(slices.Clone(issues), rules.DefaultFailOn, 0, 4)
-			rep.workers = workers
-
-			var buf bytes.Buffer
-			if err := writeFormat(rep, &output{w: &buf, spec: outputSpec{format: format, path: "report"}}); err != nil {
-				t.Fatal(err)
-			}
-
-			if want == nil {
-				want = buf.Bytes()
-			} else if !bytes.Equal(want, buf.Bytes()) {
-				t.Fatalf("%v: %d workers wrote other bytes than one", format, workers)
+		for _, size := range []int{1, 2, 1000} {
+			if got := writeReport(t, dir, format, slices.Chunk(issues, size)); got != want {
+				t.Fatalf("%v: chunks of %d issues give other bytes", format, size)
 			}
 		}
 
 		if format == formatJSON || format == formatSARIF {
 			var doc any
-			if err := json.Unmarshal(want, &doc); err != nil {
+			if err := json.Unmarshal([]byte(want), &doc); err != nil {
 				t.Fatalf("%v: %v", format, err)
 			}
 		}

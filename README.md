@@ -244,7 +244,7 @@ serenity init --interactive
   <tr>
     <td><code>json</code></td>
     <td>stdout</td>
-    <td>One JSON document with a summary and every diagnostic, for scripts and coding agents.</td>
+    <td>One JSON document with every diagnostic and a summary, for scripts and coding agents.</td>
   </tr>
   <tr>
     <td><code>sarif</code></td>
@@ -299,10 +299,10 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 </div>
 
 ```json
-{"version":1,"serenity":"1.0.0","summary":{"total":2,"errors":1,"warnings":1,"infos":0,"fixable":0,"unsafeFixable":1,"fixed":0,"failOn":"warn","failed":true,"limitReached":false},"diagnostics":[
+{"version":1,"serenity":"1.0.0","diagnostics":[
 {"rule":"error-not-wrapped","id":2,"severity":"error","path":"api/user.go","line":42,"column":10,"message":"error value \"err\" in function \"Load\" should be wrapped before it is returned","fix":"unsafe","docs":"https://serenity-website-amber.vercel.app/docs/rules/error-not-wrapped","source":"\t\treturn err"},
 {"rule":"no-magic-numbers","id":9,"severity":"warn","path":"api/user.go","line":57,"column":18,"message":"extract magic number \"3\" into a named constant in function \"Load\"","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/rules/no-magic-numbers","source":"\tfor i := 0; i < 3; i++ {"}
-]}
+],"summary":{"total":2,"errors":1,"warnings":1,"infos":0,"fixable":0,"unsafeFixable":1,"fixed":0,"failOn":"warn","failed":true,"limitReached":false}}
 ```
 
 <div align="center">
@@ -494,9 +494,10 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 
 <p>
   <code>performance.caching</code> enables the local lint cache. The cache is
-  keyed by Serenity version, cache version, mutating mode, unsafe mode and the
-  loaded configuration. <code>performance.threads</code> overrides the default
-  worker count, which otherwise follows <code>GOMAXPROCS</code>.
+  one file per project and configuration, and a new Serenity build starts it
+  over. A file whose size and timestamps did not change is not opened again.
+  <code>performance.threads</code> overrides the default worker count, which
+  otherwise follows <code>GOMAXPROCS</code>.
 </p>
 
 <h3>Failing the run</h3>

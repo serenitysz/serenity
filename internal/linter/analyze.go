@@ -26,7 +26,7 @@ const (
 )
 
 // Analyze runs the rules on the files of one package and returns their issues in file order.
-// With params.first the issues go there instead, and the files it excludes are skipped.
+// It counts them in params.first and skips the files that one excludes.
 func (l *Linter) Analyze(params AnalysisParams) ([]rules.Issue, error) {
 	constCandidates := l.buildConstCandidates(params)
 	n := len(params.pkgFiles)
@@ -40,10 +40,7 @@ func (l *Linter) Analyze(params AnalysisParams) ([]rules.Issue, error) {
 		}
 
 		// Added file by file, not at the end: each one can already exclude the files after it.
-		if params.first != nil {
-			params.first.add(params.pkgPaths[i], results[i])
-			results[i] = nil
-		}
+		params.first.add(params.pkgPaths[i], len(results[i]))
 	})
 
 	total := 0

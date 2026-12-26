@@ -6,23 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
-
-	"github.com/serenitysz/serenity/internal/rules"
 )
-
-func compareIssues(a, b rules.Issue) int {
-	if c := strings.Compare(a.Path, b.Path); c != 0 {
-		return c
-	}
-
-	return rules.ComparePosition(&a, &b)
-}
 
 // A limited run reports exactly the head of the unlimited report, for any limit, any number
 // of workers, and with the cache off, cold and warm. The tree puts files between the
-// subdirectories of their own directory in path order, which the walk does not follow.
+// subdirectories of their own directory.
 func TestProcessPath_LimitKeepsTheFirstIssues(t *testing.T) {
 	root := t.TempDir()
 	write := func(name, body string) {
@@ -57,13 +46,15 @@ func TestProcessPath_LimitKeepsTheFirstIssues(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	slices.SortFunc(want, compareIssues)
+	if !slices.IsSortedFunc(want, compareIssues) {
+		t.Fatal("the output is not in order")
+	}
 
 	if len(want) < 50 {
 		t.Fatalf("the tree has only %d issues", len(want))
 	}
 
-	for limit := 1; limit <= len(want)+1; limit++ {
+	for limit := range len(want) + 2 { // 0 is no limit
 		for _, workers := range []int{1, 4, 16} {
 			check := func(mode string, caching bool) {
 				l := New(magicNumbersConfig(caching), Options{MaxIssues: limit})
@@ -74,7 +65,12 @@ func TestProcessPath_LimitKeepsTheFirstIssues(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				if !slices.Equal(got, want[:min(limit, len(want))]) {
+				first := want
+				if limit > 0 {
+					first = want[:min(limit, len(want))]
+				}
+
+				if !slices.Equal(got, first) {
 					t.Fatalf("limit %d, %d workers, %s: got %d issues that are not the first ones:\n%v",
 						limit, workers, mode, len(got), got)
 				}
@@ -107,34 +103,35 @@ func TestProcessPath_LimitOnOneFile(t *testing.T) {
 	}
 }
 
+// Whatever the order files arrive in, the bound is the file that holds the last issue within
+// the limit.
 func TestFirstIssues_AnyArrivalOrder(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 
 	for range 2000 {
-		var files []fileIssues
-		var all []rules.Issue
+		var files []fileCount
+		limit := 1 + rng.IntN(40)
+		total, bound := 0, ""
 
 		for i := range rng.IntN(30) {
-			file := fileIssues{path: fmt.Sprintf("f%02d", i)}
-			for line := range rng.IntN(5) {
-				file.issues = append(file.issues, rules.Issue{Path: file.path, Line: uint32(line + 1)})
-			}
-
+			file := fileCount{path: fmt.Sprintf("f%02d", i), issues: rng.IntN(5)}
 			files = append(files, file)
-			all = append(all, file.issues...)
+
+			total += file.issues
+			if bound == "" && total >= limit {
+				bound = file.path
+			}
 		}
 
 		rng.Shuffle(len(files), func(i, j int) { files[i], files[j] = files[j], files[i] })
 
-		limit := 1 + rng.IntN(40)
 		first := newFirstIssues(limit)
-
 		for _, file := range files {
 			first.add(file.path, file.issues)
 		}
 
-		if got := first.take(); !slices.Equal(got, all[:min(limit, len(all))]) {
-			t.Fatalf("limit %d: got %v, want the head of %v", limit, got, all)
+		if got := first.bound.Load(); (got == nil) != (bound == "") || (got != nil && *got != bound) {
+			t.Fatalf("limit %d: got bound %v, want %q", limit, got, bound)
 		}
 	}
 }
@@ -142,13 +139,13 @@ func TestFirstIssues_AnyArrivalOrder(t *testing.T) {
 func TestFirstIssues_ExcludesWhatCannotReachTheOutput(t *testing.T) {
 	sep := string(os.PathSeparator)
 	first := newFirstIssues(2)
-	first.add("m"+sep+"b.go", []rules.Issue{{Line: 1}})
+	first.add("m"+sep+"b.go", 1)
 
 	if first.excludes("z.go") || first.excludesDir("z") {
 		t.Fatal("nothing is excluded below the limit")
 	}
 
-	first.add("m"+sep+"d.go", []rules.Issue{{Line: 1}, {Line: 2}})
+	first.add("m"+sep+"d.go", 2)
 
 	if first.excludes("m"+sep+"c.go") || first.excludes("m"+sep+"d.go") || first.excludesDir("m") {
 		t.Fatal("excluded a path that can still reach the output")
@@ -158,14 +155,20 @@ func TestFirstIssues_ExcludesWhatCannotReachTheOutput(t *testing.T) {
 		t.Fatal("kept a path past the bound")
 	}
 
-	first.add("a.go", []rules.Issue{{Line: 1}})
+	first.add("a.go", 1)
 
 	if !first.excludes("m" + sep + "d.go") {
 		t.Fatal("the bound did not move down")
 	}
 
-	var unlimited *firstIssues
+	unlimited := newFirstIssues(0)
+	unlimited.add("a.go", 9)
+
 	if unlimited.excludes("z") || unlimited.excludesDir("z") {
 		t.Fatal("a run without a limit excludes nothing")
+	}
+
+	if unlimited.stop(); !unlimited.excludes("a.go") {
+		t.Fatal("a stopped run still takes files")
 	}
 }

@@ -5,11 +5,9 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unsafe"
 
-	"github.com/serenitysz/serenity/internal/parallel"
 	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/version"
@@ -20,9 +18,16 @@ type report struct {
 	cwd string
 	// base is the directory github and sarif paths are relative to: the GitHub Actions
 	// workspace when the working directory is inside it, otherwise cwd.
-	base           string
-	workers        int
-	issues         []rules.Issue
+	base         string
+	failOn       rules.FailOn
+	writeMode    bool
+	limitReached bool
+	counts
+}
+
+// counts sums up issues.
+type counts struct {
+	total          int
 	errors         int
 	warnings       int
 	infos          int
@@ -30,139 +35,60 @@ type report struct {
 	fixables       int
 	unsafeFixables int
 	failing        int
-	failOn         rules.FailOn
-	writeMode      bool
-	limitReached   bool
 }
 
-func newReport(issues []rules.Issue, failOn rules.FailOn, maxIssues, workers int) *report {
-	issues = sortIssues(issues, workers)
-
+func newReport(failOn rules.FailOn) *report {
 	cwd, err := os.Getwd()
 	if err != nil {
 		cwd = ""
 	}
 
-	r := &report{
-		cwd:          cwd,
-		base:         ciBase(cwd),
-		workers:      workers,
-		issues:       issues,
-		failOn:       failOn,
-		limitReached: maxIssues > 0 && len(issues) >= maxIssues,
-	}
+	return &report{cwd: cwd, base: ciBase(cwd), failOn: failOn}
+}
+
+// count sums up issues, which it does not keep.
+func count(issues []rules.Issue, failOn rules.FailOn) counts {
+	c := counts{total: len(issues)}
 
 	for i := range issues {
 		issue := &issues[i]
 
 		switch issue.Severity {
 		case rules.SeverityError:
-			r.errors++
+			c.errors++
 		case rules.SeverityInfo:
-			r.infos++
+			c.infos++
 		default:
-			r.warnings++
+			c.warnings++
 		}
 
 		switch {
 		case issue.WasFixed():
-			r.fixed++
+			c.fixed++
 			continue
 		case issue.RequiresUnsafeFix():
-			r.unsafeFixables++
+			c.unsafeFixables++
 		case issue.IsFixable():
-			r.fixables++
+			c.fixables++
 		}
 
 		if failOn.Fails(issue.Severity) {
-			r.failing++
+			c.failing++
 		}
 	}
 
-	return r
+	return c
 }
 
-// fileRun is a stretch of issues that share a path.
-type fileRun struct {
-	path       string
-	start, end int
-}
-
-// fileRuns splits issues where the path changes.
-func fileRuns(issues []rules.Issue) []fileRun {
-	// Most runs report on few files; append grows the list for the others.
-	const typicalFiles = 64
-
-	runs := make([]fileRun, 0, typicalFiles)
-	start := 0
-
-	for i := 1; i <= len(issues); i++ {
-		if i < len(issues) && issues[i].Path == issues[start].Path {
-			continue
-		}
-
-		runs = append(runs, fileRun{path: issues[start].Path, start: start, end: i})
-		start = i
-	}
-
-	return runs
-}
-
-// sortIssues orders issues by path, then by rules.ComparePosition, and returns the sorted slice.
-//
-// The linter already emits each file's issues together, mostly in source order, so it sorts
-// whole runs of one file by path and each run by position, instead of comparing paths
-// O(n log n) times. Already-ordered input costs one pass and no allocation.
-func sortIssues(issues []rules.Issue, workers int) []rules.Issue {
-	if len(issues) <= 1 {
-		return issues
-	}
-
-	runs := fileRuns(issues)
-	byPath := func(a, b fileRun) int { return strings.Compare(a.path, b.path) }
-
-	if slices.IsSortedFunc(runs, byPath) {
-		for _, run := range runs {
-			rules.SortByPosition(issues[run.start:run.end])
-		}
-
-		return issues
-	}
-
-	slices.SortStableFunc(runs, byPath)
-
-	// Runs of one path become one group: groups[i] is its first run, starts[i] its place in out.
-	groups := make([]int, 0, len(runs)+1)
-	starts := make([]int, 0, len(runs)+1)
-	total := 0
-
-	for i, run := range runs {
-		if i == 0 || runs[i-1].path != run.path {
-			groups = append(groups, i)
-			starts = append(starts, total)
-		}
-
-		total += run.end - run.start
-	}
-
-	groups = append(groups, len(runs))
-	starts = append(starts, total)
-	out := make([]rules.Issue, total)
-
-	parallel.For(workers, len(groups)-1, func(g int) {
-		dst := out[starts[g]:starts[g]:starts[g+1]]
-		for _, run := range runs[groups[g]:groups[g+1]] {
-			dst = append(dst, issues[run.start:run.end]...)
-		}
-
-		rules.SortByPosition(dst)
-	})
-
-	return out
-}
-
-func (r *report) total() int {
-	return len(r.issues)
+func (c *counts) add(more counts) {
+	c.total += more.total
+	c.errors += more.errors
+	c.warnings += more.warnings
+	c.infos += more.infos
+	c.fixed += more.fixed
+	c.fixables += more.fixables
+	c.unsafeFixables += more.unsafeFixables
+	c.failing += more.failing
 }
 
 func (r *report) failed() bool {
@@ -323,10 +249,6 @@ type sourceFiles struct {
 	data   []byte
 	starts []int32 // byte offset of each line start
 	ok     bool
-}
-
-func newSourceFiles() *sourceFiles {
-	return &sourceFiles{}
 }
 
 func (s *sourceFiles) load(path string) bool {

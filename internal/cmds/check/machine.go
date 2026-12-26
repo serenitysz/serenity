@@ -4,10 +4,8 @@ import (
 	"io"
 	"net/url"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
@@ -27,116 +25,21 @@ const maxSourceBytes = 1024
 
 const sarifSchemaURI = "https://json.schemastore.org/sarif-2.1.0.json"
 
-// sink buffers a format's bytes and hands them to the destination in large writes. Writers
-// append straight into buf, so there is one copy from the formatter to the kernel.
-type sink struct {
-	w   io.Writer
-	buf []byte
-	err error
-}
-
-const sinkSize = 256 * 1024
-
-func newSink(w io.Writer) *sink {
-	return &sink{w: w, buf: make([]byte, 0, sinkSize)}
-}
-
-func (s *sink) flush() {
-	if s.err == nil && len(s.buf) > 0 {
-		_, s.err = s.w.Write(s.buf)
-	}
-
-	s.buf = s.buf[:0]
-}
-
-func (s *sink) close() error {
-	s.flush()
-	return s.err
-}
-
-// issuesPerChunk makes a chunk about 200 KB of output: large writes, buffers that fit a core's
-// cache, and enough chunks to keep every worker busy.
-const issuesPerChunk = 1024
-
-// maxRenderers: rendering is bound by memory, and more workers only add CPU time.
-const maxRenderers = 6
-
-// buffersPerWorker lets workers run ahead of a slow chunk.
-const buffersPerWorker = 2
-
-// issueAppender appends issues[i] to buf. Each worker has its own, for its scratch state.
-type issueAppender func(buf []byte, i int) []byte
-
-// issues renders n issues in chunks on several goroutines and writes them in order. The
-// caller is the only writer, so a finished worker never waits for its turn: it goes on with
-// the next chunk as long as one of the buffers, which bound the memory, is free.
-func (s *sink) issues(r *report, n int, newAppender func() issueAppender) {
-	s.flush()
-
-	chunks := (n + issuesPerChunk - 1) / issuesPerChunk
-	workers := min(r.workers, chunks, maxRenderers)
-	free := make(chan []byte, buffersPerWorker*workers)
-	ready := make([]chan []byte, chunks)
-
-	for i := range ready {
-		ready[i] = make(chan []byte, 1)
-	}
-
-	for range cap(free) {
-		free <- nil
-	}
-
-	var next atomic.Int64
-
-	for range workers {
-		go func() {
-			appendIssue := newAppender()
-
-			// The buffer comes first: the chunk the writer waits for always has one.
-			for buf := range free {
-				c := int(next.Add(1)) - 1
-				if c >= chunks {
-					return
-				}
-
-				for i := c * issuesPerChunk; i < min((c+1)*issuesPerChunk, n); i++ {
-					buf = appendIssue(buf, i)
-				}
-
-				ready[c] <- buf
-			}
-		}()
-	}
-
-	for _, chunk := range ready {
-		buf := <-chunk
-		if s.err == nil {
-			_, s.err = s.w.Write(buf)
-		}
-
-		free <- buf[:0]
-	}
-
-	close(free)
-}
-
 // ---- concise ----
 
-// writeConcise prints one `path:line:col: severity rule: message` line per unfixed issue.
-func writeConcise(w io.Writer, r *report) error {
-	out := newSink(w)
-	out.issues(r, len(r.issues), func() issueAppender {
+// conciseFormat prints one `path:line:col: severity rule: message` line per unfixed issue.
+func conciseFormat(r *report) format {
+	return format{issues: func() issueAppender {
 		paths := relPaths{base: r.cwd}
 
-		return func(buf []byte, i int) []byte {
-			issue := &r.issues[i]
+		return func(c *chunk, issue *rules.Issue) {
 			if issue.WasFixed() {
-				return buf
+				return
 			}
 
 			start, _ := issueSpan(issue)
 
-			buf = append(buf, paths.of(issue.Path)...)
+			buf := append(c.buf, paths.of(issue.Path)...)
 			buf = append(buf, ':')
 			buf = strconv.AppendUint(buf, uint64(issue.Line), 10)
 			buf = append(buf, ':')
@@ -157,11 +60,9 @@ func writeConcise(w io.Writer, r *report) error {
 				buf = append(buf, " [fixable]"...)
 			}
 
-			return append(buf, '\n')
+			c.buf = append(buf, '\n')
 		}
-	})
-
-	return out.close()
+	}}
 }
 
 // flattenLineBreaks turns line breaks into spaces, so one issue stays on one line.
@@ -175,23 +76,21 @@ func flattenLineBreaks(b []byte) {
 
 // ---- github ----
 
-// writeGitHub prints a GitHub Actions workflow command per unfixed issue, which GitHub
+// githubFormat prints a GitHub Actions workflow command per unfixed issue, which GitHub
 // shows as an annotation on the changed file.
-func writeGitHub(w io.Writer, r *report) error {
-	out := newSink(w)
-	out.issues(r, len(r.issues), func() issueAppender {
+func githubFormat(r *report) format {
+	return format{issues: func() issueAppender {
 		paths := relPaths{base: r.base}
 		var msg []byte
 
-		return func(buf []byte, i int) []byte {
-			issue := &r.issues[i]
+		return func(c *chunk, issue *rules.Issue) {
 			if issue.WasFixed() {
-				return buf
+				return
 			}
 
 			start, end := issueSpan(issue)
 
-			buf = append(buf, "::"...)
+			buf := append(c.buf, "::"...)
 			buf = append(buf, githubLevel(issue.Severity)...)
 			buf = append(buf, " file="...)
 			buf = appendGitHubProperty(buf, paths.of(issue.Path))
@@ -216,11 +115,9 @@ func writeGitHub(w io.Writer, r *report) error {
 				buf = append(buf, fixHint(issue)...)
 			}
 
-			return append(buf, '\n')
+			c.buf = append(buf, '\n')
 		}
-	})
-
-	return out.close()
+	}}
 }
 
 func githubLevel(s rules.Severity) string {
@@ -292,50 +189,46 @@ func appendGitHubProperty(buf []byte, s string) []byte {
 
 // ---- json ----
 
-// writeJSON writes one document: a summary and every diagnostic, one per line, sorted.
-func writeJSON(w io.Writer, r *report) error {
-	out := newSink(w)
-	buf := out.buf
+// jsonFormat is one document: every diagnostic, one per line, sorted, and then a summary.
+func jsonFormat(r *report) format {
+	return format{
+		separated: true,
+		open: func(buf []byte) []byte {
+			buf = append(buf, `{"version":`...)
+			buf = strconv.AppendInt(buf, jsonSchemaVersion, 10)
+			buf = append(buf, `,"serenity":`...)
+			buf = appendJSONString(buf, version.Version)
 
-	buf = append(buf, `{"version":`...)
-	buf = strconv.AppendInt(buf, jsonSchemaVersion, 10)
-	buf = append(buf, `,"serenity":`...)
-	buf = appendJSONString(buf, version.Version)
-	buf = append(buf, `,"summary":{"total":`...)
-	buf = strconv.AppendInt(buf, int64(r.total()), 10)
-	buf = appendJSONIntField(buf, "errors", r.errors)
-	buf = appendJSONIntField(buf, "warnings", r.warnings)
-	buf = appendJSONIntField(buf, "infos", r.infos)
-	buf = appendJSONIntField(buf, "fixable", r.fixables)
-	buf = appendJSONIntField(buf, "unsafeFixable", r.unsafeFixables)
-	buf = appendJSONIntField(buf, "fixed", r.fixed)
-	buf = append(buf, `,"failOn":`...)
-	buf = appendJSONString(buf, r.failOn.String())
-	buf = append(buf, `,"failed":`...)
-	buf = strconv.AppendBool(buf, r.failed())
-	buf = append(buf, `,"limitReached":`...)
-	buf = strconv.AppendBool(buf, r.limitReached)
-	out.buf = append(buf, `},"diagnostics":[`...)
+			return append(buf, `,"diagnostics":[`...)
+		},
+		issues: func() issueAppender {
+			d := jsonDiagnostics{paths: relPaths{base: r.cwd}}
 
-	out.issues(r, len(r.issues), func() issueAppender {
-		d := jsonDiagnostics{paths: relPaths{base: r.cwd}}
-
-		return func(buf []byte, i int) []byte {
-			if i > 0 {
-				buf = append(buf, ',')
+			return func(c *chunk, issue *rules.Issue) { c.buf = d.append(append(c.buf, ",\n"...), issue) }
+		},
+		close: func(buf []byte) []byte {
+			if r.total > 0 {
+				buf = append(buf, '\n')
 			}
 
-			return d.append(append(buf, '\n'), &r.issues[i])
-		}
-	})
+			buf = append(buf, `],"summary":{"total":`...)
+			buf = strconv.AppendInt(buf, int64(r.total), 10)
+			buf = appendJSONIntField(buf, "errors", r.errors)
+			buf = appendJSONIntField(buf, "warnings", r.warnings)
+			buf = appendJSONIntField(buf, "infos", r.infos)
+			buf = appendJSONIntField(buf, "fixable", r.fixables)
+			buf = appendJSONIntField(buf, "unsafeFixable", r.unsafeFixables)
+			buf = appendJSONIntField(buf, "fixed", r.fixed)
+			buf = append(buf, `,"failOn":`...)
+			buf = appendJSONString(buf, r.failOn.String())
+			buf = append(buf, `,"failed":`...)
+			buf = strconv.AppendBool(buf, r.failed())
+			buf = append(buf, `,"limitReached":`...)
+			buf = strconv.AppendBool(buf, r.limitReached)
 
-	if len(r.issues) > 0 {
-		out.buf = append(out.buf, '\n')
+			return append(buf, "}}\n"...)
+		},
 	}
-
-	out.buf = append(out.buf, "]}\n"...)
-
-	return out.close()
 }
 
 // jsonDiagnostics appends diagnostics, keeping the last file and a message buffer between them.
@@ -526,71 +419,56 @@ func appendJSONString(buf []byte, s string) []byte {
 
 // ---- sarif ----
 
-// writeSARIF writes a SARIF 2.1.0 log for code scanning. Fixed issues are left out, rules
-// list only the rules that reported, and columns are UTF-16 code units as SARIF requires.
-func writeSARIF(w io.Writer, r *report) error {
-	index, ids := sarifRuleIndex(r.issues)
-
-	out := newSink(w)
-	out.buf = appendSARIFHeader(out.buf, r.base)
-	out.buf = appendSARIFRules(out.buf, ids)
-	out.buf = append(out.buf, `]}},"columnKind":"utf16CodeUnits","results":[`...)
-
-	first := slices.IndexFunc(r.issues, func(issue rules.Issue) bool { return !issue.WasFixed() })
-
-	out.issues(r, len(r.issues), func() issueAppender {
-		results := sarifResults{
-			index: index,
-			cols:  utf16Columns{sources: newSourceFiles()},
-			paths: relPaths{base: r.base},
-		}
-
-		return func(buf []byte, i int) []byte {
-			if r.issues[i].WasFixed() {
-				return buf
-			}
-
-			if i > first {
-				buf = append(buf, ',')
-			}
-
-			return results.appendResult(buf, &r.issues[i])
-		}
-	})
-
-	out.buf = append(out.buf, "\n],\"invocations\":[{\"executionSuccessful\":true}]}]}\n"...)
-
-	return out.close()
-}
-
-// sarifRuleIndex lists the rules that reported, by name, and maps each rule id (the slot
-// past the table: unknown ids) to its place in that list.
-func sarifRuleIndex(issues []rules.Issue) ([]int32, []uint16) {
-	index := make([]int32, len(ruleOutputs)+1)
+// sarifFormat is a SARIF 2.1.0 log for code scanning. Fixed issues are left out, and columns are
+// UTF-16 code units as SARIF requires. The rules that reported come after the results, in the
+// order of their first one, which gives a rule its index: only the writer knows it, so results
+// leave room for it.
+func sarifFormat(r *report) format {
+	index := make([]int, len(ruleOutputs)+1) // of each slot, counted from 1; 0 has not reported
 	ids := make([]uint16, 0, typicalReportedRules)
 
-	for i := range issues {
-		issue := &issues[i]
-		if issue.WasFixed() {
-			continue
-		}
+	return format{
+		separated: true,
+		open: func(buf []byte) []byte {
+			return append(appendSARIFOpening(buf, r.base), `"columnKind":"utf16CodeUnits","results":[`...)
+		},
+		issues: func() issueAppender {
+			results := sarifResults{paths: relPaths{base: r.base}}
 
-		slot := min(int(issue.ID), len(ruleOutputs))
-		if index[slot] == 0 {
-			index[slot] = -1
-			ids = append(ids, uint16(slot))
-		}
+			return func(c *chunk, issue *rules.Issue) {
+				if !issue.WasFixed() {
+					results.appendResult(c, issue)
+				}
+			}
+		},
+		complete: func(c *chunk) {
+			for _, ref := range c.ruleRefs {
+				if index[ref.slot] == 0 {
+					ids = append(ids, ref.slot)
+					index[ref.slot] = len(ids)
+				}
+
+				strconv.AppendInt(c.buf[ref.end-ruleIndexWidth:ref.end-ruleIndexWidth], int64(index[ref.slot]-1), 10)
+			}
+		},
+		close: func(buf []byte) []byte {
+			buf = append(buf, "\n],"...)
+			buf = appendSARIFDriver(buf)
+			buf = appendSARIFRules(buf, ids)
+
+			return append(buf, `]}},"invocations":[{"executionSuccessful":true}]}]}`+"\n"...)
+		},
 	}
+}
 
-	slices.SortFunc(ids, func(a, b uint16) int {
-		return strings.Compare(sarifRule(a).name, sarifRule(b).name)
-	})
+// ruleIndexWidth is the room a SARIF result leaves for its rule's index. JSON allows the spaces
+// that stay when the index is shorter.
+const ruleIndexWidth = 3
 
-	for i, id := range ids {
-		index[id] = int32(i)
-	}
-
-	return index, ids
+// ruleRef is where in a chunk the index of a rule goes.
+type ruleRef struct {
+	end  int
+	slot uint16
 }
 
 func appendSARIFRules(buf []byte, ids []uint16) []byte {
@@ -616,7 +494,6 @@ func appendSARIFRules(buf []byte, ids []uint16) []byte {
 // sarifResults writes SARIF results. It keeps the artifact location of the last path and a
 // message buffer between issues, as consecutive issues mostly share a file.
 type sarifResults struct {
-	index  []int32
 	cols   utf16Columns
 	paths  relPaths
 	uri    []byte
@@ -624,7 +501,7 @@ type sarifResults struct {
 	msg    []byte
 }
 
-func (s *sarifResults) appendResult(buf []byte, issue *rules.Issue) []byte {
+func (s *sarifResults) appendResult(c *chunk, issue *rules.Issue) {
 	if issue.Path != s.uriFor || s.uri == nil {
 		s.uriFor = issue.Path
 		s.uri = appendSARIFArtifact(s.uri[:0], s.paths.of(issue.Path), issue.Path)
@@ -633,10 +510,11 @@ func (s *sarifResults) appendResult(buf []byte, issue *rules.Issue) []byte {
 	slot := min(int(issue.ID), len(ruleOutputs))
 	start, end := issueSpan(issue)
 
-	buf = append(buf, "\n"+`{"ruleId":`...)
+	buf := append(c.buf, ",\n"+`{"ruleId":`...)
 	buf = append(buf, sarifRule(uint16(slot)).jsonName...)
 	buf = append(buf, `,"ruleIndex":`...)
-	buf = strconv.AppendInt(buf, int64(s.index[slot]), 10)
+	buf = append(buf, "   "[:ruleIndexWidth]...)
+	c.ruleRefs = append(c.ruleRefs, ruleRef{end: len(buf), slot: uint16(slot)})
 	buf = append(buf, `,"level":"`...)
 	buf = append(buf, sarifLevel(issue.Severity)...)
 
@@ -658,7 +536,7 @@ func (s *sarifResults) appendResult(buf []byte, issue *rules.Issue) []byte {
 	buf = append(buf, `}}}],"properties":{"fix":"`...)
 	buf = append(buf, fixState(issue)...)
 
-	return append(buf, `"}}`...)
+	c.buf = append(buf, `"}}`...)
 }
 
 // sarifRule returns the rule for a SARIF slot; the slot past the table holds unknown ids.
@@ -673,7 +551,8 @@ func sarifRule(slot uint16) *ruleOutput {
 // writeSARIFError writes a SARIF log with no results whose invocation reports err.
 func writeSARIFError(w io.Writer, err error, base string) error {
 	buf := make([]byte, 0, sarifErrorDocumentSize)
-	buf = appendSARIFHeader(buf, base)
+	buf = appendSARIFOpening(buf, base)
+	buf = appendSARIFDriver(buf)
 	buf = append(buf, `]}},"results":[],"invocations":[{"executionSuccessful":false,`...)
 	buf = append(buf, `"toolExecutionNotifications":[{"level":"error","message":{"text":`...)
 	buf = appendJSONString(buf, exception.Message(err))
@@ -693,8 +572,8 @@ func writeSARIFError(w io.Writer, err error, base string) error {
 	return nil
 }
 
-// appendSARIFHeader opens the log, the run and the driver's rules array.
-func appendSARIFHeader(buf []byte, base string) []byte {
+// appendSARIFOpening opens the log and its run.
+func appendSARIFOpening(buf []byte, base string) []byte {
 	buf = append(buf, `{"$schema":"`+sarifSchemaURI+`","version":"2.1.0","runs":[{`...)
 
 	if base != "" {
@@ -703,6 +582,11 @@ func appendSARIFHeader(buf []byte, base string) []byte {
 		buf = append(buf, `}},`...)
 	}
 
+	return buf
+}
+
+// appendSARIFDriver describes Serenity and opens its rules array.
+func appendSARIFDriver(buf []byte) []byte {
 	buf = append(buf, `"tool":{"driver":{"name":"serenity","version":`...)
 	buf = appendJSONString(buf, version.Version)
 	buf = append(buf, `,"informationUri":`...)
@@ -754,7 +638,7 @@ func sarifLevel(s rules.Severity) string {
 // utf16Columns converts 1-based byte columns to 1-based UTF-16 columns. Issues arrive
 // sorted, so it remembers whether the last line was ASCII, where both columns match.
 type utf16Columns struct {
-	sources   *sourceFiles
+	sources   sourceFiles
 	path      string
 	line      int
 	text      string

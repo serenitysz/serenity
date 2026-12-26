@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -9,8 +10,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -20,33 +23,51 @@ import (
 )
 
 const (
-	// v7: each file's issues are stored sorted by position. v8: no sample hash.
-	cacheSchemaVersion = "v8"
-	cacheMagic         = "SRC6"
+	// v9: one index file per project.
+	cacheSchemaVersion = "v9"
+	cacheMagic         = "SRC7"
 	cacheHashSize      = sha256.Size
 	// racyWindow is how long before a run a file must have last changed for the run to store
 	// its stamps, like git's racy index entries: another change within the same clock tick
 	// would leave them equal. It covers file systems that count in whole seconds.
 	racyWindow = 2 * time.Second
-	// cacheShardChars: entries spread over directories named by their key's first hex digits.
-	cacheShardChars = 2
 	// Bytes an entry usually takes per input (a hash and the stamps) and per issue.
 	cacheInputSizeHint = cacheHashSize + 64
-	cacheIssueSizeHint = 48
+	cacheIssueSizeHint = 24
+	// cacheWriteBuffer joins the entries of small packages into large writes.
+	cacheWriteBuffer = 256 << 10
 )
 
+// cacheStore keeps the issues of every package of a project in one index file, read whole when
+// a run starts and replaced when it ends, if a package changed.
+//
+// The file is the magic, the build, the number of entries, their keys and sizes, sorted by key,
+// and then the entries themselves in the same order.
 type cacheStore struct {
-	enabled    bool
-	dir        string
-	configHash string
-	mutating   bool
+	enabled bool
+	// path names the index after the project and its config, so configs do not evict each other.
+	path string
+	// build identifies the executable. Another one may have other rules, so it starts over.
+	build    string
+	mutating bool
 	// settledBefore: the stamps of files changed since, in Unix nanoseconds, are not stored.
 	settledBefore int64
+
+	entries []cacheEntry // sorted by key; they alias the file's bytes
+
+	mu    sync.Mutex
+	saved []cacheEntry // what this run adds or replaces
+}
+
+// cacheEntry holds the encoded files and issues of one job. The key is the package's directory,
+// or the file when it is linted alone, which can give other issues than linting its package.
+type cacheEntry struct {
+	key  string
+	body []byte
 }
 
 type packageInput struct {
 	Path               string
-	NormalizedPath     string
 	Size               int64
 	ModTimeUnixNano    int64
 	ChangeTimeUnixNano int64
@@ -55,14 +76,7 @@ type packageInput struct {
 	FastPathSupported  bool
 	Src                []byte
 	Hash               [cacheHashSize]byte
-}
-
-type cacheHeader struct {
-	IssueCount   int
-	FixableCount int
-	IssueStart   int
-	// Restamp: the entry is valid, but a file's stamps in it are not the current ones.
-	Restamp bool
+	Issues             int // how many the cache holds for the file
 }
 
 // varintContinuation is the bit set in every byte of a varint but its last.
@@ -92,10 +106,10 @@ func newCacheStore(cfg *rules.LinterOptions, mutating, unsafe bool) *cacheStore 
 	}
 
 	return &cacheStore{
-		enabled:    true,
-		dir:        dir,
-		configHash: cacheConfigHash(cfg),
-		mutating:   mutating,
+		enabled:  true,
+		path:     filepath.Join(dir, cacheConfigHash(cfg)+".idx"),
+		build:    version.Version + ":" + binaryIdentity(),
+		mutating: mutating,
 
 		settledBefore: time.Now().Add(-racyWindow).UnixNano(),
 	}
@@ -118,26 +132,20 @@ func cacheConfigHash(cfg *rules.LinterOptions) string {
 	clone := *cfg
 	clone.Performance = nil
 
-	payload := struct {
-		Schema  string
-		Version string
-		Config  rules.LinterOptions
-		// Root decides which files rule exclude patterns match.
-		Root string
-		// Binary identifies the executable: builds without injected version flags, such as
-		// go install or go build, all report the same version, yet their rules can differ.
-		Binary string
-	}{
-		Schema:  cacheSchemaVersion,
-		Version: version.Version,
-		Config:  clone,
-		Root:    cfg.Root,
-		Binary:  binaryIdentity(),
+	// Root decides which files rule exclude patterns match. Without a config there is none, and
+	// the working directory stands for the project.
+	root := cfg.Root
+	if root == "" {
+		root, _ = os.Getwd()
 	}
 
-	data, err := json.Marshal(payload)
+	data, err := json.Marshal(struct {
+		Schema string
+		Config rules.LinterOptions
+		Root   string
+	}{cacheSchemaVersion, clone, root})
 	if err != nil {
-		return cacheSchemaVersion + ":" + version.Version
+		data = []byte(cacheSchemaVersion + root)
 	}
 
 	sum := sha256.Sum256(data)
@@ -168,146 +176,238 @@ func binaryIdentity() string {
 }
 
 func (c *cacheStore) enabledForRun() bool {
-	return c != nil && c.enabled && c.dir != ""
+	return c != nil && c.enabled
 }
 
-func (c *cacheStore) entryPath(inputs []packageInput) (string, error) {
-	key := sha256.New()
-
-	_, _ = key.Write([]byte(c.configHash))
-	_, _ = key.Write([]byte{0})
-
-	for _, input := range inputs {
-		_, _ = key.Write([]byte(input.NormalizedPath))
-		_, _ = key.Write([]byte{0})
+// open reads the index. A missing, damaged or outdated one leaves the cache empty.
+func (c *cacheStore) open() {
+	if !c.enabledForRun() {
+		return
 	}
 
-	sum := hex.EncodeToString(key.Sum(nil))
-	dir := filepath.Join(c.dir, sum[:cacheShardChars])
+	c.entries, c.saved = nil, nil
 
-	return filepath.Join(dir, sum+".bin"), nil
-}
-
-func (c *cacheStore) load(inputs []packageInput) ([]rules.Issue, bool) {
-	data, header, ok := c.loadValidated(inputs)
-	if !ok {
-		return nil, false
-	}
-
-	if !c.canReuse(header) {
-		return nil, false
-	}
-
-	return decodeCachedIssues(data, header, inputs)
-}
-
-func (c *cacheStore) loadRaw(inputs []packageInput) (*cachedBatch, bool) {
-	data, header, ok := c.loadValidated(inputs)
-	if !ok {
-		return nil, false
-	}
-
-	if !c.canReuse(header) {
-		return nil, false
-	}
-
-	return &cachedBatch{
-		data:       data,
-		issueCount: header.IssueCount,
-		issueStart: header.IssueStart,
-		inputs:     inputs,
-	}, true
-}
-
-func (c *cacheStore) canReuse(header cacheHeader) bool {
-	return !c.mutating || header.FixableCount == 0
-}
-
-func (c *cacheStore) loadValidated(inputs []packageInput) ([]byte, cacheHeader, bool) {
-	if !c.enabledForRun() || len(inputs) == 0 {
-		return nil, cacheHeader{}, false
-	}
-
-	path, err := c.entryPath(inputs)
+	data, err := readfile.Into(nil, c.path)
 	if err != nil {
-		return nil, cacheHeader{}, false
+		return
 	}
 
-	data, err := readfile.Into(nil, path)
-	if err != nil {
-		return nil, cacheHeader{}, false
+	dec := cacheDecoder{data: data}
+	if string(dec.takeBytes(len(cacheMagic))) != cacheMagic || dec.takeString() != c.build {
+		return
 	}
 
-	header, err := c.validateCacheHeader(data, inputs)
-	if err != nil {
-		return nil, cacheHeader{}, false
+	count := dec.takeUvarint()
+	if count > uint64(len(data)) {
+		return
 	}
 
-	if header.Restamp {
-		if issues, ok := decodeCachedIssues(data, header, inputs); ok {
-			_ = c.save(inputs, issues)
-		}
+	entries := make([]cacheEntry, count)
+	sizes := make([]int, count)
+
+	for i := range entries {
+		entries[i].key = dec.takeString()
+		sizes[i] = int(dec.takeUvarint())
 	}
 
-	for i := range inputs {
-		inputs[i].Src = nil // read to be hashed; the issues do not need it
+	for i := range entries {
+		entries[i].body = dec.takeBytes(sizes[i])
 	}
 
-	return data, header, true
+	if dec.err == nil && dec.off == len(data) {
+		c.entries = entries
+	}
 }
 
-func (c *cacheStore) save(inputs []packageInput, issues []rules.Issue) error {
-	if !c.enabledForRun() || len(inputs) == 0 {
+// close replaces the index when this run saved an entry. Entries it did not touch stay, unless
+// what they describe is gone.
+func (c *cacheStore) close() error {
+	if !c.enabledForRun() || len(c.saved) == 0 {
 		return nil
 	}
 
-	path, err := c.entryPath(inputs)
-	if err != nil {
-		return fmt.Errorf("cache key: %w", err)
+	byKey := func(a, b cacheEntry) int { return strings.Compare(a.key, b.key) }
+	slices.SortFunc(c.saved, byKey)
+
+	all := c.saved
+	for _, entry := range c.entries {
+		if _, replaced := slices.BinarySearchFunc(c.saved, entry, byKey); replaced {
+			continue
+		}
+
+		if _, err := os.Lstat(entry.key); err == nil {
+			all = append(all, entry)
+		}
 	}
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	slices.SortFunc(all, byKey)
+
+	return c.write(all)
+}
+
+// write replaces the index file. entries are sorted by key.
+func (c *cacheStore) write(entries []cacheEntry) error {
+	head := appendString([]byte(cacheMagic), c.build)
+	head = binary.AppendUvarint(head, uint64(len(entries)))
+
+	for _, entry := range entries {
+		head = appendString(head, entry.key)
+		head = binary.AppendUvarint(head, uint64(len(entry.body)))
+	}
+
+	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
 		return fmt.Errorf("create cache directory: %w", err)
 	}
 
-	payload := c.encodeCache(inputs, issues)
-
-	tmp, err := os.CreateTemp(filepath.Dir(path), "*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(c.path), "*.tmp")
 	if err != nil {
-		return fmt.Errorf("create cache entry: %w", err)
+		return fmt.Errorf("create cache index: %w", err)
 	}
 
-	_, writeErr := tmp.Write(payload)
-	if err := errors.Join(writeErr, tmp.Close()); err != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("write cache entry: %w", err)
+	out := bufio.NewWriterSize(tmp, cacheWriteBuffer)
+	_, _ = out.Write(head) // Flush returns the first error
+
+	for _, entry := range entries {
+		_, _ = out.Write(entry.body)
 	}
 
-	// Renaming over the entry publishes it whole: a concurrent reader sees the old file or
-	// the new one, never half of it.
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	err = errors.Join(out.Flush(), tmp.Close())
+
+	// Renaming over the index publishes it whole: a concurrent reader sees the old file or the
+	// new one, never half of it. Of two runs that end together, the last one wins.
+	if err == nil {
+		err = os.Rename(tmp.Name(), c.path)
+	}
+
+	if err != nil {
 		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("store cache entry: %w", err)
+		return fmt.Errorf("write cache index: %w", err)
 	}
 
 	return nil
 }
 
-func probePackageInputs(paths []string) ([]packageInput, error) {
-	inputs := make([]packageInput, 0, len(paths))
+// load appends the stored issues of key to dst when its files are still the ones in inputs.
+func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) ([]rules.Issue, bool) {
+	i, found := slices.BinarySearchFunc(c.entries, key, func(e cacheEntry, key string) int {
+		return strings.Compare(e.key, key)
+	})
+	if !found {
+		return dst, false
+	}
 
-	for _, path := range paths {
+	dec := cacheDecoder{data: c.entries[i].body}
+	fixable := dec.takeUvarint()
+
+	if dec.takeUvarint() != uint64(len(inputs)) || (c.mutating && fixable > 0) {
+		return dst, false
+	}
+
+	restamp := false
+
+	for i := range inputs {
+		cached := dec.takeInput()
+		if dec.err != nil || !checkCachedInput(&inputs[i], &cached) {
+			return dst, false
+		}
+
+		// Read and unchanged: storing its new stamps spares the next run from reading it.
+		restamp = restamp || (inputs[i].Src != nil && c.settled(&inputs[i]))
+	}
+
+	encoded := dec.data[dec.off:]
+	total := 0
+
+	for i := range inputs {
+		total += inputs[i].Issues
+	}
+
+	// An issue takes at least a byte per field: a larger count is damage.
+	if total < 0 || total > len(encoded) {
+		return dst, false
+	}
+
+	issues := slices.Grow(dst, total)
+
+	for i := range inputs {
+		line := uint32(0)
+
+		for range inputs[i].Issues {
+			line = dec.takeIssue(&issues, inputs[i].Path, line)
+			if dec.err != nil {
+				return dst, false
+			}
+		}
+	}
+
+	if restamp {
+		c.put(key, append(c.encodeInputs(inputs, int(fixable), len(encoded)), encoded...))
+	}
+
+	return issues, true
+}
+
+// save stores the issues of key, sorted in the order of inputs.
+func (c *cacheStore) save(key string, inputs []packageInput, issues []rules.Issue) {
+	next, fixable := 0, 0
+
+	for i := range inputs {
+		from := next
+		for next < len(issues) && issues[next].Path == inputs[i].Path {
+			if issues[next].IsFixable() {
+				fixable++
+			}
+
+			next++
+		}
+
+		inputs[i].Issues = next - from
+	}
+
+	if next < len(issues) {
+		return // an issue outside the inputs: the entry could not hold it
+	}
+
+	buf := c.encodeInputs(inputs, fixable, len(issues)*cacheIssueSizeHint)
+	line := uint32(0)
+
+	for i := range issues {
+		issue := &issues[i]
+		if i == 0 || issue.Path != issues[i-1].Path {
+			line = 0
+		}
+
+		buf = binary.AppendUvarint(buf, uint64(issue.Line-line))
+		buf = binary.AppendUvarint(buf, uint64(issue.Column))
+		buf = binary.AppendUvarint(buf, uint64(issue.ID))
+		buf = append(buf, issue.Flags, byte(issue.Severity))
+		buf = binary.AppendUvarint(buf, uint64(issue.ArgInt1))
+		buf = binary.AppendUvarint(buf, uint64(issue.ArgInt2))
+		buf = appendString(buf, issue.ArgStr1)
+		line = issue.Line
+	}
+
+	c.put(key, buf)
+}
+
+func (c *cacheStore) put(key string, body []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.saved = append(c.saved, cacheEntry{key: key, body: body})
+}
+
+func probePackageInputs(paths []string) ([]packageInput, error) {
+	inputs := make([]packageInput, len(paths))
+
+	for i, path := range paths {
 		info, err := os.Stat(path)
 		if err != nil {
 			return nil, err
 		}
 
-		inputs = append(inputs, packageProbeFromInfo(path, info))
+		inputs[i] = packageProbeFromInfo(path, info)
 	}
-
-	sort.Slice(inputs, func(i, j int) bool {
-		return inputs[i].NormalizedPath < inputs[j].NormalizedPath
-	})
 
 	return inputs, nil
 }
@@ -317,7 +417,6 @@ func packageProbeFromInfo(path string, info os.FileInfo) packageInput {
 
 	return packageInput{
 		Path:               path,
-		NormalizedPath:     normalizeIssuePath(path),
 		Size:               info.Size(),
 		ModTimeUnixNano:    info.ModTime().UnixNano(),
 		ChangeTimeUnixNano: stamp.ChangeTimeUnixNano,
@@ -379,247 +478,90 @@ func matchesFastPath(input, cached *packageInput) bool {
 		input.Inode == cached.Inode
 }
 
-func (c *cacheStore) encodeCache(inputs []packageInput, issues []rules.Issue) []byte {
-	buf := make([]byte, 0, estimateCacheSize(inputs, issues, c.configHash))
-	pathIndex := make(map[string]uint64, len(inputs))
+// encodeInputs starts an entry: how many issues have a fix, and then the files. It leaves room
+// for issues, the size in bytes of what follows.
+func (c *cacheStore) encodeInputs(inputs []packageInput, fixable, issues int) []byte {
+	buf := make([]byte, 0, len(inputs)*cacheInputSizeHint+issues)
+	buf = binary.AppendUvarint(buf, uint64(fixable))
+	buf = binary.AppendUvarint(buf, uint64(len(inputs)))
 
-	buf = append(buf, cacheMagic...)
-	buf = appendString(buf, c.configHash)
-	buf = appendUvarint(buf, uint64(len(inputs)))
-
-	for i, input := range inputs {
-		pathIndex[input.NormalizedPath] = uint64(i + 1)
+	for i := range inputs {
+		input := &inputs[i]
+		changed := input.ChangeTimeUnixNano
 
 		// No file has this stamp, so the next run reads the file.
-		if !c.settled(&input) {
-			input.ChangeTimeUnixNano = 0
+		if !c.settled(input) {
+			changed = 0
 		}
 
-		buf = appendString(buf, input.NormalizedPath)
-		buf = appendVarint(buf, input.Size)
-		buf = appendVarint(buf, input.ModTimeUnixNano)
-		buf = appendVarint(buf, input.ChangeTimeUnixNano)
-		buf = appendUvarint(buf, input.Device)
-		buf = appendUvarint(buf, input.Inode)
+		buf = appendString(buf, filepath.Base(input.Path))
+		buf = binary.AppendVarint(buf, input.Size)
+		buf = binary.AppendVarint(buf, input.ModTimeUnixNano)
+		buf = binary.AppendVarint(buf, changed)
+		buf = binary.AppendUvarint(buf, input.Device)
+		buf = binary.AppendUvarint(buf, input.Inode)
 		buf = append(buf, input.Hash[:]...)
-	}
-
-	buf = appendUvarint(buf, uint64(len(issues)))
-	buf = appendUvarint(buf, uint64(countFixableIssues(issues)))
-
-	for _, issue := range issues {
-		normalizedPath := normalizeIssuePath(issue.Filename())
-		ref := pathIndex[normalizedPath]
-
-		buf = appendUvarint(buf, ref)
-		if ref == 0 {
-			buf = appendString(buf, normalizedPath)
-		}
-
-		buf = appendUvarint(buf, uint64(issue.Line))
-		buf = appendUvarint(buf, uint64(issue.Column))
-		buf = appendUvarint(buf, uint64(issue.ID))
-		buf = append(buf, issue.Flags, byte(issue.Severity))
-		buf = appendUvarint(buf, uint64(issue.ArgInt1))
-		buf = appendUvarint(buf, uint64(issue.ArgInt2))
-		buf = appendString(buf, issue.ArgStr1)
+		buf = binary.AppendUvarint(buf, uint64(input.Issues))
 	}
 
 	return buf
 }
 
-func (c *cacheStore) validateCacheHeader(data []byte, inputs []packageInput) (cacheHeader, error) {
-	dec := cacheDecoder{data: data}
-
-	if string(dec.takeBytes(len(cacheMagic))) != cacheMagic {
-		return cacheHeader{}, errors.New("invalid cache magic")
-	}
-
-	if dec.takeString() != c.configHash {
-		return cacheHeader{}, errors.New("stale cache config")
-	}
-
-	if int(dec.takeUvarint()) != len(inputs) || dec.err != nil {
-		return cacheHeader{}, errors.New("unexpected cache file count")
-	}
-
-	restamp := false
-
-	for i := range inputs {
-		cached := dec.takeInput()
-		if dec.err != nil {
-			return cacheHeader{}, dec.err
-		}
-
-		if err := c.checkCachedInput(&inputs[i], &cached); err != nil {
-			return cacheHeader{}, err
-		}
-
-		// Read and unchanged: storing its new stamps spares the next run from reading it.
-		restamp = restamp || (inputs[i].Src != nil && c.settled(&inputs[i]))
-	}
-
-	header := cacheHeader{
-		IssueCount:   int(dec.takeUvarint()),
-		FixableCount: int(dec.takeUvarint()),
-		IssueStart:   dec.off,
-		Restamp:      restamp,
-	}
-
-	return header, dec.err
-}
-
-// takeInput reads the path and stamps of one source file, in the order appendCacheEntry
-// writes them.
+// takeInput reads what encodeInputs writes for one file. Its Path is only the base name.
 func (d *cacheDecoder) takeInput() packageInput {
 	return packageInput{
-		NormalizedPath:     d.takeString(),
+		Path:               d.takeString(),
 		Size:               d.takeVarint(),
 		ModTimeUnixNano:    d.takeVarint(),
 		ChangeTimeUnixNano: d.takeVarint(),
 		Device:             d.takeUvarint(),
 		Inode:              d.takeUvarint(),
 		Hash:               d.takeHash(),
+		Issues:             int(d.takeUvarint()),
 	}
 }
 
-// checkCachedInput reports whether a cache entry still describes input. Equal stamps are
-// trusted without opening the file; otherwise it is read and hashed.
-func (c *cacheStore) checkCachedInput(input, cached *packageInput) error {
-	if cached.NormalizedPath != input.NormalizedPath {
-		return errors.New("unexpected cache path")
+// checkCachedInput reports whether cached still describes input, and takes its hash and issue
+// count from it. Equal stamps are trusted without opening the file; otherwise it is read and
+// hashed.
+func checkCachedInput(input, cached *packageInput) bool {
+	if cached.Path != filepath.Base(input.Path) {
+		return false
 	}
+
+	input.Issues = cached.Issues
 
 	if input.FastPathSupported && matchesFastPath(input, cached) {
 		input.Hash = cached.Hash
-
-		return nil
+		return true
 	}
 
-	if err := loadSourceIntoInput(input); err != nil {
-		return fmt.Errorf("check cached file: %w", err)
-	}
-
-	if input.Hash != cached.Hash {
-		return errors.New("stale cache content")
-	}
-
-	return nil
+	return loadSourceIntoInput(input) == nil && input.Hash == cached.Hash
 }
 
-func decodeCachedIssues(data []byte, header cacheHeader, inputs []packageInput) ([]rules.Issue, bool) {
-	issues := make([]rules.Issue, header.IssueCount)
-	batch := cachedBatch{data: data, issueCount: header.IssueCount, issueStart: header.IssueStart, inputs: inputs}
-	_, ok := decodeCachedIssuesInto(issues, &batch)
+// takeIssue appends the next issue of the file at path to issues and returns its line, which is
+// stored as the distance from the line of the issue before it.
+func (d *cacheDecoder) takeIssue(issues *[]rules.Issue, path string, line uint32) uint32 {
+	line += uint32(d.takeUvarint())
 
-	return issues, ok
-}
+	*issues = append(*issues, rules.Issue{
+		Path:     path,
+		Line:     line,
+		Column:   uint32(d.takeUvarint()),
+		ID:       uint16(d.takeUvarint()),
+		Flags:    d.takeByte(),
+		Severity: rules.Severity(d.takeByte()),
+		ArgInt1:  uint32(d.takeUvarint()),
+		ArgInt2:  uint32(d.takeUvarint()),
+		ArgStr1:  d.takeString(),
+	})
 
-func decodeCachedIssuesInto(dst []rules.Issue, batch *cachedBatch) (int, bool) {
-	if batch == nil {
-		return 0, true
-	}
-
-	dec := cacheDecoder{data: batch.data, off: batch.issueStart}
-	count := 0
-
-	for range batch.issueCount {
-		dec.takeIssue(batch.inputs, &dst[count])
-		if dec.err != nil {
-			return count, false
-		}
-
-		count++
-	}
-
-	return count, true
-}
-
-// takeIssue reads one issue into issue, every field of which it sets. Its path is either a
-// reference to one of inputs, counted from 1, or written out in full.
-func (d *cacheDecoder) takeIssue(inputs []packageInput, issue *rules.Issue) {
-	if ref := d.takeUvarint(); ref > 0 {
-		if ref > uint64(len(inputs)) {
-			d.fail(errors.New("invalid cache path reference"))
-
-			return
-		}
-
-		issue.Path = inputs[ref-1].Path
-	} else {
-		issue.Path = d.takeString()
-	}
-
-	issue.Line = uint32(d.takeUvarint())
-	issue.Column = uint32(d.takeUvarint())
-	issue.ID = uint16(d.takeUvarint())
-	issue.Flags = d.takeByte()
-	issue.Severity = rules.Severity(d.takeByte())
-	issue.ArgInt1 = uint32(d.takeUvarint())
-	issue.ArgInt2 = uint32(d.takeUvarint())
-	issue.ArgStr1 = d.takeString()
-}
-
-func estimateCacheSize(inputs []packageInput, issues []rules.Issue, configHash string) int {
-	size := len(cacheMagic) + len(configHash) + len(inputs)*cacheInputSizeHint + len(issues)*cacheIssueSizeHint
-
-	for _, input := range inputs {
-		size += len(input.NormalizedPath)
-	}
-
-	for _, issue := range issues {
-		size += len(issue.ArgStr1)
-	}
-
-	return size
-}
-
-func countFixableIssues(issues []rules.Issue) int {
-	count := 0
-
-	for _, issue := range issues {
-		if issue.IsFixable() {
-			count++
-		}
-	}
-
-	return count
-}
-
-func normalizeIssuePath(path string) string {
-	if path == "" {
-		return ""
-	}
-
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return filepath.Clean(path)
-	}
-
-	return abs
-}
-
-func appendUvarint(dst []byte, value uint64) []byte {
-	var buf [binary.MaxVarintLen64]byte
-	n := binary.PutUvarint(buf[:], value)
-	return append(dst, buf[:n]...)
-}
-
-func appendVarint(dst []byte, value int64) []byte {
-	var buf [binary.MaxVarintLen64]byte
-	n := binary.PutVarint(buf[:], value)
-	return append(dst, buf[:n]...)
+	return line
 }
 
 func appendString(dst []byte, value string) []byte {
-	dst = appendUvarint(dst, uint64(len(value)))
+	dst = binary.AppendUvarint(dst, uint64(len(value)))
 	return append(dst, value...)
-}
-
-func (d *cacheDecoder) fail(err error) {
-	if d.err == nil {
-		d.err = err
-	}
 }
 
 func (d *cacheDecoder) takeUvarint() uint64 {
@@ -757,7 +699,7 @@ func (d *cacheDecoder) readString() (string, error) {
 }
 
 func (d *cacheDecoder) readBytes(length int) ([]byte, error) {
-	if length < 0 || d.off+length > len(d.data) {
+	if length < 0 || length > len(d.data)-d.off {
 		return nil, errors.New("unexpected end of cache")
 	}
 

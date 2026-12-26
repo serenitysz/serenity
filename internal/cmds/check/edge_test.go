@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/exception"
-	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/spf13/cobra"
 )
 
@@ -157,23 +156,6 @@ func TestParseOutputsRejectsGoSourceFile(t *testing.T) {
 
 	if _, err := parseOutputs([]string{"json=main.go"}, "--format"); exception.ExitCode(err) != exception.ExitUsage {
 		t.Fatalf("expected a usage error for an output that would overwrite Go source, got %v", err)
-	}
-}
-
-// Issues that differ only in their arguments must still come out in one order.
-func TestSortIssuesIsATotalOrder(t *testing.T) {
-	t.Parallel()
-
-	a := rules.Issue{ID: rules.UnusedParamsID, Path: "a.go", Line: 1, Column: 1, ArgStr1: "a"}
-	b := rules.Issue{ID: rules.UnusedParamsID, Path: "a.go", Line: 1, Column: 1, ArgStr1: "b"}
-
-	x := []rules.Issue{b, a}
-	y := []rules.Issue{a, b}
-	sortIssues(x, 4)
-	sortIssues(y, 4)
-
-	if x[0] != y[0] || x[1] != y[1] {
-		t.Fatalf("sort depends on input order: %+v vs %+v", x, y)
 	}
 }
 

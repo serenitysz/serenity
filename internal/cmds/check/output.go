@@ -11,7 +11,7 @@ import (
 
 // footer is the one-line summary the pretty format prints after the issues.
 func (r *report) footer() string {
-	base := fmt.Sprintf("%s found (%s)", pluralize(r.total(), "issue"), r.describe())
+	base := fmt.Sprintf("%s found (%s)", pluralize(r.total, "issue"), r.describe())
 
 	if r.fixables == 0 {
 		if r.fixed == 0 && r.unsafeFixables == 0 {

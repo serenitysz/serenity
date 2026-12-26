@@ -23,29 +23,15 @@ func TestCache_StoresStampsOnlyOfSettledFiles(t *testing.T) {
 		l := New(magicNumbersConfig(true), Options{})
 		l.Cache.settledBefore = settledBefore
 
-		inputs, err := probePackageInputs([]string{path})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		_, _, hit = l.Cache.loadValidated(inputs)
+		hit = cacheHit(t, l, path)
 
 		if issues, err := l.ProcessPath(path); err != nil || len(issues) != 1 {
 			t.Fatalf("got %v, %v, want one issue", issues, err)
 		}
 
-		entry, err := l.Cache.entryPath(inputs)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		data, err := os.ReadFile(entry)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		dec := cacheDecoder{data: data, off: len(cacheMagic)}
-		dec.takeString()
+		l.Cache.open()
+		dec := cacheDecoder{data: l.Cache.entries[0].body}
+		dec.takeUvarint()
 		dec.takeUvarint()
 
 		return hit, dec.takeInput().ChangeTimeUnixNano != 0
@@ -70,8 +56,7 @@ func TestCache_StoresStampsOnlyOfSettledFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		inputs, _ := probePackageInputs([]string{path})
-		if _, _, hit := New(magicNumbersConfig(true), Options{}).Cache.loadValidated(inputs); hit {
+		if cacheHit(t, New(magicNumbersConfig(true), Options{}), path) {
 			t.Fatal("trusted a file whose stamps changed")
 		}
 
@@ -102,4 +87,19 @@ func TestCache_StoresStampsOnlyOfSettledFiles(t *testing.T) {
 	if hit, _ := stored(settled); hit {
 		t.Fatal("trusted a file that replaced another")
 	}
+}
+
+// cacheHit reports whether the cache on disk answers for the file at path.
+func cacheHit(t *testing.T, l *Linter, path string) bool {
+	t.Helper()
+
+	inputs, err := probePackageInputs([]string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l.Cache.open()
+	_, hit := l.Cache.load(path, inputs, nil)
+
+	return hit
 }

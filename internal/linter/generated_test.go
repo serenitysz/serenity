@@ -285,9 +285,9 @@ func TestGeneratedPackageIsCachedAndRechecked(t *testing.T) {
 		t.Fatalf("want no issues, got %v", got)
 	}
 
-	entries, err := filepath.Glob(filepath.Join(os.Getenv("SERENITY_CACHE_DIR"), "*", "*.bin"))
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("want one cache entry for a package of generated files, got %v (%v)", entries, err)
+	files, err := filepath.Glob(filepath.Join(os.Getenv("SERENITY_CACHE_DIR"), "*"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("want a cache index with a package of generated files, got %v (%v)", files, err)
 	}
 
 	// Once the header goes, so does the exemption.

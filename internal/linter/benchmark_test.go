@@ -67,9 +67,8 @@ type cacheFixture struct {
 	store        *cacheStore
 	probedInputs []packageInput
 	loadedInputs []packageInput
+	key          string
 	issues       []rules.Issue
-	data         []byte
-	header       cacheHeader
 	byteCount    int64
 }
 
@@ -267,88 +266,32 @@ func BenchmarkCacheMatrix(b *testing.B) {
 		lineLength:   160,
 	})
 
-	b.Run("encode", func(b *testing.B) {
+	work := benchmarkWork{bytes: fixture.byteCount, files: len(fixture.loadedInputs), packages: 1, issues: len(fixture.issues)}
+
+	b.Run("save", func(b *testing.B) {
 		b.ReportAllocs()
-		b.SetBytes(fixture.byteCount)
-		b.ResetTimer()
 
-		var payload []byte
-		for range b.N {
-			payload = fixture.store.encodeCache(fixture.loadedInputs, fixture.issues)
+		for b.Loop() {
+			fixture.store.saved = nil
+			fixture.store.save(fixture.key, fixture.loadedInputs, fixture.issues)
 		}
 
-		if len(payload) == 0 {
-			b.Fatal("expected cache payload")
-		}
-
-		b.StopTimer()
-		reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: len(fixture.loadedInputs), packages: 1, issues: len(fixture.issues)})
+		reportBenchmarkMetrics(b, work)
 	})
 
-	b.Run("validate-header", func(b *testing.B) {
+	b.Run("load", func(b *testing.B) {
 		b.ReportAllocs()
-		b.SetBytes(int64(len(fixture.data)))
-		b.ResetTimer()
-
-		var header cacheHeader
-		var err error
-		for range b.N {
-			header, err = fixture.store.validateCacheHeader(fixture.data, clonePackageInputs(fixture.probedInputs))
-			if err != nil {
-				b.Fatalf("validateCacheHeader failed: %v", err)
-			}
-		}
-
-		if header.IssueCount == 0 {
-			b.Fatal("expected cached issues")
-		}
-
-		b.StopTimer()
-		reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: len(fixture.probedInputs), packages: 1, issues: header.IssueCount})
-	})
-
-	b.Run("load-hot/unlimited", func(b *testing.B) {
-		b.ReportAllocs()
-		b.SetBytes(int64(len(fixture.data)))
-		b.ResetTimer()
 
 		var issues []rules.Issue
-		for range b.N {
+
+		for b.Loop() {
 			var ok bool
-			issues, ok = fixture.store.load(clonePackageInputs(fixture.probedInputs))
-			if !ok {
+			if issues, ok = fixture.store.load(fixture.key, clonePackageInputs(fixture.probedInputs), issues[:0]); !ok {
 				b.Fatal("expected cache hit")
 			}
 		}
 
-		if len(issues) == 0 {
-			b.Fatal("expected issues from cache")
-		}
-
-		b.StopTimer()
-		reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: len(fixture.probedInputs), packages: 1, issues: len(issues)})
-	})
-
-	b.Run("decode/unlimited", func(b *testing.B) {
-		b.ReportAllocs()
-		b.SetBytes(int64(len(fixture.data)))
-		b.ResetTimer()
-
-		var issues []rules.Issue
-		for range b.N {
-			var ok bool
-			issues, ok = decodeCachedIssues(fixture.data, fixture.header, fixture.probedInputs)
-			if !ok {
-				b.Fatal("expected decode success")
-			}
-		}
-
-		if len(issues) == 0 {
-			b.Fatal("expected decoded issues")
-		}
-
-		b.StopTimer()
-		reportBenchmarkMetrics(b, benchmarkWork{bytes: fixture.byteCount, files: len(fixture.probedInputs), packages: 1, issues: len(issues)})
+		reportBenchmarkMetrics(b, work)
 	})
 }
 
@@ -387,14 +330,24 @@ func BenchmarkWalkPackagesMatrix(b *testing.B) {
 					for range b.N {
 						jobCount = 0
 						fileCount = 0
-						run := &packageRun{jobs: make(chan PackageJob, 2*l.Workers)}
+						r := &run{
+							l: l, jobs: make(chan *packageJob, 2*l.Workers), order: make(chan segment, segmentsAhead),
+							first: newFirstIssues(0),
+						}
+						r.settled.L = &r.mu
 
 						go func() {
-							defer close(run.jobs)
-							l.walkPackages(corpus.root, run)
+							for range r.order { // no output to write
+							}
 						}()
 
-						for job := range run.jobs {
+						go func() {
+							defer close(r.order)
+							defer close(r.jobs)
+							r.walk(corpus.root, true)
+						}()
+
+						for job := range r.jobs {
 							jobCount++
 							fileCount += len(job.files)
 						}
@@ -512,7 +465,7 @@ func runAnalyzeBenchmark(b *testing.B, fixture analyzeFixture, maxIssues int) {
 		}
 
 		if maxIssues > 0 {
-			issues = params.first.take()
+			issues = issues[:min(len(issues), maxIssues)]
 		}
 
 		if expectedIssues < 0 {
@@ -557,28 +510,18 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 		b.Fatal("expected cache fixture to produce issues")
 	}
 
-	if err := l.Cache.save(loadedInputs, issues); err != nil {
-		b.Fatalf("cache save failed: %v", err)
+	key := filepath.Dir(loadedInputs[0].Path)
+	l.Cache.save(key, loadedInputs, issues)
+
+	if err := l.Cache.close(); err != nil {
+		b.Fatal(err)
 	}
+
+	l.Cache.open()
 
 	probedInputs, err := probePackageInputs(corpus.packageFiles[0])
 	if err != nil {
 		b.Fatalf("probePackageInputs failed: %v", err)
-	}
-
-	entryPath, err := l.Cache.entryPath(probedInputs)
-	if err != nil {
-		b.Fatalf("entryPath failed: %v", err)
-	}
-
-	data, err := os.ReadFile(entryPath)
-	if err != nil {
-		b.Fatalf("read cache entry failed: %v", err)
-	}
-
-	header, err := l.Cache.validateCacheHeader(data, clonePackageInputs(probedInputs))
-	if err != nil {
-		b.Fatalf("validateCacheHeader failed: %v", err)
 	}
 
 	byteCount := int64(0)
@@ -591,8 +534,7 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 		probedInputs: probedInputs,
 		loadedInputs: loadedInputs,
 		issues:       issues,
-		data:         data,
-		header:       header,
+		key:          key,
 		byteCount:    byteCount,
 	}
 }
