@@ -2,7 +2,6 @@ package imports
 
 import (
 	"go/ast"
-	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -28,7 +27,7 @@ func (r *NoDotImportsRule) Run(runner *rules.Runner, node ast.Node) {
 
 	if importSpec.Name != nil && importSpec.Name.Name == "." {
 		runner.Report(importSpec.Name.NamePos, rules.Issue{
-			ArgStr1:  strings.Trim(importSpec.Path.Value, `"`),
+			ArgStr1:  rules.ImportPath(importSpec),
 			ID:       rules.NoDotImportsID,
 			Severity: r.Severity,
 		})

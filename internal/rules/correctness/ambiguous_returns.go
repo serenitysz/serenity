@@ -33,7 +33,14 @@ func (r *AmbiguousReturnRule) Run(runner *rules.Runner, node ast.Node) {
 
 	results := fn.Type.Results.List
 
-	if len(results) <= 1 {
+	// Go does not allow named and unnamed results in one list.
+	if len(results) <= 1 || len(results[0].Names) > 0 {
+		return
+	}
+
+	// With one result of each type allowed, as usual, types that end in different names need
+	// no comparison, and spelling them out would allocate for most functions.
+	if r.MaxAllowed > 0 && lastNamesDiffer(results) {
 		return
 	}
 
@@ -43,10 +50,6 @@ func (r *AmbiguousReturnRule) Run(runner *rules.Runner, node ast.Node) {
 	counts := make([]int, 0, len(results))
 
 	for _, field := range results {
-		if len(field.Names) > 0 {
-			return
-		}
-
 		key, ok := typeKey(field.Type)
 		if !ok {
 			continue
@@ -73,6 +76,55 @@ func (r *AmbiguousReturnRule) Run(runner *rules.Runner, node ast.Node) {
 			})
 
 			return
+		}
+	}
+}
+
+// lastNamesDiffer reports whether no two results can have the same type because the last names
+// in their types differ: error and T in (*pkg.T, error). It answers false for long lists.
+func lastNamesDiffer(results []*ast.Field) bool {
+	const longList = 8
+
+	if len(results) > longList {
+		return false
+	}
+
+	var names [longList]string
+
+	for i, field := range results {
+		names[i] = lastName(field.Type)
+
+		for _, name := range names[:i] {
+			if name == names[i] {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+// lastName returns the name the text of a type ends in, or "" when it ends in something else,
+// such as G[int] or func().
+func lastName(expr ast.Expr) string {
+	for {
+		switch t := expr.(type) {
+		case *ast.Ident:
+			return t.Name
+		case *ast.SelectorExpr:
+			return t.Sel.Name
+		case *ast.ParenExpr:
+			expr = t.X
+		case *ast.StarExpr:
+			expr = t.X
+		case *ast.ArrayType:
+			expr = t.Elt
+		case *ast.MapType:
+			expr = t.Value
+		case *ast.ChanType:
+			expr = t.Value
+		default:
+			return ""
 		}
 	}
 }
