@@ -18,7 +18,6 @@ const (
 type PackageJob struct {
 	dirPath string
 	files   []string
-	inputs  []packageInput
 }
 
 type cachedBatch struct {
@@ -41,17 +40,42 @@ func (b issueBatch) count() int {
 	return len(b.issues)
 }
 
-type AnalysisParams struct {
+// parsedPackage holds the files of a package that parsed. pkgFiles, pkgPaths and pkgSrcs
+// are parallel.
+type parsedPackage struct {
 	pkgFiles     []*ast.File
 	pkgPaths     []string
+	pkgSrcs      [][]byte
 	fset         *token.FileSet
-	maxIssues    int
-	autofix      bool
-	shouldStop   func(int) bool
-	rules        *ActiveRules
 	suppressions map[string][]rules.Suppression
 	// generated holds the sources of the package's generated files, which are not parsed.
 	generated [][]byte
+}
+
+func newParsedPackage(fset *token.FileSet, files int) parsedPackage {
+	return parsedPackage{
+		pkgFiles:     make([]*ast.File, 0, files),
+		pkgPaths:     make([]string, 0, files),
+		pkgSrcs:      make([][]byte, 0, files),
+		fset:         fset,
+		suppressions: make(map[string][]rules.Suppression, files),
+	}
+}
+
+func (p *parsedPackage) add(path string, src []byte, file *ast.File, suppressions []rules.Suppression) {
+	p.pkgFiles = append(p.pkgFiles, file)
+	p.pkgPaths = append(p.pkgPaths, path)
+	p.pkgSrcs = append(p.pkgSrcs, src)
+	p.suppressions[path] = suppressions
+}
+
+type AnalysisParams struct {
+	parsedPackage
+	autofix bool
+	rules   *ActiveRules
+	// first takes each file's issues in a run with an issue limit, and skips the files past
+	// it. Nil without a limit.
+	first *firstIssues
 }
 
 type ActiveRules struct {
@@ -236,9 +260,5 @@ func (a *ActiveRules) Run(runner *rules.Runner, node ast.Node) {
 func runRules(active []rules.Rule, runner *rules.Runner, node ast.Node) {
 	for _, rule := range active {
 		rule.Run(runner, node)
-
-		if runner.ReachedMax() || (runner.ShouldStop != nil && runner.ShouldStop()) {
-			return
-		}
 	}
 }

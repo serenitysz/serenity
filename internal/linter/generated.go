@@ -2,7 +2,6 @@ package linter
 
 import (
 	"bytes"
-	"os"
 	"unicode/utf8"
 )
 
@@ -115,50 +114,6 @@ func isGeneratedLine(line []byte) bool {
 	}
 
 	return true
-}
-
-// dropGenerated removes the generated files from a package that is about to be parsed, and
-// returns their sources: always-prefer-const has to know which names they use. A package
-// without generated files comes back as it is.
-func (l *Linter) dropGenerated(inputs []packageInput) (kept []packageInput, generated [][]byte) {
-	if l.lintGenerated {
-		return inputs, nil
-	}
-
-	for i := range inputs {
-		if !isGenerated(inputs[i].Src) {
-			if generated != nil {
-				kept = append(kept, inputs[i])
-			}
-
-			continue
-		}
-
-		if generated == nil {
-			kept = append(make([]packageInput, 0, len(inputs)-1), inputs[:i]...)
-		}
-
-		generated = append(generated, inputs[i].Src)
-	}
-
-	if generated == nil {
-		return inputs, nil
-	}
-
-	return kept, generated
-}
-
-// readInputs reads files that take no part in the cache, so they need no stamps or hashes. A
-// file it cannot read keeps a nil source: parsing reads it again and reports the error.
-func readInputs(paths []string) []packageInput {
-	inputs := make([]packageInput, len(paths))
-
-	for i, path := range paths {
-		inputs[i].Path = path
-		inputs[i].Src, _ = os.ReadFile(path)
-	}
-
-	return inputs
 }
 
 // usesName reports whether an identifier spelled name may occur in any of the sources. It

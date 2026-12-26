@@ -6,7 +6,9 @@ import (
 )
 
 type Runner struct {
-	File            *ast.File
+	File *ast.File
+	// Src is the text File was parsed from. Fixes change File, never Src.
+	Src             []byte
 	Fset            *token.FileSet
 	Cfg             *LinterOptions
 	Issues          *[]Issue

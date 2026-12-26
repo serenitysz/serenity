@@ -7,12 +7,15 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/parallel"
+	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -20,22 +23,15 @@ import (
 const (
 	// jobsPerWorker keeps the walker this many packages ahead of each worker.
 	jobsPerWorker = 2
-	// issuesHint is the starting capacity for a run's issues.
-	issuesHint = 128
 )
 
 // packageRun is the state the workers of one ProcessPath over a directory share.
 type packageRun struct {
-	done     chan struct{}
-	jobs     chan PackageJob
-	results  chan issueBatch
-	stopOnce sync.Once
-	// total counts the issues found so far, for --max-issues.
-	total int64
-}
-
-func (r *packageRun) stop() {
-	r.stopOnce.Do(func() { close(r.done) })
+	jobs chan PackageJob
+	// results receives every package's issues in a run without a limit.
+	results chan issueBatch
+	// first gathers the issues instead in a run with one. It is nil without a limit.
+	first *firstIssues
 }
 
 func (l *Linter) ProcessPath(root string) ([]rules.Issue, error) {
@@ -50,110 +46,93 @@ func (l *Linter) ProcessPath(root string) ([]rules.Issue, error) {
 
 	workers := max(l.Workers, 1)
 	run := &packageRun{
-		done:    make(chan struct{}),
 		jobs:    make(chan PackageJob, workers*jobsPerWorker),
 		results: make(chan issueBatch, workers),
 	}
 
+	if l.MaxIssues > 0 {
+		run.first = newFirstIssues(l.MaxIssues)
+	}
+
 	var wg sync.WaitGroup
 
-	wg.Add(workers)
-
-	for range workers {
-		go func() {
-			defer wg.Done()
-			l.lintPackages(run)
-		}()
+	if run.first != nil {
+		l.startRamp(run, &wg, workers)
+	} else {
+		for range workers {
+			wg.Go(func() {
+				for job := range run.jobs {
+					l.lintPackage(run, job)
+				}
+			})
+		}
 	}
 
 	go func() {
 		defer close(run.jobs)
-		l.walkPackages(root, run.done, func(job PackageJob) bool {
-			select {
-			case run.jobs <- job:
-				return true
-			case <-run.done:
-				return false
-			}
-		})
+		l.walkPackages(root, run)
 	}()
+
+	if run.first != nil {
+		wg.Wait()
+
+		return run.first.take(), nil
+	}
 
 	go func() {
 		wg.Wait()
 		close(run.results)
 	}()
 
-	if l.MaxIssues > 0 {
-		return l.collectFirstIssues(run), nil
-	}
-
 	return collectAllIssues(run.results, workers)
 }
 
-// lintPackages is one worker: it lints packages until the jobs run out or the run stops.
-func (l *Linter) lintPackages(run *packageRun) {
-	for {
-		select {
-		case <-run.done:
-			return
-		case job, ok := <-run.jobs:
-			if !ok || !l.lintPackage(run, job) {
-				return
+// startRamp starts one worker, and one more for each package linted while the limit is not
+// reached, up to workers. A limit often falls in the first packages, and the packages other
+// workers would have started by then are wasted CPU. Without that, the workers double with
+// every round, so a run that never reaches its limit soon uses all of them.
+func (l *Linter) startRamp(run *packageRun, wg *sync.WaitGroup, workers int) {
+	var started atomic.Int64
+	var work func()
+
+	work = func() {
+		for job := range run.jobs {
+			l.lintPackage(run, job)
+
+			if started.Load() < int64(workers) && !run.first.reached() && started.Add(1) <= int64(workers) {
+				wg.Go(work)
 			}
 		}
 	}
+
+	started.Store(1)
+	wg.Go(work)
 }
 
-// lintPackage lints one package and hands its issues on. It reports whether the worker
-// should go on: not once the run stopped or this package reached --max-issues.
-func (l *Linter) lintPackage(run *packageRun, job PackageJob) bool {
-	batch, err := l.processPackageJob(job, &run.total)
-	if err != nil {
+// lintPackage lints one package and hands its issues on.
+func (l *Linter) lintPackage(run *packageRun, job PackageJob) {
+	// Files come in path order: when the first one is excluded, so is the package.
+	if run.first.excludes(job.files[0]) {
+		return
+	}
+
+	if l.MaxFileSize > 0 {
+		job.files = slices.DeleteFunc(job.files, l.tooLarge)
+		if len(job.files) == 0 {
+			return
+		}
+	}
+
+	batch, err := l.processPackageJob(job, run.first)
+
+	switch {
+	case err != nil:
 		render.Warnf("%s  %s", job.dirPath, exception.Message(err))
-		return true
+	case run.first != nil:
+		run.first.addRuns(batch.issues)
+	case batch.count() > 0:
+		run.results <- batch
 	}
-
-	if batch.count() == 0 {
-		return true
-	}
-
-	reachedLimit := l.MaxIssues > 0 && int(atomic.AddInt64(&run.total, int64(batch.count()))) >= l.MaxIssues
-
-	select {
-	case run.results <- batch:
-		if reachedLimit {
-			run.stop()
-			return false
-		}
-
-		return true
-	case <-run.done:
-		return false
-	}
-}
-
-// collectFirstIssues keeps the first --max-issues issues the workers send and stops the run
-// once it has them.
-func (l *Linter) collectFirstIssues(run *packageRun) []rules.Issue {
-	final := make([]rules.Issue, 0, min(issuesHint, l.MaxIssues))
-
-	for batch := range run.results {
-		remaining := l.MaxIssues - len(final)
-		if remaining <= 0 {
-			run.stop()
-			break
-		}
-
-		if len(batch.issues) > remaining {
-			final = append(final, batch.issues[:remaining]...)
-			run.stop()
-			break
-		}
-
-		final = append(final, batch.issues...)
-	}
-
-	return final
 }
 
 // collectAllIssues gathers every batch, then copies them into one slice of the exact size,
@@ -174,23 +153,29 @@ func collectAllIssues(results <-chan issueBatch, workers int) ([]rules.Issue, er
 	}
 
 	final := make([]rules.Issue, total)
-	offset := 0
+	starts := make([]int, len(batches))
 
-	for _, batch := range batches {
-		if batch.cached == nil {
-			offset += copy(final[offset:], batch.issues)
-			continue
-		}
-
-		n, ok := decodeCachedIssuesInto(final[offset:offset+batch.cached.issueCount], batch.cached)
-		if !ok {
-			return nil, exception.InternalError("could not decode cached issues")
-		}
-
-		offset += n
+	for i := 1; i < len(batches); i++ {
+		starts[i] = starts[i-1] + batches[i-1].count()
 	}
 
-	return final[:offset], nil
+	var damaged atomic.Bool
+
+	parallel.For(workers, len(batches), func(i int) {
+		dst := final[starts[i] : starts[i]+batches[i].count()]
+
+		if batches[i].cached == nil {
+			copy(dst, batches[i].issues)
+		} else if _, ok := decodeCachedIssuesInto(dst, batches[i].cached); !ok {
+			damaged.Store(true)
+		}
+	})
+
+	if damaged.Load() {
+		return nil, exception.InternalError("could not decode cached issues")
+	}
+
+	return final, nil
 }
 
 func (l *Linter) processFile(path string, size int64) ([]rules.Issue, error) {
@@ -203,36 +188,19 @@ func (l *Linter) processFile(path string, size int64) ([]rules.Issue, error) {
 
 	}
 
-	src, err := os.ReadFile(path)
-	if err != nil {
-		return rules.ParseErrorIssues(path, err), nil
+	pkg, parseIssues := l.parsePackage([]string{path}, nil)
+	if len(parseIssues) > 0 {
+		return l.limitFileIssues(parseIssues), nil
 	}
 
-	if !l.lintGenerated && isGenerated(src) {
-		return nil, nil
-	}
-
-	fset := token.NewFileSet()
-	file, err := l.parseFile(fset, path, src)
-	if err != nil {
-		return rules.ParseErrorIssues(path, err), nil
-	}
-
-	issues, err := l.analyzePackage(AnalysisParams{
-		pkgFiles: []*ast.File{file},
-		pkgPaths: []string{path},
-		fset:     fset,
-		suppressions: map[string][]rules.Suppression{
-			path: rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package),
-		},
-		maxIssues:  l.MaxIssues,
-		shouldStop: l.stopAt(),
-	})
+	issues, err := l.analyzePackage(AnalysisParams{parsedPackage: pkg})
 	if err != nil {
 		return issues, err
 	}
 
-	return l.settleAfterFixes([]string{path}, nil, issues)
+	issues, err = l.settleAfterFixes([]string{path}, nil, issues)
+
+	return l.limitFileIssues(issues), err
 }
 
 // processCachedFile lints one file through the cache: it returns the stored issues when the
@@ -243,37 +211,20 @@ func (l *Linter) processCachedFile(path string) ([]rules.Issue, error) {
 		return nil, exception.InternalError("could not inspect %q: %w", path, err)
 	}
 
-	if cached, ok := l.Cache.load(inputs, l.MaxIssues); ok {
-		if l.MaxIssues > 0 {
-			return truncateIssues(cached, l.MaxIssues), nil
-		}
-
-		return cached, nil
+	if cached, ok := l.Cache.load(inputs); ok {
+		return l.limitFileIssues(cached), nil
 	}
 
 	if err := loadPackageSources(inputs); err != nil {
 		return nil, exception.InternalError("could not read %q: %w", path, err)
 	}
 
-	if !l.lintGenerated && isGenerated(inputs[0].Src) {
-		_ = l.Cache.save(inputs, nil)
-		return nil, nil
+	pkg, parseIssues := l.parsePackageInputs(inputs, nil)
+	if len(parseIssues) > 0 {
+		return l.limitFileIssues(parseIssues), nil
 	}
 
-	fset := token.NewFileSet()
-	file, err := l.parseFile(fset, path, inputs[0].Src)
-	if err != nil {
-		return rules.ParseErrorIssues(path, err), nil
-	}
-
-	issues, err := l.analyzePackage(AnalysisParams{
-		pkgFiles: []*ast.File{file},
-		pkgPaths: []string{path},
-		fset:     fset,
-		suppressions: map[string][]rules.Suppression{
-			path: rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package),
-		},
-	})
+	issues, err := l.analyzePackage(AnalysisParams{parsedPackage: pkg})
 	if err != nil {
 		return nil, err
 	}
@@ -283,101 +234,77 @@ func (l *Linter) processCachedFile(path string) ([]rules.Issue, error) {
 		return nil, err
 	}
 
-	if l.MaxIssues > 0 {
-		return truncateIssues(issues, l.MaxIssues), nil
-	}
-
-	return issues, nil
+	return l.limitFileIssues(issues), nil
 }
 
-func (l *Linter) processPackageJob(job PackageJob, totalIssues *int64) (issueBatch, error) {
-	if l.MaxIssues > 0 && atomic.LoadInt64(totalIssues) >= int64(l.MaxIssues) {
-		return issueBatch{}, nil
+// limitFileIssues cuts the issues of a single-file run to --max-issues. They are sorted by
+// position, so the first ones in the file stay.
+func (l *Linter) limitFileIssues(issues []rules.Issue) []rules.Issue {
+	if l.MaxIssues <= 0 || len(issues) <= l.MaxIssues {
+		return issues
 	}
 
+	return issues[:l.MaxIssues]
+}
+
+func (l *Linter) processPackageJob(job PackageJob, first *firstIssues) (issueBatch, error) {
 	if l.Cache.enabledForRun() {
-		return l.processCachedPackageJob(job, totalIssues)
+		return l.processCachedPackageJob(job, first)
 	}
 
-	inputs, generated := l.dropGenerated(readInputs(job.files))
-
-	pkgFiles, pkgPaths, fset, suppressions, parseIssues := l.parsePackageInputs(inputs)
-	if len(pkgFiles) == 0 {
-		return issueBatch{issues: l.limitIssuesByTotal(parseIssues, totalIssues)}, nil
+	pkg, parseIssues := l.parsePackage(job.files, first)
+	if len(pkg.pkgFiles) == 0 {
+		return issueBatch{issues: parseIssues}, nil
 	}
 
-	var shouldStop func(int) bool
-	if l.MaxIssues > 0 {
-		shouldStop = func(current int) bool {
-			return int(atomic.LoadInt64(totalIssues))+current >= l.MaxIssues
-		}
-	}
-
-	issues, err := l.analyzePackage(AnalysisParams{
-		pkgFiles:     pkgFiles,
-		pkgPaths:     pkgPaths,
-		fset:         fset,
-		suppressions: suppressions,
-		generated:    generated,
-		maxIssues:    l.issueBudgetFromTotal(totalIssues),
-		shouldStop:   shouldStop,
-	})
+	issues, err := l.analyzePackage(AnalysisParams{parsedPackage: pkg, first: first})
 	if err != nil {
 		return issueBatch{}, err
 	}
 
-	issues, err = l.settleAfterFixes(pkgPaths, generated, issues)
+	issues, err = l.settleAfterFixes(pkg.pkgPaths, pkg.generated, issues)
 	if err != nil {
 		return issueBatch{}, err
 	}
 
 	if len(parseIssues) > 0 {
-		issues = l.limitIssuesByTotal(append(parseIssues, issues...), totalIssues)
+		issues = append(parseIssues, issues...)
 	}
 
 	return issueBatch{issues: issues}, nil
 }
 
-func (l *Linter) processCachedPackageJob(job PackageJob, totalIssues *int64) (issueBatch, error) {
-	inputs := job.inputs
-	if len(inputs) == 0 {
-		var err error
-		inputs, err = probePackageInputs(job.files)
-		if err != nil {
-			return issueBatch{}, exception.InternalError("could not inspect package inputs in %q: %w", job.dirPath, err)
-		}
+// processCachedPackageJob is processPackageJob through the cache. It always lints the whole
+// package, even under a limit, so the entry it stores answers any later run.
+func (l *Linter) processCachedPackageJob(job PackageJob, first *firstIssues) (issueBatch, error) {
+	inputs, err := probePackageInputs(job.files)
+	if err != nil {
+		return issueBatch{}, exception.InternalError("could not inspect package inputs in %q: %w", job.dirPath, err)
 	}
 
-	if l.MaxIssues <= 0 {
+	if first == nil {
 		if cached, ok := l.Cache.loadRaw(inputs); ok {
 			return issueBatch{cached: cached}, nil
 		}
-	} else if cached, ok := l.Cache.load(inputs, l.issueBudgetFromTotal(totalIssues)); ok {
-		return issueBatch{issues: l.limitIssuesByTotal(cached, totalIssues)}, nil
+	} else if cached, ok := l.Cache.load(inputs); ok {
+		return issueBatch{issues: cached}, nil
 	}
 
 	if err := loadPackageSources(inputs); err != nil {
 		return issueBatch{}, exception.InternalError("could not read package sources in %q: %w", job.dirPath, err)
 	}
 
-	linted, generated := l.dropGenerated(inputs)
-	if len(linted) == 0 {
-		_ = l.Cache.save(inputs, nil)
-		return issueBatch{}, nil
+	pkg, parseIssues := l.parsePackageInputs(inputs, first)
+	if len(pkg.pkgFiles) == 0 {
+		// Only generated files: remember it, so the next run does not read them.
+		if len(pkg.generated) > 0 && len(parseIssues) == 0 {
+			_ = l.Cache.save(inputs, nil)
+		}
+
+		return issueBatch{issues: parseIssues}, nil
 	}
 
-	pkgFiles, pkgPaths, fset, suppressions, parseIssues := l.parsePackageInputs(linted)
-	if len(pkgFiles) == 0 {
-		return issueBatch{issues: l.limitIssuesByTotal(parseIssues, totalIssues)}, nil
-	}
-
-	issues, err := l.analyzePackage(AnalysisParams{
-		pkgFiles:     pkgFiles,
-		pkgPaths:     pkgPaths,
-		fset:         fset,
-		suppressions: suppressions,
-		generated:    generated,
-	})
+	issues, err := l.analyzePackage(AnalysisParams{parsedPackage: pkg})
 	if err != nil {
 		return issueBatch{}, err
 	}
@@ -386,7 +313,7 @@ func (l *Linter) processCachedPackageJob(job PackageJob, totalIssues *int64) (is
 		issues, err = l.refreshCacheForInputs(inputs, issues)
 	} else {
 		// A package with a file that does not parse is never cached.
-		issues, err = l.settleAfterFixes(pkgPaths, generated, issues)
+		issues, err = l.settleAfterFixes(pkg.pkgPaths, pkg.generated, issues)
 		issues = append(parseIssues, issues...)
 	}
 
@@ -394,7 +321,7 @@ func (l *Linter) processCachedPackageJob(job PackageJob, totalIssues *int64) (is
 		return issueBatch{}, err
 	}
 
-	return issueBatch{issues: l.limitIssuesByTotal(issues, totalIssues)}, nil
+	return issueBatch{issues: issues}, nil
 }
 
 // analyzePackage lints the files, sources and limits in params with the linter's rules,
@@ -406,22 +333,8 @@ func (l *Linter) analyzePackage(params AnalysisParams) ([]rules.Issue, error) {
 	return l.Analyze(params)
 }
 
-// relintPackage lints files that fixes rewrote again, without fixing anything. generated
-// holds the sources of the package's generated files.
-func (l *Linter) relintPackage(inputs []packageInput, generated [][]byte) ([]rules.Issue, error) {
-	pkgFiles, pkgPaths, fset, suppressions, err := l.parsePackageInputsStrict(inputs)
-	if err != nil {
-		return nil, err
-	}
-
-	return l.Analyze(AnalysisParams{
-		pkgFiles:     pkgFiles,
-		pkgPaths:     pkgPaths,
-		fset:         fset,
-		rules:        l.ActiveRules,
-		suppressions: suppressions,
-		generated:    generated,
-	})
+func (l *Linter) analyzePackageReadonly(pkg parsedPackage) ([]rules.Issue, error) {
+	return l.Analyze(AnalysisParams{parsedPackage: pkg, rules: l.ActiveRules})
 }
 
 func (l *Linter) refreshCacheForInputs(inputs []packageInput, issues []rules.Issue) ([]rules.Issue, error) {
@@ -444,7 +357,12 @@ func (l *Linter) refreshCacheForInputs(inputs []packageInput, issues []rules.Iss
 		return issues, nil
 	}
 
-	finalIssues, err := l.relintPackage(l.dropGenerated(refreshedInputs))
+	pkg, err := l.parsePackageInputsStrict(refreshedInputs)
+	if err != nil {
+		return issues, err
+	}
+
+	finalIssues, err := l.analyzePackageReadonly(pkg)
 	if err != nil {
 		return issues, err
 	}
@@ -469,7 +387,14 @@ func (l *Linter) settleAfterFixes(paths []string, generated [][]byte, issues []r
 		return issues, exception.InternalError("could not reload files after applying fixes: %w", err)
 	}
 
-	fresh, err := l.relintPackage(inputs, generated)
+	pkg, err := l.parsePackageInputsStrict(inputs)
+	if err != nil {
+		return issues, err
+	}
+
+	pkg.generated = generated
+
+	fresh, err := l.analyzePackageReadonly(pkg)
 	if err != nil {
 		return issues, err
 	}
@@ -501,11 +426,14 @@ func mergeFixedIssues(written, fresh []rules.Issue) []rules.Issue {
 	return append(merged, fresh...)
 }
 
-// parsePackageInputs parses a package's files. Files that do not parse come back as
-// parse-error issues; the rest of the package is still linted.
-func (l *Linter) parsePackageInputs(inputs []packageInput) (
-	[]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue,
-) {
+// parsePackage parses a package's files. Files that do not parse come back as parse-error
+// issues; the rest of the package is still linted.
+func (l *Linter) parsePackage(paths []string, first *firstIssues) (parsedPackage, []rules.Issue) {
+	return l.parseSources(paths, make([][]byte, len(paths)), first)
+}
+
+// parsePackageInputs is parsePackage for inputs whose sources are already loaded.
+func (l *Linter) parsePackageInputs(inputs []packageInput, first *firstIssues) (parsedPackage, []rules.Issue) {
 	paths := make([]string, len(inputs))
 	srcs := make([][]byte, len(inputs))
 
@@ -514,15 +442,14 @@ func (l *Linter) parsePackageInputs(inputs []packageInput) (
 		srcs[i] = inputs[i].Src
 	}
 
-	return l.parseSources(paths, srcs)
+	return l.parseSources(paths, srcs, first)
 }
 
 // parseSources parses the files of a package, several at a time: one large package (the
 // compiler's ssa has 13 MB of Go) would otherwise keep a single worker busy while the others
-// sit idle. A nil source is read from disk. Results keep the order of paths.
-func (l *Linter) parseSources(paths []string, srcs [][]byte) (
-	[]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, []rules.Issue,
-) {
+// sit idle. A nil source is read from disk. Results keep the order of paths. It gives up and
+// returns nothing once first excludes the whole package.
+func (l *Linter) parseSources(paths []string, srcs [][]byte, first *firstIssues) (parsedPackage, []rules.Issue) {
 	n := len(paths)
 	fset := token.NewFileSet()
 	files := make([]*ast.File, n)
@@ -534,7 +461,7 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte) (
 			continue
 		}
 
-		data, err := os.ReadFile(paths[i])
+		data, err := readfile.Into(nil, paths[i])
 		if err != nil {
 			errs[i] = err
 			continue
@@ -544,7 +471,11 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte) (
 	}
 
 	l.forEachLargestFirst(n, func(i int) int { return len(srcs[i]) }, func(i int) {
-		if errs[i] != nil {
+		if errs[i] != nil || first.excludes(paths[0]) {
+			return
+		}
+
+		if !l.lintGenerated && isGenerated(srcs[i]) {
 			return
 		}
 
@@ -558,9 +489,12 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte) (
 		sups[i] = rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package)
 	})
 
-	pkgFiles := make([]*ast.File, 0, n)
-	pkgPaths := make([]string, 0, n)
-	suppressions := make(map[string][]rules.Suppression, n)
+	// The bound only moves down: a file skipped above is still excluded here.
+	if first.excludes(paths[0]) {
+		return parsedPackage{}, nil
+	}
+
+	pkg := newParsedPackage(fset, n)
 	var parseIssues []rules.Issue
 
 	for i, path := range paths {
@@ -569,12 +503,15 @@ func (l *Linter) parseSources(paths []string, srcs [][]byte) (
 			continue
 		}
 
-		suppressions[path] = sups[i]
-		pkgFiles = append(pkgFiles, files[i])
-		pkgPaths = append(pkgPaths, path)
+		if files[i] == nil {
+			pkg.generated = append(pkg.generated, srcs[i])
+			continue
+		}
+
+		pkg.add(path, srcs[i], files[i], sups[i])
 	}
 
-	return pkgFiles, pkgPaths, fset, suppressions, parseIssues
+	return pkg, parseIssues
 }
 
 // parallelPackageBytes is the size from which a package's files are parsed and analyzed in
@@ -610,186 +547,90 @@ func (l *Linter) forEachLargestFirst(n int, size func(int) int, fn func(int)) {
 
 	sort.SliceStable(order, func(a, b int) bool { return size(order[a]) > size(order[b]) })
 
-	var next atomic.Int64
-	var wg sync.WaitGroup
-
-	for range workers {
-		wg.Go(func() {
-			for {
-				k := int(next.Add(1)) - 1
-				if k >= n {
-					return
-				}
-
-				fn(order[k])
-			}
-		})
-	}
-
-	wg.Wait()
+	parallel.For(workers, n, func(k int) { fn(order[k]) })
 }
 
-func (l *Linter) parsePackageInputsStrict(inputs []packageInput) (
-	[]*ast.File, []string, *token.FileSet, map[string][]rules.Suppression, error,
-) {
+func (l *Linter) parsePackageInputsStrict(inputs []packageInput) (parsedPackage, error) {
 	fset := token.NewFileSet()
-	pkgFiles := make([]*ast.File, 0, len(inputs))
-	pkgPaths := make([]string, 0, len(inputs))
-	suppressions := make(map[string][]rules.Suppression, len(inputs))
+	pkg := newParsedPackage(fset, len(inputs))
 
 	for _, input := range inputs {
-		file, err := l.parseFile(fset, input.Path, input.Src)
-		if err != nil {
-			return nil, nil, nil, nil, exception.InternalError("applied fixes left %q invalid: %w", input.Path, err)
+		if !l.lintGenerated && isGenerated(input.Src) {
+			pkg.generated = append(pkg.generated, input.Src)
+			continue
 		}
 
-		suppressions[input.Path] = rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package)
-		pkgFiles = append(pkgFiles, file)
-		pkgPaths = append(pkgPaths, input.Path)
+		file, err := l.parseFile(fset, input.Path, input.Src)
+		if err != nil {
+			return parsedPackage{}, exception.InternalError("applied fixes left %q invalid: %w", input.Path, err)
+		}
+
+		pkg.add(input.Path, input.Src, file, rules.ProcessSuppressions(file.Comments, fset, file.Decls, file.Package))
 	}
 
-	return pkgFiles, pkgPaths, fset, suppressions, nil
+	return pkg, nil
 }
 
-func (l *Linter) limitIssuesByTotal(issues []rules.Issue, totalIssues *int64) []rules.Issue {
-	if l.MaxIssues <= 0 {
-		return issues
-	}
-
-	return truncateIssues(issues, l.issueBudgetFromTotal(totalIssues))
-}
-
-func (l *Linter) issueBudgetFromTotal(totalIssues *int64) int {
-	if l.MaxIssues <= 0 {
-		return 0
-	}
-
-	remaining := l.MaxIssues - int(atomic.LoadInt64(totalIssues))
-	if remaining <= 0 {
-		return 0
-	}
-
-	return remaining
-}
-
-// walkPackages sends one job per directory under root that holds Go files, depth first,
-// until enqueue returns false or done closes. A directory it cannot read is skipped.
-func (l *Linter) walkPackages(root string, done <-chan struct{}, enqueue func(PackageJob) bool) {
-	w := packageWalker{l: l, root: root, done: done, enqueue: enqueue}
+// walkPackages sends one job per directory under root that holds Go files, depth first. A
+// directory it cannot read is skipped, and so is one the issue limit already excludes.
+func (l *Linter) walkPackages(root string, run *packageRun) {
+	w := packageWalker{l: l, root: root, run: run}
 	w.walk(root)
 }
 
 type packageWalker struct {
-	l       *Linter
-	root    string
-	done    <-chan struct{}
-	enqueue func(PackageJob) bool
+	l    *Linter
+	root string
+	run  *packageRun
 }
 
-func (w *packageWalker) stopped() bool {
-	select {
-	case <-w.done:
-		return true
-	default:
-		return false
-	}
-}
-
-// walk sends the job of dir, then walks its subdirectories. It returns false once the walk
-// must stop.
-func (w *packageWalker) walk(dir string) bool {
-	if w.stopped() {
-		return false
+// walk sends the job of dir, then walks its subdirectories.
+func (w *packageWalker) walk(dir string) {
+	if w.run.first.excludesDir(dir) {
+		return
 	}
 
 	entries, err := os.ReadDir(dir)
 	if err != nil || (dir != w.root && isNestedModule(entries)) {
-		return true
+		return
 	}
 
-	job, dirs, ok := w.scan(dir, entries)
-	if !ok || (len(job.files) > 0 && !w.enqueue(job)) {
-		return false
+	job, dirs := w.scan(dir, entries)
+	if len(job.files) > 0 {
+		w.run.jobs <- job
 	}
 
 	for _, subdir := range dirs {
-		if !w.walk(subdir) {
-			return false
-		}
+		w.walk(subdir)
 	}
-
-	return true
 }
 
 // scan splits the entries of dir into the job of its Go files and the subdirectories to walk.
-// It reports false when the walk stopped meanwhile.
-func (w *packageWalker) scan(dir string, entries []os.DirEntry) (PackageJob, []string, bool) {
-	caching := w.l.Cache.enabledForRun()
+func (w *packageWalker) scan(dir string, entries []os.DirEntry) (PackageJob, []string) {
 	files := make([]string, 0, len(entries))
-	inputs := make([]packageInput, 0, len(entries))
-	dirs := make([]string, 0, len(entries))
+	var dirs []string
 
 	for _, entry := range entries {
-		if w.stopped() {
-			return PackageJob{}, nil, false
-		}
-
 		name := entry.Name()
-		path := filepath.Join(dir, name)
 
-		if entry.IsDir() {
+		switch {
+		case entry.IsDir():
 			if !skipDir(name) {
-				dirs = append(dirs, path)
+				dirs = append(dirs, filepath.Join(dir, name))
 			}
-
-			continue
+		case strings.HasSuffix(name, ".go") && !ignoredByGo(name):
+			files = append(files, filepath.Join(dir, name))
 		}
-
-		if !strings.HasSuffix(name, ".go") || ignoredByGo(name) {
-			continue
-		}
-
-		input, ok := w.l.admitFile(path, entry, caching)
-		if !ok {
-			continue
-		}
-
-		if caching {
-			inputs = append(inputs, input)
-		}
-
-		files = append(files, path)
 	}
 
-	if len(inputs) > 1 {
-		sort.Slice(inputs, func(i, j int) bool {
-			return inputs[i].NormalizedPath < inputs[j].NormalizedPath
-		})
-	}
-
-	return PackageJob{dirPath: dir, files: files, inputs: inputs}, dirs, true
+	return PackageJob{dirPath: dir, files: files}, dirs
 }
 
-// admitFile reports whether a Go file is linted: not when it is over --max-file-size. With
-// the cache on it also returns the file's stamps, which the cache compares.
-func (l *Linter) admitFile(path string, entry os.DirEntry, caching bool) (packageInput, bool) {
-	if caching {
-		info, err := entry.Info()
-		if err != nil || (l.MaxFileSize > 0 && info.Size() > l.MaxFileSize) {
-			return packageInput{}, false
-		}
+// tooLarge reports whether a file is over --max-file-size.
+func (l *Linter) tooLarge(path string) bool {
+	info, err := os.Stat(path)
 
-		return packageProbeFromInfo(path, info), true
-	}
-
-	if l.MaxFileSize > 0 {
-		info, err := entry.Info()
-		if err == nil && info.Size() > l.MaxFileSize {
-			return packageInput{}, false
-		}
-	}
-
-	return packageInput{}, true
+	return err == nil && info.Size() > l.MaxFileSize
 }
 
 // skipDir reports whether walking a directory tree leaves out the directory name, as the go
@@ -843,30 +684,12 @@ func packageInputsChanged(before, after []packageInput) bool {
 	return false
 }
 
-// stopAt is the stop check for a single-file run: nil without a limit.
-func (l *Linter) stopAt() func(int) bool {
-	if l.MaxIssues <= 0 {
-		return nil
-	}
-
-	return func(current int) bool { return current >= l.MaxIssues }
-}
-
-// parseFile parses one file, reading it when src is nil. Comments only matter to
+// parseFile parses one file from its source. Comments only matter to
 // suppressions and to the files a fix rewrites, since format.Node drops comments it was not
 // given. A run that cannot write skips them in files without a suppression marker: a
 // substring search is far cheaper than building every comment group. A generated file that
 // is linted keeps its comments, which tell analyzeFile not to offer or apply fixes.
 func (l *Linter) parseFile(fset *token.FileSet, path string, src []byte) (*ast.File, error) {
-	if src == nil {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-
-		src = data
-	}
-
 	mode := l.ParseMode
 	if l.commentsOnDemand && !bytes.Contains(src, suppressionMarker) && !(l.lintGenerated && isGenerated(src)) {
 		mode &^= parser.ParseComments

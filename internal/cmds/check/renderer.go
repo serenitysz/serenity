@@ -53,14 +53,18 @@ func newIssueRenderer(out io.Writer, cwd string, sources *sourceFiles, noColor b
 }
 
 // writeAll renders every issue.
-func (r *issueRenderer) writeAll(issues []rules.Issue) error {
+func (r *issueRenderer) writeAll(rep *report) error {
 	out := newSink(r.out)
 
-	for i := range issues {
-		r.msg = rules.AppendMessage(r.msg[:0], &issues[i])
-		out.buf = r.appendIssue(out.buf, &issues[i], unsafe.String(unsafe.SliceData(r.msg), len(r.msg)))
-		out.spill()
-	}
+	out.issues(rep, len(rep.issues), func() issueAppender {
+		w := issueRenderer{sources: newSourceFiles(), paths: relPaths{base: rep.cwd}, color: r.color}
+
+		return func(buf []byte, i int) []byte {
+			w.msg = rules.AppendMessage(w.msg[:0], &rep.issues[i])
+
+			return w.appendIssue(buf, &rep.issues[i], unsafe.String(unsafe.SliceData(w.msg), len(w.msg)))
+		}
+	})
 
 	return out.close()
 }

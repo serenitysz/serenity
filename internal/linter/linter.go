@@ -30,7 +30,8 @@ type Options struct {
 	// Write applies safe fixes; with Unsafe, unsafe fixes too.
 	Write  bool
 	Unsafe bool
-	// MaxIssues stops the run after that many issues; 0 means no limit.
+	// MaxIssues keeps only the first issues in output order, by path and then by position,
+	// whatever the number of workers; 0 means no limit.
 	MaxIssues int
 	// MaxFileSize skips larger files; 0 means no limit.
 	MaxFileSize int64
@@ -53,12 +54,6 @@ func New(config *rules.LinterOptions, opts Options) *Linter {
 
 	if perf := config.Performance; perf != nil && perf.Use && perf.Threads != nil && *perf.Threads > 0 {
 		workers = *perf.Threads
-	}
-
-	// Limited runs should be deterministic: stop after the first issues in
-	// traversal order instead of whichever packages finish first.
-	if effectiveMaxIssues > 0 {
-		workers = 1
 	}
 
 	return &Linter{

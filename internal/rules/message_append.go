@@ -69,7 +69,7 @@ func appendErrorStringFormatMessage(dst []byte, issue *Issue, template string) [
 	}
 
 	dst = append(dst, "error message "...)
-	dst = strconv.AppendQuote(dst, msg)
+	dst = appendQuote(dst, msg)
 	dst = appendInFunction(dst, fn)
 
 	return append(dst, errorStringProblem(issue.ArgInt1)...)
@@ -84,7 +84,7 @@ func appendErrorNotWrappedMessage(dst []byte, issue *Issue, template string) []b
 	}
 
 	dst = append(dst, "error value "...)
-	dst = strconv.AppendQuote(dst, name)
+	dst = appendQuote(dst, name)
 	dst = appendInFunction(dst, fn)
 
 	return append(dst, " should be wrapped before it is returned"...)
@@ -98,7 +98,7 @@ func appendNoDotImportsMessage(dst []byte, issue *Issue, template string) []byte
 	}
 
 	dst = append(dst, "dot import of package "...)
-	dst = strconv.AppendQuote(dst, a)
+	dst = appendQuote(dst, a)
 
 	return append(dst, " is not allowed"...)
 }
@@ -112,12 +112,12 @@ func appendRedundantImportAliasMessage(dst []byte, issue *Issue, template string
 	}
 
 	dst = append(dst, "import alias "...)
-	dst = strconv.AppendQuote(dst, alias)
+	dst = appendQuote(dst, alias)
 	dst = append(dst, " is redundant"...)
 
 	if path != "" {
 		dst = append(dst, " for package "...)
-		dst = strconv.AppendQuote(dst, path)
+		dst = appendQuote(dst, path)
 	}
 
 	return dst
@@ -148,7 +148,7 @@ func appendNoMagicNumbersMessage(dst []byte, issue *Issue, template string) []by
 	}
 
 	dst = append(dst, "extract magic number "...)
-	dst = strconv.AppendQuote(dst, value)
+	dst = appendQuote(dst, value)
 	dst = append(dst, " into a named constant"...)
 
 	return appendInFunction(dst, fn)
@@ -162,12 +162,12 @@ func appendUseSliceCapacityMessage(dst []byte, issue *Issue, template string) []
 	switch {
 	case target != "":
 		dst = append(dst, "provide slice capacity when initializing "...)
-		dst = strconv.AppendQuote(dst, target)
+		dst = appendQuote(dst, target)
 
 		return appendInFunction(dst, fn)
 	case fn != "":
 		dst = append(dst, "provide slice capacity in function "...)
-		dst = strconv.AppendQuote(dst, fn)
+		dst = appendQuote(dst, fn)
 
 		return append(dst, " when the length is known upfront"...)
 	default:
@@ -186,7 +186,7 @@ func appendFunctionLimitMessage(dst []byte, issue *Issue, _ string) []byte {
 
 	dst = append(dst, "function "...)
 	if a != "" {
-		dst = strconv.AppendQuote(dst, a)
+		dst = appendQuote(dst, a)
 		dst = append(dst, ' ')
 	}
 
@@ -220,7 +220,7 @@ func appendAmbiguousReturnMessage(dst []byte, issue *Issue, _ string) []byte {
 
 	dst = append(dst, "function "...)
 	if fn != "" {
-		dst = strconv.AppendQuote(dst, fn)
+		dst = appendQuote(dst, fn)
 		dst = append(dst, ' ')
 	}
 
@@ -229,7 +229,7 @@ func appendAmbiguousReturnMessage(dst []byte, issue *Issue, _ string) []byte {
 
 	if fn != "" && typ != "" {
 		dst = append(dst, " unnamed values of type "...)
-		dst = strconv.AppendQuote(dst, typ)
+		dst = appendQuote(dst, typ)
 	} else {
 		dst = append(dst, " unnamed values of the same type"...)
 	}
@@ -253,7 +253,7 @@ func appendAvoidEmptyStructsMessage(dst []byte, issue *Issue, template string) [
 	}
 
 	dst = append(dst, "struct "...)
-	dst = strconv.AppendQuote(dst, a)
+	dst = appendQuote(dst, a)
 
 	return append(dst, " is empty; add fields or use an explicit marker type"...)
 }
@@ -267,7 +267,7 @@ func appendAlwaysPreferConstMessage(dst []byte, issue *Issue, template string) [
 	}
 
 	dst = append(dst, "replace variable "...)
-	dst = strconv.AppendQuote(dst, name)
+	dst = appendQuote(dst, name)
 	dst = append(dst, " with a constant"...)
 
 	return appendInFunction(dst, fn)
@@ -281,7 +281,7 @@ func appendGetMustReturnValueMessage(dst []byte, issue *Issue, template string) 
 	}
 
 	dst = append(dst, "function "...)
-	dst = strconv.AppendQuote(dst, a)
+	dst = appendQuote(dst, a)
 
 	return append(dst, ` starts with "Get" and should return at least one non-error value`...)
 }
@@ -294,7 +294,7 @@ func appendEmptyBlockMessage(dst []byte, issue *Issue, template string) []byte {
 	}
 
 	dst = append(dst, "empty block in function "...)
-	dst = strconv.AppendQuote(dst, a)
+	dst = appendQuote(dst, a)
 
 	return append(dst, "; remove it or add a clarifying comment"...)
 }
@@ -321,7 +321,7 @@ func appendNoErrorShadowingMessage(dst []byte, issue *Issue, _ string) []byte {
 	a := issue.ArgStr1
 
 	dst = append(dst, "identifier "...)
-	dst = strconv.AppendQuote(dst, a)
+	dst = appendQuote(dst, a)
 
 	return append(dst, " shadows an existing error variable"...)
 }
@@ -330,7 +330,7 @@ func appendUnusedReceiverMessage(dst []byte, issue *Issue, _ string) []byte {
 	a := issue.ArgStr1
 
 	dst = append(dst, "receiver "...)
-	dst = strconv.AppendQuote(dst, a)
+	dst = appendQuote(dst, a)
 
 	return append(dst, " is never used"...)
 }
@@ -339,7 +339,7 @@ func appendUnusedParamsMessage(dst []byte, issue *Issue, _ string) []byte {
 	a := issue.ArgStr1
 
 	dst = append(dst, "parameter "...)
-	dst = strconv.AppendQuote(dst, a)
+	dst = appendQuote(dst, a)
 
 	return append(dst, " is never used"...)
 }
@@ -348,7 +348,7 @@ func appendDisallowedPackagesMessage(dst []byte, issue *Issue, _ string) []byte 
 	a := issue.ArgStr1
 
 	dst = append(dst, "package "...)
-	dst = strconv.AppendQuote(dst, a)
+	dst = appendQuote(dst, a)
 
 	return append(dst, " is disallowed by configuration"...)
 }
@@ -357,7 +357,7 @@ func appendUnusedSuppressionMessage(dst []byte, issue *Issue, _ string) []byte {
 	a := issue.ArgStr1
 
 	dst = append(dst, "suppression for rule "...)
-	dst = strconv.AppendQuote(dst, a)
+	dst = appendQuote(dst, a)
 
 	return append(dst, " does not match any issue"...)
 }
@@ -366,7 +366,7 @@ func appendMisplacedFileWideIgnoreMessage(dst []byte, issue *Issue, _ string) []
 	a := issue.ArgStr1
 
 	dst = append(dst, "file-wide suppression for rule "...)
-	dst = strconv.AppendQuote(dst, a)
+	dst = appendQuote(dst, a)
 
 	return append(dst, " must appear before the package declaration"...)
 }
@@ -380,11 +380,11 @@ func appendReceiverNameMessage(dst []byte, issue *Issue, template string) []byte
 	}
 
 	dst = append(dst, "receiver name "...)
-	dst = strconv.AppendQuote(dst, name)
+	dst = appendQuote(dst, name)
 
 	if method != "" {
 		dst = append(dst, " in method "...)
-		dst = strconv.AppendQuote(dst, method)
+		dst = appendQuote(dst, method)
 
 		if issue.ArgInt1 > 0 {
 			dst = append(dst, " exceeds the configured limit of "...)
@@ -417,7 +417,7 @@ func appendExportedIdentifiersMessage(dst []byte, issue *Issue, template string)
 	}
 
 	dst = append(dst, ' ')
-	dst = strconv.AppendQuote(dst, name)
+	dst = appendQuote(dst, name)
 
 	return append(dst, " does not match the configured naming pattern"...)
 }
@@ -431,11 +431,11 @@ func appendImportedIdentifiersMessage(dst []byte, issue *Issue, template string)
 	}
 
 	dst = append(dst, "import alias "...)
-	dst = strconv.AppendQuote(dst, alias)
+	dst = appendQuote(dst, alias)
 
 	if path != "" {
 		dst = append(dst, " for package "...)
-		dst = strconv.AppendQuote(dst, path)
+		dst = appendQuote(dst, path)
 	}
 
 	return append(dst, " does not match the configured naming rule"...)
@@ -450,7 +450,7 @@ func appendPreferIncDecMessage(dst []byte, issue *Issue, template string) []byte
 	}
 
 	dst = append(dst, "use ++ or -- instead of += 1 or -= 1 for "...)
-	dst = strconv.AppendQuote(dst, name)
+	dst = appendQuote(dst, name)
 
 	return appendInFunction(dst, fn)
 }
@@ -463,7 +463,7 @@ func appendInFunction(dst []byte, fn string) []byte {
 
 	dst = append(dst, " in function "...)
 
-	return strconv.AppendQuote(dst, fn)
+	return appendQuote(dst, fn)
 }
 
 func appendWithFunction(dst []byte, message, fn string) []byte {
@@ -479,15 +479,15 @@ func appendContextFirstParam(dst []byte, issue *Issue, template string) []byte {
 	switch {
 	case param != "" && fn != "":
 		dst = append(dst, "parameter "...)
-		dst = strconv.AppendQuote(dst, param)
+		dst = appendQuote(dst, param)
 		dst = append(dst, " in function "...)
-		dst = strconv.AppendQuote(dst, fn)
+		dst = appendQuote(dst, fn)
 
 		return append(dst, " has type context.Context and must be the first parameter"...)
 
 	case param != "" && position > 0:
 		dst = append(dst, "parameter "...)
-		dst = strconv.AppendQuote(dst, param)
+		dst = appendQuote(dst, param)
 		dst = append(dst, " has type context.Context and must be the first parameter (currently at position #"...)
 		dst = strconv.AppendUint(dst, uint64(position), 10)
 
@@ -497,14 +497,14 @@ func appendContextFirstParam(dst []byte, issue *Issue, template string) []byte {
 		dst = append(dst, "context.Context is parameter #"...)
 		dst = strconv.AppendUint(dst, uint64(position), 10)
 		dst = append(dst, " in function "...)
-		dst = strconv.AppendQuote(dst, fn)
+		dst = appendQuote(dst, fn)
 
 		return append(dst, "; move it to the first position"...)
 
 	case fn != "":
 		dst = append(dst, "context.Context should be the first parameter in function "...)
 
-		return strconv.AppendQuote(dst, fn)
+		return appendQuote(dst, fn)
 
 	default:
 		return append(dst, template...)
@@ -527,4 +527,18 @@ func errorStringProblem(flags uint32) string {
 	default:
 		return " should start with a lowercase letter and should not end with punctuation"
 	}
+}
+
+// appendQuote is strconv.AppendQuote with a shortcut for printable ASCII, which it copies.
+func appendQuote(dst []byte, s string) []byte {
+	for i := range len(s) {
+		if c := s[i]; c < ' ' || c > '~' || c == '"' || c == '\\' {
+			return strconv.AppendQuote(dst, s)
+		}
+	}
+
+	dst = append(dst, '"')
+	dst = append(dst, s...)
+
+	return append(dst, '"')
 }

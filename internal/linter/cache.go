@@ -7,27 +7,31 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
+	"time"
 	"unsafe"
 
+	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/version"
 )
 
 const (
-	cacheSchemaVersion = "v6"
-	cacheMagic         = "SRC5"
+	// v7: each file's issues are stored sorted by position. v8: no sample hash.
+	cacheSchemaVersion = "v8"
+	cacheMagic         = "SRC6"
 	cacheHashSize      = sha256.Size
-	cacheSampleChunk   = 64
-	cacheSampleWindows = 4
+	// racyWindow is how long before a run a file must have last changed for the run to store
+	// its stamps, like git's racy index entries: another change within the same clock tick
+	// would leave them equal. It covers file systems that count in whole seconds.
+	racyWindow = 2 * time.Second
 	// cacheShardChars: entries spread over directories named by their key's first hex digits.
 	cacheShardChars = 2
-	// Bytes an entry usually takes per input (two hashes and the stamps) and per issue.
-	cacheInputSizeHint = 2*cacheHashSize + 64
+	// Bytes an entry usually takes per input (a hash and the stamps) and per issue.
+	cacheInputSizeHint = cacheHashSize + 64
 	cacheIssueSizeHint = 48
 )
 
@@ -36,6 +40,8 @@ type cacheStore struct {
 	dir        string
 	configHash string
 	mutating   bool
+	// settledBefore: the stamps of files changed since, in Unix nanoseconds, are not stored.
+	settledBefore int64
 }
 
 type packageInput struct {
@@ -49,13 +55,14 @@ type packageInput struct {
 	FastPathSupported  bool
 	Src                []byte
 	Hash               [cacheHashSize]byte
-	SampleHash         [cacheHashSize]byte
 }
 
 type cacheHeader struct {
 	IssueCount   int
 	FixableCount int
 	IssueStart   int
+	// Restamp: the entry is valid, but a file's stamps in it are not the current ones.
+	Restamp bool
 }
 
 // varintContinuation is the bit set in every byte of a varint but its last.
@@ -89,6 +96,8 @@ func newCacheStore(cfg *rules.LinterOptions, mutating, unsafe bool) *cacheStore 
 		dir:        dir,
 		configHash: cacheConfigHash(cfg),
 		mutating:   mutating,
+
+		settledBefore: time.Now().Add(-racyWindow).UnixNano(),
 	}
 }
 
@@ -179,7 +188,7 @@ func (c *cacheStore) entryPath(inputs []packageInput) (string, error) {
 	return filepath.Join(dir, sum+".bin"), nil
 }
 
-func (c *cacheStore) load(inputs []packageInput, limit int) ([]rules.Issue, bool) {
+func (c *cacheStore) load(inputs []packageInput) ([]rules.Issue, bool) {
 	data, header, ok := c.loadValidated(inputs)
 	if !ok {
 		return nil, false
@@ -189,7 +198,7 @@ func (c *cacheStore) load(inputs []packageInput, limit int) ([]rules.Issue, bool
 		return nil, false
 	}
 
-	return decodeCachedIssues(data, header, inputs, limit)
+	return decodeCachedIssues(data, header, inputs)
 }
 
 func (c *cacheStore) loadRaw(inputs []packageInput) (*cachedBatch, bool) {
@@ -224,14 +233,24 @@ func (c *cacheStore) loadValidated(inputs []packageInput) ([]byte, cacheHeader, 
 		return nil, cacheHeader{}, false
 	}
 
-	data, err := os.ReadFile(path)
+	data, err := readfile.Into(nil, path)
 	if err != nil {
 		return nil, cacheHeader{}, false
 	}
 
-	header, err := validateCacheHeader(data, inputs, c.configHash)
+	header, err := c.validateCacheHeader(data, inputs)
 	if err != nil {
 		return nil, cacheHeader{}, false
+	}
+
+	if header.Restamp {
+		if issues, ok := decodeCachedIssues(data, header, inputs); ok {
+			_ = c.save(inputs, issues)
+		}
+	}
+
+	for i := range inputs {
+		inputs[i].Src = nil // read to be hashed; the issues do not need it
 	}
 
 	return data, header, true
@@ -251,7 +270,7 @@ func (c *cacheStore) save(inputs []packageInput, issues []rules.Issue) error {
 		return fmt.Errorf("create cache directory: %w", err)
 	}
 
-	payload := encodeCache(inputs, issues, c.configHash)
+	payload := c.encodeCache(inputs, issues)
 
 	tmp, err := os.CreateTemp(filepath.Dir(path), "*.tmp")
 	if err != nil {
@@ -336,19 +355,23 @@ func loadSourceIntoInput(input *packageInput) error {
 		return nil
 	}
 
-	src, err := os.ReadFile(input.Path)
+	src, err := readfile.Into(nil, input.Path)
 	if err != nil {
-		return err // @serenity-ignore error-not-wrapped: os.ReadFile names the file; callers add the kind
+		return err // @serenity-ignore error-not-wrapped: the error names the file; callers add the kind
 	}
 
 	input.Src = src
 	input.Hash = sha256.Sum256(src)
-	input.SampleHash = sampleHashFromBytes(src)
 
 	return nil
 }
 
-func matchesFastPath(input packageInput, cached packageInput) bool {
+// settled reports whether the stamps of input will tell any later change to it.
+func (c *cacheStore) settled(input *packageInput) bool {
+	return input.FastPathSupported && input.ChangeTimeUnixNano < c.settledBefore
+}
+
+func matchesFastPath(input, cached *packageInput) bool {
 	return input.Size == cached.Size &&
 		input.ModTimeUnixNano == cached.ModTimeUnixNano &&
 		input.ChangeTimeUnixNano == cached.ChangeTimeUnixNano &&
@@ -356,16 +379,22 @@ func matchesFastPath(input packageInput, cached packageInput) bool {
 		input.Inode == cached.Inode
 }
 
-func encodeCache(inputs []packageInput, issues []rules.Issue, configHash string) []byte {
-	buf := make([]byte, 0, estimateCacheSize(inputs, issues, configHash))
+func (c *cacheStore) encodeCache(inputs []packageInput, issues []rules.Issue) []byte {
+	buf := make([]byte, 0, estimateCacheSize(inputs, issues, c.configHash))
 	pathIndex := make(map[string]uint64, len(inputs))
 
 	buf = append(buf, cacheMagic...)
-	buf = appendString(buf, configHash)
+	buf = appendString(buf, c.configHash)
 	buf = appendUvarint(buf, uint64(len(inputs)))
 
 	for i, input := range inputs {
 		pathIndex[input.NormalizedPath] = uint64(i + 1)
+
+		// No file has this stamp, so the next run reads the file.
+		if !c.settled(&input) {
+			input.ChangeTimeUnixNano = 0
+		}
+
 		buf = appendString(buf, input.NormalizedPath)
 		buf = appendVarint(buf, input.Size)
 		buf = appendVarint(buf, input.ModTimeUnixNano)
@@ -373,7 +402,6 @@ func encodeCache(inputs []packageInput, issues []rules.Issue, configHash string)
 		buf = appendUvarint(buf, input.Device)
 		buf = appendUvarint(buf, input.Inode)
 		buf = append(buf, input.Hash[:]...)
-		buf = append(buf, input.SampleHash[:]...)
 	}
 
 	buf = appendUvarint(buf, uint64(len(issues)))
@@ -400,14 +428,14 @@ func encodeCache(inputs []packageInput, issues []rules.Issue, configHash string)
 	return buf
 }
 
-func validateCacheHeader(data []byte, inputs []packageInput, configHash string) (cacheHeader, error) {
+func (c *cacheStore) validateCacheHeader(data []byte, inputs []packageInput) (cacheHeader, error) {
 	dec := cacheDecoder{data: data}
 
 	if string(dec.takeBytes(len(cacheMagic))) != cacheMagic {
 		return cacheHeader{}, errors.New("invalid cache magic")
 	}
 
-	if dec.takeString() != configHash {
+	if dec.takeString() != c.configHash {
 		return cacheHeader{}, errors.New("stale cache config")
 	}
 
@@ -415,21 +443,27 @@ func validateCacheHeader(data []byte, inputs []packageInput, configHash string) 
 		return cacheHeader{}, errors.New("unexpected cache file count")
 	}
 
+	restamp := false
+
 	for i := range inputs {
 		cached := dec.takeInput()
 		if dec.err != nil {
 			return cacheHeader{}, dec.err
 		}
 
-		if err := checkCachedInput(&inputs[i], &cached); err != nil {
+		if err := c.checkCachedInput(&inputs[i], &cached); err != nil {
 			return cacheHeader{}, err
 		}
+
+		// Read and unchanged: storing its new stamps spares the next run from reading it.
+		restamp = restamp || (inputs[i].Src != nil && c.settled(&inputs[i]))
 	}
 
 	header := cacheHeader{
 		IssueCount:   int(dec.takeUvarint()),
 		FixableCount: int(dec.takeUvarint()),
 		IssueStart:   dec.off,
+		Restamp:      restamp,
 	}
 
 	return header, dec.err
@@ -446,22 +480,20 @@ func (d *cacheDecoder) takeInput() packageInput {
 		Device:             d.takeUvarint(),
 		Inode:              d.takeUvarint(),
 		Hash:               d.takeHash(),
-		SampleHash:         d.takeHash(),
 	}
 }
 
-// checkCachedInput reports whether a cache entry still describes input. Unchanged stamps
-// and sampled bytes are trusted; otherwise the whole file is read and hashed.
-func checkCachedInput(input, cached *packageInput) error {
+// checkCachedInput reports whether a cache entry still describes input. Equal stamps are
+// trusted without opening the file; otherwise it is read and hashed.
+func (c *cacheStore) checkCachedInput(input, cached *packageInput) error {
 	if cached.NormalizedPath != input.NormalizedPath {
 		return errors.New("unexpected cache path")
 	}
 
-	if input.FastPathSupported && matchesFastPath(*input, *cached) {
-		currentSampleHash, err := readSampleHash(input.Path, input.Size)
-		if err == nil && currentSampleHash == cached.SampleHash {
-			return nil
-		}
+	if input.FastPathSupported && matchesFastPath(input, cached) {
+		input.Hash = cached.Hash
+
+		return nil
 	}
 
 	if err := loadSourceIntoInput(input); err != nil {
@@ -475,31 +507,12 @@ func checkCachedInput(input, cached *packageInput) error {
 	return nil
 }
 
-func decodeCachedIssues(data []byte, header cacheHeader, inputs []packageInput, limit int) ([]rules.Issue, bool) {
-	dec := cacheDecoder{data: data, off: header.IssueStart}
-	target := header.IssueCount
-	if limit > 0 && limit < target {
-		target = limit
-	}
-	issues := make([]rules.Issue, target)
+func decodeCachedIssues(data []byte, header cacheHeader, inputs []packageInput) ([]rules.Issue, bool) {
+	issues := make([]rules.Issue, header.IssueCount)
+	batch := cachedBatch{data: data, issueCount: header.IssueCount, issueStart: header.IssueStart, inputs: inputs}
+	_, ok := decodeCachedIssuesInto(issues, &batch)
 
-	// Every issue is decoded, even past the limit, so a damaged entry is never trusted.
-	var skipped rules.Issue
-
-	for i := range header.IssueCount {
-		dst := &skipped
-		if i < target {
-			dst = &issues[i]
-		}
-
-		dec.takeIssue(inputs, dst)
-
-		if dec.err != nil {
-			return nil, false
-		}
-	}
-
-	return issues, true
+	return issues, ok
 }
 
 func decodeCachedIssuesInto(dst []rules.Issue, batch *cachedBatch) (int, bool) {
@@ -584,18 +597,6 @@ func normalizeIssuePath(path string) string {
 	}
 
 	return abs
-}
-
-func truncateIssues(issues []rules.Issue, max int) []rules.Issue {
-	if max <= 0 {
-		return issues[:0]
-	}
-
-	if len(issues) <= max {
-		return issues
-	}
-
-	return issues[:max]
 }
 
 func appendUvarint(dst []byte, value uint64) []byte {
@@ -788,118 +789,4 @@ func (d *cacheDecoder) readHash() ([cacheHashSize]byte, error) {
 	copy(hash[:], bytes)
 
 	return hash, nil
-}
-
-func sampleHashFromBytes(src []byte) [cacheHashSize]byte {
-	if len(src) <= cacheSampleChunk*cacheSampleWindows {
-		return sha256.Sum256(src)
-	}
-
-	hash := sha256.New()
-
-	for _, window := range sampleWindows(int64(len(src))) {
-		if window.end <= window.start {
-			continue
-		}
-
-		_, _ = hash.Write(src[window.start:window.end])
-	}
-
-	return sliceHashToArray(hash.Sum(nil))
-}
-
-func readSampleHash(path string, size int64) ([cacheHashSize]byte, error) {
-	if size <= cacheSampleChunk*cacheSampleWindows {
-		file, err := os.Open(path)
-		if err != nil {
-			return [cacheHashSize]byte{}, err
-		}
-		defer file.Close()
-
-		var buffer [cacheSampleChunk * cacheSampleWindows]byte
-		n, err := file.Read(buffer[:])
-		if err != nil && !errors.Is(err, io.EOF) {
-			return [cacheHashSize]byte{}, err
-		}
-
-		return sha256.Sum256(buffer[:n]), nil
-	}
-
-	file, err := os.Open(path)
-	if err != nil {
-		return [cacheHashSize]byte{}, err
-	}
-	defer file.Close()
-
-	hash := sha256.New()
-	var buffer [cacheSampleChunk]byte
-
-	for _, window := range sampleWindows(size) {
-		if window.end <= window.start {
-			continue
-		}
-
-		length := window.end - window.start
-		n, err := file.ReadAt(buffer[:length], int64(window.start))
-		if err != nil && !errors.Is(err, io.EOF) {
-			return [cacheHashSize]byte{}, err
-		}
-
-		_, _ = hash.Write(buffer[:n])
-	}
-
-	return sliceHashToArray(hash.Sum(nil)), nil
-}
-
-type sampleWindow struct {
-	start int
-	end   int
-}
-
-func sampleWindows(size int64) []sampleWindow {
-	if size <= cacheSampleChunk*cacheSampleWindows {
-		return []sampleWindow{{start: 0, end: int(size)}}
-	}
-
-	// The windows start at 0, 1/3 and 2/3 of the file, and the last one ends with it.
-	var offsets [cacheSampleWindows]int64
-	for i := range cacheSampleWindows - 1 {
-		offsets[i] = size * int64(i) / (cacheSampleWindows - 1)
-	}
-	offsets[cacheSampleWindows-1] = size - cacheSampleChunk
-	windows := make([]sampleWindow, 0, cacheSampleWindows)
-	lastEnd := -1
-
-	for _, offset := range offsets {
-		if offset < 0 {
-			offset = 0
-		}
-		if offset > size-cacheSampleChunk {
-			offset = size - cacheSampleChunk
-		}
-
-		start := int(offset)
-		if start < lastEnd {
-			start = lastEnd
-		}
-
-		end := start + cacheSampleChunk
-		if end > int(size) {
-			end = int(size)
-		}
-		if start >= end {
-			continue
-		}
-
-		windows = append(windows, sampleWindow{start: start, end: end})
-		lastEnd = end
-	}
-
-	return windows
-}
-
-func sliceHashToArray(sum []byte) [cacheHashSize]byte {
-	var hash [cacheHashSize]byte
-	copy(hash[:], sum)
-	return hash
 }

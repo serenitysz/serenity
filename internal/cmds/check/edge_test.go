@@ -169,8 +169,8 @@ func TestSortIssuesIsATotalOrder(t *testing.T) {
 
 	x := []rules.Issue{b, a}
 	y := []rules.Issue{a, b}
-	sortIssues(x)
-	sortIssues(y)
+	sortIssues(x, 4)
+	sortIssues(y, 4)
 
 	if x[0] != y[0] || x[1] != y[1] {
 		t.Fatalf("sort depends on input order: %+v vs %+v", x, y)

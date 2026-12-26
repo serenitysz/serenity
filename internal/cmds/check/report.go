@@ -2,8 +2,6 @@ package check
 
 import (
 	"bytes"
-	"cmp"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -11,6 +9,8 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/serenitysz/serenity/internal/parallel"
+	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/version"
 )
@@ -21,7 +21,7 @@ type report struct {
 	// base is the directory github and sarif paths are relative to: the GitHub Actions
 	// workspace when the working directory is inside it, otherwise cwd.
 	base           string
-	sources        *sourceFiles
+	workers        int
 	issues         []rules.Issue
 	errors         int
 	warnings       int
@@ -35,8 +35,8 @@ type report struct {
 	limitReached   bool
 }
 
-func newReport(issues []rules.Issue, failOn rules.FailOn, maxIssues int, writeMode bool) *report {
-	issues = sortIssues(issues)
+func newReport(issues []rules.Issue, failOn rules.FailOn, maxIssues, workers int) *report {
+	issues = sortIssues(issues, workers)
 
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -46,10 +46,9 @@ func newReport(issues []rules.Issue, failOn rules.FailOn, maxIssues int, writeMo
 	r := &report{
 		cwd:          cwd,
 		base:         ciBase(cwd),
-		sources:      newSourceFiles(),
+		workers:      workers,
 		issues:       issues,
 		failOn:       failOn,
-		writeMode:    writeMode,
 		limitReached: maxIssues > 0 && len(issues) >= maxIssues,
 	}
 
@@ -83,56 +82,14 @@ func newReport(issues []rules.Issue, failOn rules.FailOn, maxIssues int, writeMo
 	return r
 }
 
-// comparePosition orders issues of one file: line, column, rule id, then every other field
-// so the order is total and never depends on worker timing.
-func comparePosition(a, b *rules.Issue) int {
-	if c := cmp.Compare(a.Line, b.Line); c != 0 {
-		return c
-	}
-
-	if c := cmp.Compare(a.Column, b.Column); c != 0 {
-		return c
-	}
-
-	if c := cmp.Compare(a.ID, b.ID); c != 0 {
-		return c
-	}
-
-	if c := cmp.Compare(a.Severity, b.Severity); c != 0 {
-		return c
-	}
-
-	if c := strings.Compare(a.ArgStr1, b.ArgStr1); c != 0 {
-		return c
-	}
-
-	if c := cmp.Compare(a.ArgInt1, b.ArgInt1); c != 0 {
-		return c
-	}
-
-	if c := cmp.Compare(a.ArgInt2, b.ArgInt2); c != 0 {
-		return c
-	}
-
-	return cmp.Compare(a.Flags, b.Flags)
-}
-
 // fileRun is a stretch of issues that share a path.
 type fileRun struct {
 	path       string
 	start, end int
 }
 
-// sortIssues orders issues by path, then by comparePosition, and returns the sorted slice.
-//
-// The linter already emits each file's issues together, mostly in source order, so it sorts
-// whole runs of one file by path and each run by position, instead of comparing paths
-// O(n log n) times. Already-ordered input costs one pass and no allocation.
-func sortIssues(issues []rules.Issue) []rules.Issue {
-	if len(issues) <= 1 {
-		return issues
-	}
-
+// fileRuns splits issues where the path changes.
+func fileRuns(issues []rules.Issue) []fileRun {
 	// Most runs report on few files; append grows the list for the others.
 	const typicalFiles = 64
 
@@ -148,53 +105,60 @@ func sortIssues(issues []rules.Issue) []rules.Issue {
 		start = i
 	}
 
-	inOrder := true
-	for i := 1; i < len(runs); i++ {
-		if runs[i-1].path >= runs[i].path {
-			inOrder = false
-			break
-		}
+	return runs
+}
+
+// sortIssues orders issues by path, then by rules.ComparePosition, and returns the sorted slice.
+//
+// The linter already emits each file's issues together, mostly in source order, so it sorts
+// whole runs of one file by path and each run by position, instead of comparing paths
+// O(n log n) times. Already-ordered input costs one pass and no allocation.
+func sortIssues(issues []rules.Issue, workers int) []rules.Issue {
+	if len(issues) <= 1 {
+		return issues
 	}
 
-	if inOrder {
+	runs := fileRuns(issues)
+	byPath := func(a, b fileRun) int { return strings.Compare(a.path, b.path) }
+
+	if slices.IsSortedFunc(runs, byPath) {
 		for _, run := range runs {
-			sortRun(issues[run.start:run.end])
+			rules.SortByPosition(issues[run.start:run.end])
 		}
 
 		return issues
 	}
 
-	slices.SortStableFunc(runs, func(a, b fileRun) int {
-		return strings.Compare(a.path, b.path)
+	slices.SortStableFunc(runs, byPath)
+
+	// Runs of one path become one group: groups[i] is its first run, starts[i] its place in out.
+	groups := make([]int, 0, len(runs)+1)
+	starts := make([]int, 0, len(runs)+1)
+	total := 0
+
+	for i, run := range runs {
+		if i == 0 || runs[i-1].path != run.path {
+			groups = append(groups, i)
+			starts = append(starts, total)
+		}
+
+		total += run.end - run.start
+	}
+
+	groups = append(groups, len(runs))
+	starts = append(starts, total)
+	out := make([]rules.Issue, total)
+
+	parallel.For(workers, len(groups)-1, func(g int) {
+		dst := out[starts[g]:starts[g]:starts[g+1]]
+		for _, run := range runs[groups[g]:groups[g+1]] {
+			dst = append(dst, issues[run.start:run.end]...)
+		}
+
+		rules.SortByPosition(dst)
 	})
 
-	out := make([]rules.Issue, 0, len(issues))
-
-	for i := 0; i < len(runs); {
-		j := i + 1
-		for j < len(runs) && runs[j].path == runs[i].path {
-			j++
-		}
-
-		from := len(out)
-		for _, run := range runs[i:j] {
-			out = append(out, issues[run.start:run.end]...)
-		}
-
-		sortRun(out[from:])
-		i = j
-	}
-
 	return out
-}
-
-func sortRun(run []rules.Issue) {
-	for i := 1; i < len(run); i++ {
-		if comparePosition(&run[i-1], &run[i]) > 0 {
-			slices.SortFunc(run, func(a, b rules.Issue) int { return comparePosition(&a, &b) })
-			return
-		}
-	}
 }
 
 func (r *report) total() int {
@@ -378,22 +342,12 @@ func (s *sourceFiles) load(path string) bool {
 		return false
 	}
 
-	f, err := os.Open(path)
+	data, err := readfile.Into(s.data, path)
 	if err != nil {
 		return false
 	}
-	defer f.Close()
 
-	if info, err := f.Stat(); err == nil && int64(cap(s.data)) < info.Size()+1 {
-		s.data = make([]byte, 0, info.Size()+bytes.MinRead)
-	}
-
-	buf := bytes.NewBuffer(s.data)
-	if _, err := io.Copy(buf, f); err != nil {
-		return false
-	}
-
-	s.data = buf.Bytes()
+	s.data = data
 
 	// Offsets are int32; a file over 2 GiB gets no frame or source line.
 	if len(s.data) > math.MaxInt32 {

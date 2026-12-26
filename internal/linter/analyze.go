@@ -25,31 +25,25 @@ const (
 	nestingHint       = 64
 )
 
+// Analyze runs the rules on the files of one package and returns their issues in file order.
+// With params.first the issues go there instead, and the files it excludes are skipped.
 func (l *Linter) Analyze(params AnalysisParams) ([]rules.Issue, error) {
 	constCandidates := l.buildConstCandidates(params)
 	n := len(params.pkgFiles)
-
-	// A limited run stops after the first issues in file order, so it stays sequential.
-	if params.shouldStop != nil {
-		allIssues := make([]rules.Issue, 0, n*issuesPerFileHint)
-
-		for i := range n {
-			issues, err := l.analyzeFile(params, i, constCandidates, len(allIssues))
-			allIssues = append(allIssues, issues...)
-
-			if err != nil {
-				return allIssues, err
-			}
-		}
-
-		return allIssues, nil
-	}
 
 	results := make([][]rules.Issue, n)
 	errs := make([]error, n)
 
 	l.forEachLargestFirst(n, func(i int) int { return fileSize(params, i) }, func(i int) {
-		results[i], errs[i] = l.analyzeFile(params, i, constCandidates, 0)
+		if !params.first.excludes(params.pkgPaths[i]) {
+			results[i], errs[i] = l.analyzeFile(params, i, constCandidates)
+		}
+
+		// Added file by file, not at the end: each one can already exclude the files after it.
+		if params.first != nil {
+			params.first.add(params.pkgPaths[i], results[i])
+			results[i] = nil
+		}
 	})
 
 	total := 0
@@ -79,10 +73,9 @@ func fileSize(params AnalysisParams, i int) int {
 }
 
 // analyzeFile runs the rules on one file, applies its suppressions and writes it back when a
-// fix changed it. prior is how many issues earlier files of the package reported, for the
-// issue limit.
+// fix changed it. The issues come sorted by position.
 func (l *Linter) analyzeFile(
-	params AnalysisParams, i int, constCandidates map[*ast.Ident]struct{}, prior int,
+	params AnalysisParams, i int, constCandidates map[*ast.Ident]struct{},
 ) ([]rules.Issue, error) {
 	file := params.pkgFiles[i]
 	filePath := params.pkgPaths[i]
@@ -93,23 +86,14 @@ func (l *Linter) analyzeFile(
 
 	runner := rules.Runner{
 		File:            file,
+		Src:             params.pkgSrcs[i],
 		Fset:            params.fset,
 		Cfg:             l.Config,
 		Unsafe:          l.Unsafe,
 		Issues:          &issues,
-		IssuesCount:     new(uint16),
 		ConstCandidates: constCandidates,
 		Autofix:         params.autofix && !generated,
 		Suppressions:    suppressions,
-		MaxIssues:       params.maxIssues,
-	}
-
-	// Without a limit there is nothing to stop for: a nil ShouldStop keeps a closure call off
-	// every node.
-	if params.shouldStop != nil {
-		runner.ShouldStop = func() bool {
-			return params.shouldStop(prior + len(issues))
-		}
 	}
 
 	l.runFile(&runner, file, params.rules.ForFile(filePath))
@@ -119,6 +103,8 @@ func (l *Linter) analyzeFile(
 	if generated {
 		withholdFixes(issues)
 	}
+
+	rules.SortByPosition(issues)
 
 	if !runner.Modified {
 		return issues, nil
@@ -215,16 +201,6 @@ func (l *Linter) runFile(runner *rules.Runner, file *ast.File, active *ActiveRul
 		runner.Stack = nodeStack
 
 		active.Run(runner, n)
-
-		if runner.ReachedMax() || (runner.ShouldStop != nil && runner.ShouldStop()) {
-			stack = stack[:len(stack)-1]
-			nodeStack = nodeStack[:len(nodeStack)-1]
-			runner.Stack = nodeStack
-			runner.Parent = lastNode(nodeStack)
-			restoreTraversalState(runner, frame)
-
-			return false
-		}
 
 		return true
 	})
