@@ -43,7 +43,7 @@ func benchCorpus(b *testing.B) []rules.Issue {
 			return
 		}
 
-		cfg := config.GenDefaultConfig(new(bool))
+		cfg := config.Default()
 		config.ApplyRecommended(cfg)
 		benchErr = linter.New(cfg, linter.Options{}).Run([]string{root}, func() linter.Renderer {
 			return func(issues []rules.Issue, _ linter.Sources) func() error {

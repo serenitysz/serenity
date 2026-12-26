@@ -15,11 +15,11 @@ type ExportedIdentifiersRule struct {
 	Pattern  *namePattern
 }
 
-// NewExportedIdentifiersRule returns nil when cfg has no valid pattern: the rule checks names
+// NewExportedIdentifiersRule returns nil when cfg is off or has no valid pattern: the rule checks names
 // against the pattern, so without one it has nothing to check. Config loading rejects a
 // pattern that does not compile.
 func NewExportedIdentifiersRule(cfg *rules.AnyPatternBasedRule) *ExportedIdentifiersRule {
-	if cfg == nil || cfg.Pattern == nil {
+	if !cfg.On() || cfg.Pattern == nil {
 		return nil
 	}
 

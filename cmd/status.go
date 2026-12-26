@@ -8,7 +8,7 @@ import (
 
 var statusCmd = &cobra.Command{
 	Use:   "status",
-	Short: "Display the current status of Serenity",
+	Short: "Show the version, the platform and whether the config is valid",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		noColor, err := cmd.Flags().GetBool("no-color")
 
@@ -16,7 +16,12 @@ var statusCmd = &cobra.Command{
 			return exception.InternalError("could not read --no-color: %w", err)
 		}
 
-		return status.Print(noColor)
+		path, err := cmd.Flags().GetString("config")
+		if err != nil {
+			return exception.InternalError("could not read --config: %w", err)
+		}
+
+		return status.Print(path, noColor)
 	},
 }
 

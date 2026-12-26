@@ -1,14 +1,12 @@
 package config
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/exception"
-	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/version"
 )
 
@@ -135,22 +133,39 @@ func removedFormatError(path string) error {
 	)
 }
 
-func CreateConfigFile(config *rules.LinterOptions, path string) error {
+// Preset is a set of rules that init can write.
+type Preset uint8
+
+const (
+	Recommended Preset = iota
+	Strict
+)
+
+// Create writes a config file with a preset. autofix makes every check apply safe fixes.
+func Create(path string, preset Preset, autofix bool) error {
 	if err := CheckFormat(path); err != nil {
 		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
 
-	data, err := json.MarshalIndent(config, "", "\t")
-
-	if err != nil {
-		return exception.InternalError("could not serialize config for %q: %w", path, err)
-	}
-
-	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(preset.file(autofix)), 0o644); err != nil {
 		return exception.InternalError("could not write config file %q: %w", path, err)
 	}
 
 	return nil
+}
+
+// file returns the config file of the preset.
+func (p Preset) file(autofix bool) string {
+	text, assistance := recommendedFile, ""
+	if p == Strict {
+		text = strictFile
+	}
+
+	if autofix {
+		assistance = autofixOn
+	}
+
+	return strings.Replace(text, autofixMark, assistance, 1)
 }
 
 func getFromEnv() (string, error) {

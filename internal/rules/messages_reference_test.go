@@ -55,11 +55,8 @@ func refFormatMessage(issue Issue) string {
 	case MaxParamsID, MaxFuncLinesID, MaxLineLengthID:
 		return refFormatCountLimitMessage(issue)
 
-	case CyclomaticComplexityID, AmbiguousReturnID:
-		return refFormatComplexityMessage(issue)
-
-	case MaxNestingDepthID:
-		return fmt.Sprintf(meta.Template, issue.ArgInt1)
+	case AmbiguousReturnID:
+		return refFormatAmbiguousReturnMessage(issue)
 
 	case AvoidEmptyStructsID:
 		if issue.ArgStr1 != "" {
@@ -103,10 +100,7 @@ func refFormatMessage(issue Issue) string {
 
 		return meta.Template
 
-	case NoErrorShadowingID,
-		UnusedReceiverID,
-		UnusedParamsID,
-		DisallowedPackagesID,
+	case DisallowedPackagesID,
 		UnusedSuppressionID,
 		MisplacedFileWideIgnoreID:
 		return fmt.Sprintf(meta.Template, issue.ArgStr1)
@@ -253,22 +247,16 @@ func refFormatCountLimitMessage(issue Issue) string {
 	}
 }
 
-func refFormatComplexityMessage(issue Issue) string {
-	switch issue.ID {
-	case AmbiguousReturnID:
-		fn, typ := SplitContext2(issue.ArgStr1)
-		if fn != "" && typ != "" {
-			return fmt.Sprintf("function %q returns %d unnamed values of type %q; limit is %d", fn, issue.ArgInt1, typ, issue.ArgInt2)
-		}
-		if fn != "" {
-			return fmt.Sprintf("function %q returns %d unnamed values of the same type; limit is %d", fn, issue.ArgInt1, issue.ArgInt2)
-		}
-
-		return fmt.Sprintf("function returns %d unnamed values of the same type; limit is %d", issue.ArgInt1, issue.ArgInt2)
-
-	default:
-		return fmt.Sprintf(registry[CyclomaticComplexityID].Template, issue.ArgInt1, issue.ArgInt2)
+func refFormatAmbiguousReturnMessage(issue Issue) string {
+	fn, typ := SplitContext2(issue.ArgStr1)
+	if fn != "" && typ != "" {
+		return fmt.Sprintf("function %q returns %d unnamed values of type %q; limit is %d", fn, issue.ArgInt1, typ, issue.ArgInt2)
 	}
+	if fn != "" {
+		return fmt.Sprintf("function %q returns %d unnamed values of the same type; limit is %d", fn, issue.ArgInt1, issue.ArgInt2)
+	}
+
+	return fmt.Sprintf("function returns %d unnamed values of the same type; limit is %d", issue.ArgInt1, issue.ArgInt2)
 }
 
 func refFormatReceiverNameMessage(issue Issue) string {

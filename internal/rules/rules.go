@@ -256,10 +256,11 @@ const (
 	IssueUnsafeFixableFlag
 )
 
+// The ids are in the output, so they never change: a blank one belonged to a rule that is gone.
 const (
 	// ERRORS
 
-	NoErrorShadowingID uint16 = iota
+	_ uint16 = iota
 	ErrorStringFormatID
 	ErrorNotWrappedID
 
@@ -283,8 +284,8 @@ const (
 
 	// CORRECTNESS
 
-	UnusedReceiverID
-	UnusedParamsID
+	_
+	_
 	EmptyBlockID
 	AmbiguousReturnID
 	BoolLiteralExpressionsID
@@ -293,8 +294,8 @@ const (
 
 	MaxFuncLinesID
 	MaxLineLengthID
-	MaxNestingDepthID
-	CyclomaticComplexityID
+	_
+	_
 
 	// NAMING
 

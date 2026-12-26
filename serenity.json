@@ -1,23 +1,14 @@
 {
 	"$schema": "https://serenity-website-amber.vercel.app/schema.json",
 	"linter": {
-		"use": true,
 		"rules": {
 			"recommended": false,
 			"errors": {
-				"use": true,
-				"errorStringFormat": {
-					"severity": "error"
-				},
-				"errorNotWrapped": {
-					"severity": "error"
-				}
+				"errorStringFormat": "error",
+				"errorNotWrapped": "error"
 			},
 			"imports": {
-				"use": true,
-				"noDotImports": {
-					"severity": "error"
-				},
+				"noDotImports": "error",
 				"disallowedPackages": {
 					"severity": "warn",
 					"packages": [
@@ -25,57 +16,34 @@
 						"log/slog"
 					]
 				},
-				"redundantImportAlias": {
-					"severity": "warn"
-				}
+				"redundantImportAlias": "warn"
 			},
 			"bestPractices": {
-				"use": true,
-				"getMustReturnValue": {
-					"severity": "warn"
-				},
-				"noDeferInLoop": {
-					"severity": "error"
-				},
-				"useContextInFirstParam": {
-					"severity": "warn"
-				},
-				"noBareReturns": {
-					"severity": "warn"
-				},
+				"getMustReturnValue": "warn",
+				"noDeferInLoop": "error",
+				"useContextInFirstParam": "warn",
+				"noBareReturns": "warn",
 				"noMagicNumbers": {
 					"severity": "warn",
 					"exclude": ["*_test.go"]
 				},
-				"useSliceCapacity": {
-					"severity": "warn"
-				},
+				"useSliceCapacity": "warn",
 				"maxParams": {
 					"severity": "warn",
 					"max": 4
 				},
-				"avoidEmptyStructs": {
-					"severity": "warn"
-				},
-				"alwaysPreferConst": {
-					"severity": "warn"
-				}
+				"avoidEmptyStructs": "warn",
+				"alwaysPreferConst": "warn"
 			},
 			"correctness": {
-				"use": true,
-				"emptyBlock": {
-					"severity": "warn"
-				},
-				"boolLiteralExpressions": {
-					"severity": "warn"
-				},
+				"emptyBlock": "warn",
+				"boolLiteralExpressions": "warn",
 				"ambiguousReturns": {
 					"severity": "warn",
 					"maxUnnamedSameType": 1
 				}
 			},
 			"complexity": {
-				"use": true,
 				"maxFuncLines": {
 					"severity": "warn",
 					"max": 60,
@@ -84,11 +52,11 @@
 				"maxLineLength": {
 					"severity": "warn",
 					"max": 120,
-					"exclude": ["*_test.go"]
+					// Struct tags cannot be split.
+					"exclude": ["*_test.go", "internal/rules/config_types.go"]
 				}
 			},
 			"naming": {
-				"use": true,
 				"receiverNames": {
 					"severity": "warn",
 					"maxSize": 2
@@ -103,31 +71,14 @@
 				}
 			},
 			"style": {
-				"use": true,
-				"preferIncDec": {
-					"severity": "warn"
-				}
+				"preferIncDec": "warn"
 			}
 		},
 		"issues": {
-			"use": true,
 			"max": 100
 		}
 	},
-	"go": {
-		"exclude": [
-			"**/vendor/**",
-			"**/*.test.go"
-		],
-		"maxFileSize": 2097152
-	},
-	"assistance": {
-		"use": true,
-		"autofix": false
-	},
 	"performance": {
-		"use": true,
-		"threads": 8,
-		"caching": true
+		"threads": 8
 	}
 }

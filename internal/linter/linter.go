@@ -18,6 +18,8 @@ type Linter struct {
 	ActiveRules *ActiveRules
 	Cache       *cacheStore
 
+	// exclude holds the patterns of go.exclude.
+	exclude []rules.ExcludePattern
 	// mutating: fixes may rewrite files.
 	mutating bool
 	// lintGenerated lints generated files instead of skipping them.
@@ -55,6 +57,11 @@ func New(config *rules.LinterOptions, opts Options) *Linter {
 		workers = *perf.Threads
 	}
 
+	var exclude []rules.ExcludePattern
+	if config.File != nil && config.File.Exclude != nil {
+		exclude = rules.CompileExcludes(*config.File.Exclude)
+	}
+
 	return &Linter{
 		Write:       write,
 		Unsafe:      unsafe,
@@ -66,6 +73,7 @@ func New(config *rules.LinterOptions, opts Options) *Linter {
 		ActiveRules: activeRules,
 		Cache:       newCacheStore(config, mutating, unsafe),
 
+		exclude:       exclude,
 		mutating:      mutating,
 		lintGenerated: config.LintsGenerated(),
 	}

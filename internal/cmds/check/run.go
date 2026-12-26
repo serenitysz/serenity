@@ -15,7 +15,9 @@ import (
 	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/linter"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/suggest"
 	"github.com/spf13/cobra"
 )
 
@@ -75,17 +77,18 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 		return err
 	}
 
-	maxIssues, err := resolveMaxIssues(cmd, cfg)
+	options, err := resolveOptions(cmd, opts, cfg)
 	if err != nil {
 		return err
 	}
 
-	l := linter.New(cfg, linter.Options{
-		Write:       opts.Write,
-		Unsafe:      opts.Unsafe,
-		MaxIssues:   maxIssues,
-		MaxFileSize: opts.MaxFileSize,
-	})
+	if !cfg.Linter.Use {
+		render.Warnf("nothing was checked: the config sets linter.use to false")
+
+		targets = nil
+	}
+
+	l := linter.New(cfg, options)
 
 	rep := newReport(failOn)
 	rep.writeMode = opts.Write
@@ -127,21 +130,15 @@ func resolveFailOn(flag string, cfg *rules.LinterOptions) (rules.FailOn, error) 
 		if !ok {
 			return failOn, exception.WithHint(
 				exception.CommandError("unknown --fail-on value %q", flag),
-				"use error, warn, info or never",
+				didYouMean(flag, "error", "warn", "info", "never"),
 			)
 		}
 
 		return failOn, nil
 	}
 
-	if cfg != nil && cfg.Linter.FailOn != "" {
-		failOn, ok := rules.ParseFailOn(strings.ToLower(strings.TrimSpace(cfg.Linter.FailOn)))
-		if !ok {
-			return failOn, exception.WithHint(
-				exception.ConfigError("unknown linter.failOn value %q", cfg.Linter.FailOn),
-				"use error, warn, info or never",
-			)
-		}
+	if cfg.Linter.FailOn != "" {
+		failOn, _ := rules.ParseFailOn(cfg.Linter.FailOn) // checked when the config was read
 
 		return failOn, nil
 	}
@@ -149,18 +146,35 @@ func resolveFailOn(flag string, cfg *rules.LinterOptions) (rules.FailOn, error) 
 	return rules.DefaultFailOn, nil
 }
 
-func resolveMaxIssues(cmd *cobra.Command, cfg *rules.LinterOptions) (int, error) {
-	maxIssues, err := cmd.Flags().GetInt("max-issues")
+// didYouMean is the hint for a flag value that is none of values.
+func didYouMean(value string, values ...string) string {
+	use := "use " + strings.Join(values[:len(values)-1], ", ") + " or " + values[len(values)-1]
 
+	if closest := suggest.Closest(value, values); closest != "" {
+		return "did you mean " + closest + "? " + use
+	}
+
+	return use
+}
+
+// resolveOptions returns the options of the run. The limits of the flags come before those of the
+// config.
+func resolveOptions(cmd *cobra.Command, opts *CheckOptions, cfg *rules.LinterOptions) (linter.Options, error) {
+	maxIssues, err := cmd.Flags().GetInt("max-issues")
 	if err != nil {
-		return 0, exception.InternalError("could not read --max-issues: %w", err)
+		return linter.Options{}, exception.InternalError("could not read --max-issues: %w", err)
 	}
 
 	if !cmd.Flags().Changed("max-issues") {
 		maxIssues = int(cfg.GetMaxIssues())
 	}
 
-	return maxIssues, nil
+	maxFileSize := opts.MaxFileSize
+	if !cmd.Flags().Changed("max-file-size") {
+		maxFileSize = cfg.GetMaxFileSize()
+	}
+
+	return linter.Options{Write: opts.Write, Unsafe: opts.Unsafe, MaxIssues: maxIssues, MaxFileSize: maxFileSize}, nil
 }
 
 // normalizeTargets turns the command's arguments into absolute paths to lint: it accepts Go
@@ -393,6 +407,22 @@ func writeErrorDocuments(outs []*output, runErr error) {
 		}
 
 		o.written = true
+	}
+}
+
+// WriteUsageError writes the document of a command line with an error, for a reader that asked
+// for one on stdout with these --format values. Other formats get nothing: the error is on stderr.
+func WriteUsageError(w io.Writer, formats []string, err error) {
+	if len(formats) == 0 {
+		formats = []string{os.Getenv(formatEnv)}
+	}
+
+	for item := range strings.SplitSeq(strings.Join(formats, ","), ",") {
+		format, ok := parseFormat(strings.ToLower(strings.TrimSpace(item)))
+		if ok && format.carriesErrors() {
+			writeErrorDocuments([]*output{{w: w, spec: outputSpec{format: format}}}, err)
+			return
+		}
 	}
 }
 
