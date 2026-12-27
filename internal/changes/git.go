@@ -48,27 +48,32 @@ func (s *Set) read(prefix, diff string, b blobs) (gone map[string]string) {
 		return field
 	}
 
+	add := func(path, blob string) {
+		if name, ok := strings.CutPrefix(path, prefix); ok {
+			b.add(s.path(name), blob)
+		}
+	}
+
 	gone = map[string]string{}
 
 	for diff != "" {
 		info, path := strings.Fields(next()), next()
 		blob := info[oldBlob]
 
-		if strings.HasPrefix(info[status], "R") {
-			path = next() // the old one comes first
-		}
-
 		if !strings.HasPrefix(info[oldMode], ":100") {
 			blob = "" // it was no file: nothing, or a link
 		}
 
-		if info[status] == "D" {
+		switch from := path; info[status][0] {
+		case 'D':
 			gone[filepath.Base(path)] = blob
+		case 'R':
+			if path = next(); filepath.Dir(from) != filepath.Dir(path) {
+				add(from, blob) // the package that it left is another one now
+			}
 		}
 
-		if name, ok := strings.CutPrefix(path, prefix); ok {
-			b.add(s.path(name), blob)
-		}
+		add(path, blob)
 	}
 
 	return gone
@@ -131,7 +136,7 @@ type reader struct {
 	cmd     *exec.Cmd
 	err     error // it could not start
 
-	asking sync.Mutex
+	asking sync.Mutex // held for each load, once more than one can ask
 	in     io.WriteCloser
 	pipe   io.ReadCloser
 	out    *bufio.Reader // of pipe
@@ -190,9 +195,6 @@ func (r *reader) load(blobs map[string]string) (map[string][]byte, error) {
 		return texts, nil
 	}
 
-	r.asking.Lock()
-	defer r.asking.Unlock()
-
 	if r.start(); r.err != nil {
 		return nil, exception.InternalError("could not start git: %w", r.err)
 	}
@@ -240,8 +242,9 @@ func (s *Set) all(commands ...[]string) ([]string, error) {
 func command(dir string, args ...string) *exec.Cmd {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
-	// Emacs sets the second one for a hook, and *.go would be the name of a file.
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_LITERAL_PATHSPECS=0")
+	// The others change what *.go means. Emacs sets the first of them for a hook.
+	cmd.Env = append(os.Environ(),
+		"LC_ALL=C", "GIT_LITERAL_PATHSPECS=0", "GIT_GLOB_PATHSPECS=0", "GIT_NOGLOB_PATHSPECS=0")
 
 	return cmd
 }
@@ -260,9 +263,44 @@ func (s *Set) git(args ...string) ([]byte, error) {
 	return out, err
 }
 
-// folderOf returns the folder to run git in, the closest one that has all the targets. With GIT_DIR,
-// which git may set for a hook, it is the working directory: its path can be relative to that.
-func folderOf(targets []string) string {
+// special are the characters that mean something in the patterns of git.
+var special = strings.NewReplacer(`\`, `\\`, `[`, `[[]`, `*`, `[*]`, `?`, `[?]`)
+
+// locate returns the folder to run git in, the closest one that has all the targets, and what git
+// matches their Go files with, and those next to them. git has to know every target by the same path
+// from there.
+func locate(targets []string) (dir string, patterns []string, err error) {
+	dir = commonFolder(targets)
+	top, _ := filepath.EvalSymlinks(dir)
+	last := ""
+
+	for _, target := range targets {
+		files := "/**/*.go"
+		if info, err := os.Stat(target); err == nil && !info.IsDir() {
+			target, files = filepath.Dir(target), "/*.go"
+		}
+
+		if target == last {
+			continue
+		}
+
+		last = target
+		rel, _ := filepath.Rel(dir, target) // there is one, as dir has it
+
+		if path, err := filepath.EvalSymlinks(target); err == nil && path != filepath.Join(top, rel) {
+			return "", nil, exception.WithHint(
+				exception.CommandError("git has another path for %q", target), "name "+path+" instead")
+		}
+
+		patterns = append(patterns, ":(glob)"+special.Replace(filepath.ToSlash(rel))+files)
+	}
+
+	return dir, patterns, nil
+}
+
+// commonFolder returns the closest folder that has all the targets. With GIT_DIR, which git may set for
+// a hook, it is the working directory: its path can be relative to that.
+func commonFolder(targets []string) string {
 	outside := func(dir string) bool {
 		return slices.ContainsFunc(targets, func(target string) bool {
 			rel, err := filepath.Rel(dir, target)
@@ -284,25 +322,4 @@ func folderOf(targets []string) string {
 	}
 
 	return dir
-}
-
-// special are the characters that mean something in the patterns of git.
-var special = strings.NewReplacer(`\`, `\\`, `[`, `[[]`, `*`, `[*]`, `?`, `[?]`)
-
-// patterns returns what git matches the Go files of the targets with.
-func (s *Set) patterns(targets []string) []string {
-	var all []string
-
-	for _, target := range targets {
-		rel, _ := filepath.Rel(s.dir, target) // folderOf made sure that there is one
-		pattern := "./" + special.Replace(filepath.ToSlash(rel))
-
-		if filepath.Ext(target) == ".go" {
-			all = append(all, pattern)
-		}
-
-		all = append(all, pattern+"/*.go")
-	}
-
-	return all
 }

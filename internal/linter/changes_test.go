@@ -70,6 +70,9 @@ func TestChanges_OnlyNewIssues(t *testing.T) {
 		grown = "package p\n\nfunc F(n int) int {\n\tn++\n%s\treturn n\n}\n"
 	)
 
+	// git can tell where this goes, with or without a line more.
+	moves := "package p\n" + strings.Repeat("\nfunc f() {}\n", 20)
+
 	for name, c := range map[string]struct {
 		before, after map[string]string // "" removes a file
 		want          []string
@@ -135,6 +138,14 @@ func TestChanges_OnlyNewIssues(t *testing.T) {
 			map[string]string{"a.go": level, "b.go": "package p\n\nfunc set() { level = 4 }\n"},
 			map[string]string{"b.go": ""}, []string{"a.go:3 use-const"},
 		},
+		"a file that goes to another package had the last change of a variable": {
+			map[string]string{"in/a.go": level, "in/b.go": moves + "\nfunc set() { level = 4 }\n"},
+			map[string]string{"in/b.go": "", "on/b.go": moves}, []string{"in/a.go:3 use-const"},
+		},
+		"a function stays when its file goes to another package": {
+			map[string]string{"in/a.go": "package p\n", "in/b.go": moves + other},
+			map[string]string{"in/a.go": "package p\n" + other, "in/b.go": "", "on/b.go": moves}, nil,
+		},
 		"a new file uses a variable that could be a constant before": {
 			map[string]string{"a.go": level}, map[string]string{"b.go": "package p\n\nfunc more() int { return level + 1 }\n"}, nil,
 		},
@@ -165,6 +176,10 @@ func TestChanges_OnlyNewIssues(t *testing.T) {
 		},
 		"a file that does not parse any more": {
 			map[string]string{"a.go": magic}, map[string]string{"a.go": magic + "}\n"}, []string{"a.go:6 parse-error"},
+		},
+		"a line of a file that go ignores, in one that it does not": {
+			map[string]string{"a.go": "package p\n", "_b.go": magic}, map[string]string{"a.go": magic, "_b.go": magic + "\n"},
+			[]string{"a.go:4 no-magic-numbers"},
 		},
 		"a folder that is left out": {
 			map[string]string{"vendor/a.go": "package p\n", "in/go.mod": "module in\n", "in/a.go": "package p\n"},
@@ -230,6 +245,8 @@ func TestChanges_StagedFileAlone(t *testing.T) {
 	r.Write(map[string]string{"b.go": changes, "untracked.go": changes, "untracked.s": "level"})
 
 	for _, target := range []string{a, r.Dir} {
+		newIssues(r, 1, Options{}, target) // the cache then has what the disk makes of it
+
 		if got, want := newIssues(r, 1, Options{Changes: staged}, target), []string{"a.go:3 use-const"}; !slices.Equal(got, want) {
 			t.Errorf("%s: got %q, want %q", target, got, want)
 		}
@@ -346,6 +363,41 @@ func TestChanges_FilesOneByOne(t *testing.T) {
 	for range 2 {
 		if got, want := newIssues(r, 2, Options{}, targets...), []string{"a.go:4 no-magic-numbers"}; !slices.Equal(got, want) {
 			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+// The files next to one that is checked alone are the old ones for its old text.
+func TestChanges_FileAlone(t *testing.T) {
+	const (
+		level = "package p\n\nvar level = 1\n\nfunc get() int { return level }\n"
+		sets  = "package p\n\nfunc set(n int) { level = n }\n"
+	)
+
+	for name, c := range map[string]struct {
+		before, after map[string]string
+		want          []string
+	}{
+		"one that no longer changes a variable": {
+			map[string]string{"a.go": level, "b.go": sets}, map[string]string{"b.go": "package p\n"}, []string{"a.go:3 use-const"},
+		},
+		"one that never did":     {map[string]string{"a.go": level, "b.go": "package p\n"}, map[string]string{"b.go": "package p\n\n"}, nil},
+		"a new one that uses it": {map[string]string{"a.go": level}, map[string]string{"b.go": "package p\n\nvar _ = level\n"}, nil},
+		"one that go ignores": {
+			map[string]string{"a.go": level, "_b.go": sets}, map[string]string{"_b.go": "package p\n"}, nil,
+		},
+	} {
+		r := gittest.New(t)
+		t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
+		r.Commit(c.before)
+		r.Write(c.after)
+
+		for _, text := range []string{level, level + "\nfunc more() {}\n"} { // it does not have to change itself
+			r.Write(map[string]string{"a.go": text})
+
+			if got := newIssues(r, 1, Options{}, filepath.Join(r.Dir, "a.go")); !slices.Equal(got, c.want) {
+				t.Errorf("%s: got %q, want %q, with\n%s", name, got, c.want, text)
+			}
 		}
 	}
 }

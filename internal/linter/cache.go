@@ -478,7 +478,7 @@ func (d *cacheDecoder) takeOthers(inputs []packageInput) (*otherFiles, bool) {
 		paths[i] = inputs[i].Path
 	}
 
-	others, err := probeOtherFiles(nil, paths)
+	others, err := probeOtherFiles(nil, nil, paths)
 	if err != nil || d.takeUvarint() != uint64(len(others)) {
 		return nil, false
 	}

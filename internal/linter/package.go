@@ -32,8 +32,9 @@ type pkg struct {
 
 	// others are the files, not of the run, that the issues depend on. Nil when they do not.
 	others *otherFiles
-	// added are the files of the folder that the package did not have yet, when it is an old version.
-	added []string
+	// texts are what the files of its folder had, by path, when it is an old version: nil for one that
+	// was not there. The others are the same now.
+	texts map[string][]byte
 	// before is where the package had issues before the changes, in each branch of a merge. Nil until
 	// markOld needs it.
 	before [][]spot

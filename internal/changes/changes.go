@@ -30,9 +30,13 @@ type Set struct {
 	before blobs           // the old texts of the files that differ
 	above  map[string]bool // the folders of those files, and all that have one of them inside
 
+	// What Before returned last, and for which folder. Files that are checked one by one share theirs.
+	last  string
+	texts map[string][]byte
+
 	// For what is staged: the texts that the disk has another version of, by path, and what the folders
 	// of above have.
-	texts   map[string][]byte
+	staged  map[string][]byte
 	entries map[string][]os.DirEntry
 }
 
@@ -58,7 +62,12 @@ func newSet(dir, since string) *Set {
 // Find compares the targets, which are absolute paths, with ref. An empty one is the default branch
 // of origin.
 func Find(targets []string, ref string) (*Set, error) {
-	s := newSet(folderOf(targets), ref)
+	dir, patterns, err := locate(targets)
+	if err != nil {
+		return nil, err
+	}
+
+	s := newSet(dir, ref)
 
 	var (
 		out     []string
@@ -70,7 +79,7 @@ func Find(targets []string, ref string) (*Set, error) {
 	defer listing.Wait()
 	listing.Go(func() {
 		untracked := []string{"ls-files", "-z", "--others", "--exclude-standard", "--"}
-		out, outErr = s.all(showHeads, append(untracked, s.patterns(targets)...))
+		out, outErr = s.all(showHeads, append(untracked, patterns...))
 	})
 
 	if err := s.resolve(); err != nil {
@@ -101,7 +110,12 @@ func FindStaged(targets []string) (*Set, error) {
 		files
 	)
 
-	s := newSet(folderOf(targets), "HEAD")
+	dir, _, err := locate(targets)
+	if err != nil {
+		return nil, err
+	}
+
+	s := newSet(dir, "HEAD")
 	s.Staged, s.entries = true, map[string][]os.DirEntry{}
 
 	out, err := s.all(
@@ -129,7 +143,7 @@ func FindStaged(targets []string) (*Set, error) {
 	}
 
 	s.list(out[files], differ)
-	s.texts, err = s.reader.load(wanted)
+	s.staged, err = s.reader.load(wanted)
 
 	return s, err
 }
@@ -226,6 +240,9 @@ func (e entry) IsDir() bool  { return e.folder }
 // path returns the path of a file from its name in the folder that git runs in.
 func (s *Set) path(name string) string { return filepath.Join(s.dir, filepath.FromSlash(name)) }
 
+// Any reports whether something changed.
+func (s *Set) Any() bool { return s == nil || len(s.before) > 0 && s.Merged.Any() }
+
 // Below reports whether something changed in a folder or in one inside it.
 func (s *Set) Below(dir string) bool { return s == nil || s.above[dir] && s.Merged.Below(dir) }
 
@@ -258,16 +275,22 @@ func (s *Set) Text(path string) []byte {
 		return nil
 	}
 
-	return s.texts[path]
+	return s.staged[path]
 }
 
-// Before returns the old texts of the files of a folder that differ, or of one file, by path: nil for
-// a new one.
-func (s *Set) Before(target string) (map[string][]byte, error) {
-	files, ok := s.before[target]
-	if blob, isFile := s.before[filepath.Dir(target)][target]; !ok && isFile {
-		files = map[string]string{target: blob}
+// Before returns the old texts of the files of a folder that differ, by path: nil for a new one.
+func (s *Set) Before(dir string) (map[string][]byte, error) {
+	s.reader.asking.Lock()
+	defer s.reader.asking.Unlock()
+
+	if s.last != dir {
+		texts, err := s.reader.load(s.before[dir])
+		if err != nil {
+			return nil, err
+		}
+
+		s.last, s.texts = dir, texts
 	}
 
-	return s.reader.load(files)
+	return s.texts, nil
 }

@@ -27,7 +27,7 @@ func before(t *testing.T, s *Set, dir string) map[string]string {
 		}
 
 		for path, text := range texts {
-			if !s.Has(path) || !s.In(folder) || !s.Below(folder) || !s.Below(dir) {
+			if !s.Has(path) || !s.In(folder) || !s.Below(folder) || !s.Below(dir) || !s.Any() {
 				t.Errorf("%s is among the changes, but not for all of them", path)
 			}
 
@@ -98,14 +98,15 @@ func TestFind(t *testing.T) {
 
 	want := map[string]string{
 		"edited.go": "edited", "staged.go": "staged", "committed.go": "committed", "gone.go": "gone", "unlisted.go": "unlisted",
-		"empty.go": "", "added.go": "new", "untracked.go": "new", "renamed.go": long("old"), "b/one.go": long("one"),
-		"b/two.go": long("two"), "moved/far.go": "far", "away/far.go": "far", "deep/er/x.go": "x", "with space/ação '1'.go": "quotes",
+		"empty.go": "", "added.go": "new", "untracked.go": "new", "renamed.go": long("old"), "deep/er/x.go": "x",
+		"a/one.go": long("one"), "a/two.go": long("two"), "b/one.go": long("one"), "b/two.go": long("two"),
+		"moved/far.go": "far", "away/far.go": "far", "with space/ação '1'.go": "quotes",
 	}
 	if got := before(t, s, r.Dir); !maps.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 
-	if !s.Below(filepath.Join(r.Dir, "deep")) || s.In(filepath.Join(r.Dir, "deep")) || s.Below(filepath.Join(r.Dir, "a")) {
+	if !s.Below(filepath.Join(r.Dir, "deep")) || s.In(filepath.Join(r.Dir, "deep")) || s.Below(filepath.Join(r.Dir, "c")) {
 		t.Error("only a folder with a change inside it is above one")
 	}
 
@@ -130,7 +131,7 @@ func TestFind_OnlyTheTargets(t *testing.T) {
 	r := gittest.New(t)
 	r.Commit(nil)
 
-	names := []string{"a.go", "in/b.go", "in/er/c.go", "in[er]/d.go", "inn/e.go", "x.go/f.go"}
+	names := []string{"a.go", "in/b.go", "in/er/c.go", "in/z.go", "in[er]/d.go", "inn/e.go", "x.go/f.go"}
 	for _, name := range names {
 		r.Write(map[string]string{name: "package p"})
 	}
@@ -144,12 +145,13 @@ func TestFind_OnlyTheTargets(t *testing.T) {
 
 		for targets, want := range map[string][]string{
 			".":             names,
-			"in":            {"in/b.go", "in/er/c.go"},
+			"in":            {"in/b.go", "in/er/c.go", "in/z.go"},
 			"in[er]":        {"in[er]/d.go"},
 			"a.go":          {"a.go"},
 			"x.go":          {"x.go/f.go"},
 			"a.go inn":      {"a.go", "inn/e.go"},
-			"in/er in/b.go": {"in/b.go", "in/er/c.go"},
+			"in/b.go":       {"in/b.go", "in/z.go"}, // the issues of a file can depend on those next to it
+			"in/er in/b.go": {"in/b.go", "in/er/c.go", "in/z.go"},
 		} {
 			var paths []string
 			for _, target := range strings.Fields(targets) {
@@ -178,23 +180,10 @@ func TestFind_FromOutside(t *testing.T) {
 	for _, wd := range []string{".", "in"} {
 		t.Chdir(filepath.Join(r.Dir, wd))
 
-		for target, want := range map[string]map[string]string{
-			"in":            {"in/renamed.go": long("a"), "in/b.go": long("b"), "in/c.go": "c"},
-			"in/renamed.go": {"in/renamed.go": long("a")},
-			"in/c.go":       {"in/c.go": "c"},
-		} {
-			path := filepath.Join(r.Dir, target)
-			s := find(t, "HEAD", path)
-			texts, err := s.Before(path)
-
-			if got := len(texts); err != nil || got != len(want) {
-				t.Errorf("in %s, %s: got %d files and %v, want %d", wd, target, got, err, len(want))
-			}
-
-			for name, text := range want {
-				if got := string(texts[filepath.Join(r.Dir, name)]); got != text {
-					t.Errorf("in %s, %s: the old text of %s is %q", wd, target, name, got)
-				}
+		for _, target := range []string{"in", "in/renamed.go", "in/c.go"} {
+			got := before(t, find(t, "HEAD", filepath.Join(r.Dir, target)), r.Dir)
+			if want := map[string]string{"in/renamed.go": long("a"), "in/b.go": long("b"), "in/c.go": "c"}; !maps.Equal(got, want) {
+				t.Errorf("in %s, %s: got %q, want %q", wd, target, got, want)
 			}
 		}
 	}
@@ -202,12 +191,40 @@ func TestFind_FromOutside(t *testing.T) {
 
 // git gives a hook paths that are relative to the top of the repository, where it runs, and Emacs has
 // git take the paths of every command as they are.
+// Files that are checked one by one ask for the same folder, again and again.
+func TestSet_Before_ReadsAFolderOnce(t *testing.T) {
+	r := gittest.New(t)
+	r.Commit(map[string]string{"a.go": "a", "in/b.go": "b"})
+	r.Write(map[string]string{"a.go": "2", "in/b.go": "2"})
+
+	s := find(t, "HEAD", r.Dir)
+	if got := before(t, s, r.Dir); !maps.Equal(got, map[string]string{"a.go": "a", "in/b.go": "b"}) {
+		t.Errorf("got %q", got)
+	}
+
+	if _, err := s.Before(r.Dir); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Close()
+
+	if texts, err := s.Before(r.Dir); err != nil || string(texts[filepath.Join(r.Dir, "a.go")]) != "a" {
+		t.Errorf("the second time: got %q and %v", texts, err)
+	}
+
+	if _, err := s.Before(filepath.Join(r.Dir, "in")); err == nil {
+		t.Error("another folder has to be read, and git is gone")
+	}
+}
+
 func TestFind_InAHook(t *testing.T) {
 	r := gittest.New(t)
 	r.Commit(map[string]string{"in/a.go": "1"})
 	r.Write(map[string]string{"in/a.go": "2"})
 
-	for _, variable := range []string{"GIT_INDEX_FILE=.git/index", "GIT_DIR=.git", "GIT_LITERAL_PATHSPECS=1"} {
+	for _, variable := range []string{
+		"GIT_INDEX_FILE=.git/index", "GIT_DIR=.git", "GIT_LITERAL_PATHSPECS=1", "GIT_GLOB_PATHSPECS=1", "GIT_NOGLOB_PATHSPECS=1",
+	} {
 		name, value, _ := strings.Cut(variable, "=")
 		t.Setenv(name, value)
 
@@ -228,6 +245,10 @@ func TestFind_InAWorktree(t *testing.T) {
 
 	if got := before(t, find(t, "main", tree.Dir), tree.Dir); !maps.Equal(got, map[string]string{"a.go": "1"}) {
 		t.Errorf("got %q", got)
+	}
+
+	if s := find(t, "main", r.Dir); s.Any() || s.Below(r.Dir) {
+		t.Error("what changed in a worktree changed in the other one too")
 	}
 }
 
@@ -268,6 +289,32 @@ func TestFind_Links(t *testing.T) {
 	if got := before(t, find(t, "HEAD", other), other); !maps.Equal(got, map[string]string{"b.go": "1"}) {
 		t.Errorf("through a link: got %q", got)
 	}
+
+	// git has no file below a link, and a run that says nothing about them would look fine.
+	below := filepath.Join(r.Dir, "below")
+	if err := os.Symlink("in", below); err != nil {
+		t.Fatal(err)
+	}
+
+	real, err := filepath.EvalSymlinks(below)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, target := range []string{below, filepath.Join(below, "b.go")} {
+		_, err := Find([]string{r.Dir + "/a.go", target}, "HEAD")
+		if want := "name " + real + " instead"; exception.Hint(err) != want {
+			t.Errorf("%s: got %v, with the hint %q; want %q", target, err, exception.Hint(err), want)
+		}
+
+		if _, err := FindStaged([]string{r.Dir + "/a.go", target}); err == nil {
+			t.Errorf("%s: no error for what is staged", target)
+		}
+	}
+
+	// A file that is a link itself is one for git too.
+	r.Git("checkout", "-q", "link.go")
+	find(t, "HEAD", r.Dir+"/a.go", link)
 }
 
 func TestFind_DefaultBranch(t *testing.T) {

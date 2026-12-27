@@ -132,7 +132,7 @@ func (l *Linter) usedOutside(p *pkg, names []string) (used []string) {
 		}
 	}
 
-	p.others = readOtherFiles(l.changes, append(paths, p.added...))
+	p.others = readOtherFiles(l.changes, p.texts, paths)
 	if p.others.incomplete {
 		return names
 	}

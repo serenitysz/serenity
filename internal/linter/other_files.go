@@ -19,9 +19,10 @@ type otherFiles struct {
 	incomplete bool
 }
 
-// readOtherFiles reads the files in the directory of paths that are not in it, as set has them.
-func readOtherFiles(set *changes.Set, paths []string) *otherFiles {
-	others, err := probeOtherFiles(set, paths)
+// readOtherFiles reads the files in the directory of paths that are not in it, as set has them. Those of
+// texts have these instead, or are not there.
+func readOtherFiles(set *changes.Set, texts map[string][]byte, paths []string) *otherFiles {
+	others, err := probeOtherFiles(set, texts, paths)
 	if err != nil || loadPackageSources(others) != nil {
 		return &otherFiles{incomplete: true}
 	}
@@ -29,9 +30,9 @@ func readOtherFiles(set *changes.Set, paths []string) *otherFiles {
 	return &otherFiles{inputs: others}
 }
 
-// probeOtherFiles is readOtherFiles without the sources, in order of name. Only what is staged and not
-// on the disk has its source, and comes first.
-func probeOtherFiles(set *changes.Set, paths []string) ([]packageInput, error) {
+// probeOtherFiles is readOtherFiles without the sources of what is on the disk, which comes last and in
+// order of name.
+func probeOtherFiles(set *changes.Set, texts map[string][]byte, paths []string) ([]packageInput, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
@@ -49,21 +50,28 @@ func probeOtherFiles(set *changes.Set, paths []string) ([]packageInput, error) {
 	}
 
 	var (
-		staged []packageInput
+		read   []packageInput
 		others []string
 	)
 
+	for path, text := range texts {
+		name := filepath.Base(path)
+		if _, ok := linted[name]; !ok && text != nil && !ignoredByGo(name) {
+			read = append(read, packageInput{Path: path, Src: text})
+		}
+
+		linted[name] = struct{}{} // what it has now does not count
+	}
+
 	for _, entry := range entries {
 		name := entry.Name()
-
-		// The go command ignores names that start with a dot or an underscore.
-		if _, ok := linted[name]; ok || entry.IsDir() || name[0] == '.' || name[0] == '_' {
+		if _, ok := linted[name]; ok || entry.IsDir() || ignoredByGo(name) {
 			continue
 		}
 
 		path := filepath.Join(dir, name)
 		if text := set.Text(path); text != nil {
-			staged = append(staged, packageInput{Path: path, Src: text})
+			read = append(read, packageInput{Path: path, Src: text})
 		} else if strings.HasSuffix(name, ".go") || isAssembly(name) {
 			others = append(others, path)
 		}
@@ -71,7 +79,7 @@ func probeOtherFiles(set *changes.Set, paths []string) ([]packageInput, error) {
 
 	inputs, err := probePackageInputs(others)
 
-	return append(staged, inputs...), err
+	return append(read, inputs...), err
 }
 
 func isAssembly(name string) bool { return strings.HasSuffix(name, ".s") }
