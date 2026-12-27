@@ -28,7 +28,15 @@ func (l *Linter) openPackage(
 	p = newPackage(job, files)
 	p.first = first
 
-	if !l.Cache.enabledForRun() {
+	onDisk := true
+
+	for _, f := range p.files {
+		f.src = l.changes.Text(f.path)
+		onDisk = onDisk && f.src == nil
+	}
+
+	// The cache is about the files on the disk.
+	if !onDisk || !l.Cache.enabledForRun() {
 		return p, nil
 	}
 

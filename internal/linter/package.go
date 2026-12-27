@@ -34,8 +34,9 @@ type pkg struct {
 	others *otherFiles
 	// added are the files of the folder that the package did not have yet, when it is an old version.
 	added []string
-	// before is where the package had issues before the changes, nil until markOld needs it.
-	before []spot
+	// before is where the package had issues before the changes, in each branch of a merge. Nil until
+	// markOld needs it.
+	before [][]spot
 
 	next, left atomic.Int64 // the file to lint next, and how many are not done
 }

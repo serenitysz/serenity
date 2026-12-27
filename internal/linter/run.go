@@ -43,7 +43,7 @@ type Sources []Source
 type Source struct {
 	Path string
 	Data []byte
-	// Lines has the offset of the start of each line.
+	// Lines has the offset of the start of each line, unless linting the file did not tell.
 	Lines []int
 }
 
@@ -101,9 +101,10 @@ type segment struct {
 
 type chunk struct {
 	write func() error
-	// issues are what it writes. After write is set they are only valid in a run with a limit,
-	// which renders them again to cut the last chunk.
-	issues []rules.Issue
+	// issues are what it writes, and sources their files. After write is set they are only valid in a
+	// run with a limit, which renders them again to cut the last chunk.
+	issues  []rules.Issue
+	sources Sources
 }
 
 // Run lints targets and writes their issues in output order, by path and then by position,
@@ -301,7 +302,7 @@ func (w *worker) lint(job *packageJob) (cached bool) {
 			w.scratch = hit.issues // with a limit, the chunks keep them
 		}
 
-		w.renderAll(job, hit.issues)
+		w.renderAll(job, hit.issues, nil)
 		l.suppressed.Add(int64(hit.suppressed))
 		w.end(job)
 
@@ -355,7 +356,7 @@ func (w *worker) finish(p *pkg) {
 	case l.needsWhole():
 		issues := p.fixedAndLeft()
 		w.run.first.addAll(issues)
-		w.renderAll(p.job, issues)
+		w.renderAll(p.job, issues, l.sources(p))
 	default:
 		for _, f := range p.files {
 			p.job.issues += len(f.issues)
@@ -394,8 +395,19 @@ func (w *worker) renderFile(job *packageJob, f *file) {
 	job.chunks[f.index] = w.renderChunks(f.issues, sources)
 }
 
-// renderAll renders the issues of all the files of a job, without their sources.
-func (w *worker) renderAll(job *packageJob, issues []rules.Issue) {
+// sources returns the files of p that were read, unless fixes changed them.
+func (l *Linter) sources(p *pkg) (sources Sources) {
+	for _, f := range p.files {
+		if f.src != nil && !l.mutating {
+			sources = append(sources, Source{Path: f.path, Data: f.src, Lines: f.lines})
+		}
+	}
+
+	return sources
+}
+
+// renderAll renders the issues of all the files of a job.
+func (w *worker) renderAll(job *packageJob, issues []rules.Issue, sources Sources) {
 	job.issues = len(issues)
 
 	for i, start := range job.starts {
@@ -406,7 +418,7 @@ func (w *worker) renderAll(job *packageJob, issues []rules.Issue) {
 			})
 		}
 
-		job.chunks[start] = w.renderChunks(issues[:end], nil)
+		job.chunks[start] = w.renderChunks(issues[:end], sources)
 		issues = issues[end:]
 	}
 }
@@ -421,6 +433,10 @@ func (w *worker) renderChunks(issues []rules.Issue, sources Sources) []chunk {
 	for i := range chunks {
 		c := &chunks[i]
 		c.issues = issues[i*issuesPerChunk : min((i+1)*issuesPerChunk, len(issues))]
+
+		if w.run.l.MaxIssues > 0 {
+			c.sources = sources
+		}
 
 		if i+1 == len(chunks) {
 			c.write = w.render(c.issues, sources)
@@ -524,7 +540,7 @@ func (w *writer) writeChunk(c chunk) (done bool, err error) {
 
 	if limited {
 		if len(c.issues) > w.left {
-			c.write = w.render(c.issues[:w.left], nil)
+			c.write = w.render(c.issues[:w.left], c.sources)
 		}
 
 		w.left = max(0, w.left-len(c.issues))
@@ -583,7 +599,7 @@ func (r *run) walk(dir string, target bool) {
 		return
 	}
 
-	entries, err := os.ReadDir(dir)
+	entries, err := r.l.changes.ReadDir(dir)
 	if err != nil || (!target && isNestedModule(entries)) {
 		return
 	}

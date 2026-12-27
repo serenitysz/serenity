@@ -1,17 +1,12 @@
-// Package changes finds how the Go files on the disk differ from those of a commit. It asks git, which
-// knows about worktrees, sparse checkouts and ignored files.
+// Package changes finds how the Go files of a repository differ from those of a commit. It asks git,
+// which knows about worktrees, sparse checkouts and ignored files.
 package changes
 
 import (
-	"bytes"
 	"cmp"
-	"errors"
-	"fmt"
-	"io"
+	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
@@ -24,171 +19,218 @@ type Set struct {
 	// Since is the name of what the files are compared with, such as origin/main, and Commit is the
 	// last commit that it shares with HEAD: what the branch started from.
 	Since, Commit string
+	// Staged is set when it is about what git has staged, and not about what the disk has.
+	Staged bool
+	// Merged compares with the other branch of a merge that is not committed yet. Only what differs
+	// from both has changed.
+	Merged *Set
 
-	dir string // where git runs
-	// blobs has, by folder and path, the id that git knows the old text of a file by, "" for a new one.
-	blobs map[string]map[string]string
-	above map[string]bool // the folders of those files, and all that have one of them inside
+	dir    string // where git runs
+	reader *reader
+	before blobs           // the old texts of the files that differ
+	above  map[string]bool // the folders of those files, and all that have one of them inside
+
+	// For what is staged: the texts that the disk has another version of, by path, and what the folders
+	// of above have.
+	texts   map[string][]byte
+	entries map[string][]os.DirEntry
+}
+
+// blobs has, by folder and path, the id that git knows the text of a file by, "" when there is none.
+type blobs map[string]map[string]string
+
+// add keeps the first blob of a path: one that only left the index is gone and then new.
+func (b blobs) add(path, blob string) {
+	dir := filepath.Dir(path)
+	if b[dir] == nil {
+		b[dir] = map[string]string{}
+	}
+
+	if _, ok := b[dir][path]; !ok {
+		b[dir][path] = blob
+	}
+}
+
+func newSet(dir, since string) *Set {
+	return &Set{Since: since, dir: dir, reader: &reader{dir: dir}, before: blobs{}, above: map[string]bool{}}
 }
 
 // Find compares the targets, which are absolute paths, with ref. An empty one is the default branch
 // of origin.
 func Find(targets []string, ref string) (*Set, error) {
-	s := &Set{Since: ref, dir: folderOf(targets), blobs: map[string]map[string]string{}, above: map[string]bool{}}
+	s := newSet(folderOf(targets), ref)
 
 	var (
-		added, prefix       []byte
-		addedErr, prefixErr error
-		others              sync.WaitGroup
+		out     []string
+		outErr  error
+		listing sync.WaitGroup
 	)
 
 	// On a large repository each command takes some milliseconds.
-	defer others.Wait()
-	others.Go(func() {
-		list := []string{"ls-files", "-z", "--others", "--exclude-standard", "--"}
-		added, addedErr = s.git(nil, append(list, s.patterns(targets)...)...)
+	defer listing.Wait()
+	listing.Go(func() {
+		untracked := []string{"ls-files", "-z", "--others", "--exclude-standard", "--"}
+		out, outErr = s.all(showHeads, append(untracked, s.patterns(targets)...))
 	})
-	others.Go(func() { prefix, prefixErr = s.git(nil, "rev-parse", "--show-prefix") })
 
 	if err := s.resolve(); err != nil {
 		return nil, err
 	}
 
-	// It is about the whole repository, because a file can come from outside the targets.
-	changed, err := s.git(nil, "diff", "-z", "--raw", "--no-abbrev", "--find-renames", s.Commit, "--", ":/*.go")
+	changed, err := s.git(append(rawDiff, s.Commit, "--", goFiles)...)
 
-	others.Wait()
+	listing.Wait()
 
-	if err = cmp.Or(err, addedErr, prefixErr); err != nil {
-		return nil, exception.CommandError("could not list what changed: %w", err)
+	if err = cmp.Or(err, outErr); err == nil {
+		_, err = s.compare(out[0], string(changed), out[1])
 	}
 
-	s.read(strings.TrimSuffix(string(prefix), "\n"), string(changed), string(added))
+	if err != nil {
+		return nil, exception.CommandError("could not list what changed: %w", err)
+	}
 
 	return s, nil
 }
 
-// resolve finds the commit to compare with.
-func (s *Set) resolve() error {
-	if s.Since == "" {
-		// The first one that there is: a repository that was not cloned may not know the HEAD of origin.
-		branch, err := s.git(nil, "for-each-ref", "--count=1",
-			"--format=%(if)%(symref)%(then)%(symref:short)%(else)%(refname:short)%(end)",
-			"refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master")
-		s.Since = string(bytes.TrimSpace(branch))
+// FindStaged compares what git has staged for the targets, which the next commit has, with HEAD.
+func FindStaged(targets []string) (*Set, error) {
+	const (
+		heads = iota
+		changed
+		unstaged
+		files
+	)
 
-		if s.Since == "" {
-			return failure("could not find the default branch of origin", err,
-				"name a branch with --since <ref>, or with git.base in the config")
-		}
+	s := newSet(folderOf(targets), "HEAD")
+	s.Staged, s.entries = true, map[string][]os.DirEntry{}
+
+	out, err := s.all(
+		showHeads,
+		append(rawDiff, "--cached", "--", goFiles),
+		append(rawDiff, "--no-renames", "--", goFiles),
+		[]string{"ls-files", "-z", "-t", "--", "*.go", "*.s", "*go.mod"},
+	)
+
+	var prefix string
+
+	if err == nil {
+		prefix, err = s.compare(out[heads], out[changed], "", "--cached")
 	}
 
-	commit, err := s.git(nil, "merge-base", "--end-of-options", s.Since, "HEAD")
+	if err != nil {
+		return nil, failure("could not list what is staged", err, "")
+	}
 
-	switch {
-	case err == nil:
-		s.Commit = string(bytes.TrimSpace(commit))
-		return nil
-	case err.Error() == "":
-		return failure(s.Since+" and HEAD have no commit in common", nil,
-			"a shallow clone may lack it: run git fetch --unshallow, or set fetch-depth: 0 in actions/checkout")
-	default:
-		return failure("could not compare with "+s.Since, err, "fetch it first, or name another one with --since <ref>")
+	differ, wanted := blobs{}, map[string]string{}
+	s.read(prefix, out[unstaged], differ)
+
+	for dir := range s.before {
+		maps.Copy(wanted, differ[dir])
+	}
+
+	s.list(out[files], differ)
+	s.texts, err = s.reader.load(wanted)
+
+	return s, err
+}
+
+// Close ends the git that Before asks.
+func (s *Set) Close() {
+	if s != nil {
+		s.reader.close()
 	}
 }
 
-// failure returns the error of a run that git cannot answer, with what git says, unless err is nil.
-// hint is what to do when there is a repository with commits.
-func failure(what string, err error, hint string) error {
-	const every = "leave --changed and --since out to check every file"
+// compare fills s with what rawDiff printed and with the untracked files, and Merged when there is
+// another branch among the heads. args are those of rawDiff for that.
+func (s *Set) compare(heads, changed, untracked string, args ...string) (prefix string, err error) {
+	prefix, commits, _ := strings.Cut(heads, "\n")
+	head, merged, _ := strings.Cut(strings.TrimSpace(commits), "\n")
+	s.Commit = cmp.Or(s.Commit, head)
+	s.fill(prefix, changed, untracked)
 
-	switch {
-	case err == nil:
-		return exception.WithHint(exception.CommandError("%s", what), hint)
-	case errors.Is(err, exec.ErrNotFound):
-		hint = "install git, or " + every
-	case strings.Contains(err.Error(), "not a git repository"):
-		hint = "run it in a git repository, or " + every
-	case strings.Contains(err.Error(), "dubious ownership"):
-		hint = "the files are of another user: trust them with git config --global --add safe.directory <folder>"
-	case strings.HasSuffix(err.Error(), "name HEAD"):
-		hint = "there is no commit yet: " + every
+	if merged != "" {
+		changed, err := s.git(append(append(rawDiff, args...), merged, "--", goFiles)...)
+		if err != nil {
+			return "", err
+		}
+
+		s.Merged = newSet(s.dir, merged)
+		s.Merged.reader = s.reader
+		s.Merged.fill(prefix, string(changed), untracked)
 	}
 
-	return exception.WithHint(exception.CommandError("%s: %w", what, err), hint)
+	if len(s.before) > 0 {
+		go s.reader.start() // it takes a while, and the first package needs it only later
+	}
+
+	return prefix, nil
 }
 
-// What git diff --raw says of a file, as in ":100644 100644 <old blob> <new blob> M".
-const (
-	oldMode = iota
-	_
-	oldBlob
-	_
-	status
-)
-
-// read fills the set from what git printed, where a NUL ends each field. prefix is what the paths of
-// changed have before those of added, which are relative to the folder that git runs in.
-func (s *Set) read(prefix, changed, added string) {
-	next := func() (field string) {
-		field, changed, _ = strings.Cut(changed, "\x00")
-		return field
-	}
-
-	gone := map[string]string{} // the blobs of the files that are gone, by their name
-
-	for changed != "" {
-		info, path := strings.Fields(next()), next()
-		blob := info[oldBlob]
-
-		if strings.HasPrefix(info[status], "R") {
-			path = next() // the old one comes first
-		}
-
-		if !strings.HasPrefix(info[oldMode], ":100") {
-			blob = "" // it was no file: nothing, or a link
-		}
-
-		if info[status] == "D" {
-			gone[filepath.Base(path)] = blob
-		}
-
-		if name, ok := strings.CutPrefix(path, prefix); ok {
-			s.add(name, blob)
-		}
-	}
+func (s *Set) fill(prefix, changed, untracked string) {
+	gone := s.read(prefix, changed, s.before)
 
 	// git finds where a file went once it knows the new one. Until then, the name tells.
-	for path := range strings.SplitSeq(added, "\x00") {
-		if path != "" {
-			s.add(path, gone[filepath.Base(path)])
+	for name := range strings.FieldsFuncSeq(untracked, isEnd) {
+		s.before.add(s.path(name), gone[filepath.Base(name)])
+	}
+
+	for dir := range s.before {
+		for ; !s.above[dir]; dir = filepath.Dir(dir) {
+			s.above[dir] = true
 		}
 	}
 }
 
-// add keeps the first blob of a path: one that only left the index is gone and then new.
-func (s *Set) add(name, blob string) {
-	path := filepath.Join(s.dir, filepath.FromSlash(name))
-	dir := filepath.Dir(path)
-
-	if s.blobs[dir] == nil {
-		s.blobs[dir] = map[string]string{}
-
-		for above := dir; !s.above[above]; above = filepath.Dir(above) {
-			s.above[above] = true
+// list fills the entries with the files that ls-files printed. differ has those that are not the same
+// on the disk.
+func (s *Set) list(files string, differ blobs) {
+	for dir := range s.above {
+		if parent := filepath.Dir(dir); parent != dir {
+			s.entries[parent] = append(s.entries[parent], entry{name: filepath.Base(dir), folder: true})
 		}
 	}
 
-	if _, ok := s.blobs[dir][path]; !ok {
-		s.blobs[dir][path] = blob
+	var folder, dir string // the same one in git and on the disk
+
+	for file := range strings.SplitSeq(files, "\x00") {
+		tag, name, _ := strings.Cut(file, " ")
+		i := strings.LastIndexByte(name, '/') + 1
+
+		if dir == "" || name[:i] != folder { // files come by folder
+			folder, dir = name[:i], s.path(name[:i])
+		}
+
+		// Another tag is for a conflict, or for what a sparse checkout leaves out.
+		if tag != "H" || !s.above[dir] {
+			continue
+		}
+
+		// After git add -N, there is no text yet.
+		if blob, ok := differ[dir][filepath.Join(dir, name[i:])]; !ok || blob != "" {
+			s.entries[dir] = append(s.entries[dir], entry{name: name[i:]})
+		}
 	}
 }
+
+// entry is a file or a folder of what is staged. Nobody asks for the rest of what the disk tells.
+type entry struct {
+	os.DirEntry
+	name   string
+	folder bool
+}
+
+func (e entry) Name() string { return e.name }
+func (e entry) IsDir() bool  { return e.folder }
+
+// path returns the path of a file from its name in the folder that git runs in.
+func (s *Set) path(name string) string { return filepath.Join(s.dir, filepath.FromSlash(name)) }
 
 // Below reports whether something changed in a folder or in one inside it.
-func (s *Set) Below(dir string) bool { return s == nil || s.above[dir] }
+func (s *Set) Below(dir string) bool { return s == nil || s.above[dir] && s.Merged.Below(dir) }
 
 // In reports whether a file of a folder changed.
-func (s *Set) In(dir string) bool { return s == nil || s.blobs[dir] != nil }
+func (s *Set) In(dir string) bool { return s == nil || s.before[dir] != nil && s.Merged.In(dir) }
 
 // Has reports whether a file changed.
 func (s *Set) Has(path string) bool {
@@ -196,121 +238,36 @@ func (s *Set) Has(path string) bool {
 		return true
 	}
 
-	_, ok := s.blobs[filepath.Dir(path)][path]
+	_, ok := s.before[filepath.Dir(path)][path]
 
-	return ok
+	return ok && s.Merged.Has(path)
 }
 
-// Before returns the old text of the files of a folder that changed, or of one file, by path: nil for a
-// new one.
+// ReadDir lists a folder: what the disk has or, when it is about that, what is staged.
+func (s *Set) ReadDir(dir string) ([]os.DirEntry, error) {
+	if s == nil || !s.Staged {
+		return os.ReadDir(dir)
+	}
+
+	return s.entries[dir], nil
+}
+
+// Text returns the staged text of a file that the disk has another version of, or nil.
+func (s *Set) Text(path string) []byte {
+	if s == nil {
+		return nil
+	}
+
+	return s.texts[path]
+}
+
+// Before returns the old texts of the files of a folder that differ, or of one file, by path: nil for
+// a new one.
 func (s *Set) Before(target string) (map[string][]byte, error) {
-	blobs, ok := s.blobs[target]
-	if !ok {
-		blobs = map[string]string{target: s.blobs[filepath.Dir(target)][target]}
+	files, ok := s.before[target]
+	if blob, isFile := s.before[filepath.Dir(target)][target]; !ok && isFile {
+		files = map[string]string{target: blob}
 	}
 
-	var (
-		paths []string
-		ids   strings.Builder
-	)
-
-	texts := make(map[string][]byte, len(blobs))
-
-	for path, blob := range blobs {
-		texts[path] = nil
-
-		if blob != "" {
-			paths = append(paths, path)
-			ids.WriteString(blob + "\n")
-		}
-	}
-
-	if len(paths) == 0 {
-		return texts, nil
-	}
-
-	out, err := s.git(strings.NewReader(ids.String()), "cat-file", "--batch")
-	if err != nil {
-		return nil, exception.InternalError("could not read the old version of %q: %w", target, err)
-	}
-
-	for _, path := range paths {
-		// "<blob> blob <size>", the text and a line break.
-		header, rest, _ := bytes.Cut(out, []byte("\n"))
-
-		var size int
-		if _, err := fmt.Sscanf(string(header), blobs[path]+" blob %d", &size); err != nil || size >= len(rest) {
-			return nil, exception.InternalError("could not read the old version of %q: git has %q", path, header)
-		}
-
-		texts[path], out = rest[:size:size], rest[size+1:]
-	}
-
-	return texts, nil
-}
-
-// git runs a git command and returns what it prints. The error is the one that git gives, which can be
-// empty.
-func (s *Set) git(stdin io.Reader, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", args...)
-	cmd.Dir, cmd.Stdin = s.dir, stdin
-	// Emacs sets the second one for a hook, and *.go would be the name of a file.
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_LITERAL_PATHSPECS=0")
-
-	out, err := cmd.Output()
-
-	var failed *exec.ExitError
-	if errors.As(err, &failed) {
-		message, _, _ := strings.Cut(string(failed.Stderr), "\n")
-		err = errors.New(strings.TrimPrefix(message, "fatal: "))
-	}
-
-	return out, err
-}
-
-// folderOf returns the folder to run git in, the closest one that has all the targets. With GIT_DIR,
-// which git may set for a hook, it is the working directory: its path can be relative to that.
-func folderOf(targets []string) string {
-	outside := func(dir string) bool {
-		return slices.ContainsFunc(targets, func(target string) bool {
-			rel, err := filepath.Rel(dir, target)
-			return err != nil || !filepath.IsLocal(rel)
-		})
-	}
-
-	if wd, err := os.Getwd(); err == nil && os.Getenv("GIT_DIR") != "" && !outside(wd) {
-		return wd
-	}
-
-	dir := targets[0]
-	if filepath.Ext(dir) == ".go" {
-		dir = filepath.Dir(dir)
-	}
-
-	for outside(dir) && dir != filepath.Dir(dir) {
-		dir = filepath.Dir(dir)
-	}
-
-	return dir
-}
-
-// special are the characters that mean something in the patterns of git.
-var special = strings.NewReplacer(`\`, `\\`, `[`, `[[]`, `*`, `[*]`, `?`, `[?]`)
-
-// patterns returns what git matches the Go files of the targets with.
-func (s *Set) patterns(targets []string) []string {
-	var all []string
-
-	for _, target := range targets {
-		rel, _ := filepath.Rel(s.dir, target) // folderOf made sure that there is one
-		pattern := "./" + special.Replace(filepath.ToSlash(rel))
-
-		if filepath.Ext(target) == ".go" {
-			all = append(all, pattern)
-		}
-
-		all = append(all, pattern+"/*.go")
-	}
-
-	return all
+	return s.reader.load(files)
 }

@@ -21,6 +21,8 @@ func checkArgs(t *testing.T, dir string, args ...string) (stdout, stderr string,
 	cmd := &cobra.Command{}
 	cmd.Flags().BoolVar(&opts.Changed, "changed", false, "")
 	cmd.Flags().StringVar(&opts.Since, "since", "", "")
+	cmd.Flags().BoolVar(&opts.Staged, "staged", false, "")
+	cmd.Flags().BoolVar(&opts.Write, "write", false, "")
 	cmd.Flags().StringArrayVarP(&opts.Formats, "format", "f", nil, "")
 	cmd.Flags().Int("max-issues", 0, "")
 
@@ -108,6 +110,79 @@ func TestChanged_Output(t *testing.T) {
 	}
 }
 
+// What is staged is checked and shown as the next commit has it, whatever the files on the disk have.
+func TestStaged_Output(t *testing.T) {
+	r := gittest.New(t)
+	r.Commit(map[string]string{"serenity.json": magicConfig, "a.go": manyIssues(1)})
+	commit := r.Git("rev-parse", "HEAD")
+
+	r.Write(map[string]string{"b.go": manyIssues(2)})
+
+	if _, stderr, err := checkArgs(t, r.Dir, "--staged"); err != nil || stderr != "No staged Go files to check\n" {
+		t.Errorf("nothing staged: got %q and %v", stderr, err)
+	}
+
+	r.Git("add", "-A")
+	r.Write(map[string]string{"a.go": "broken", "b.go": "// Another text.\n" + manyIssues(1)})
+
+	for _, limit := range []string{"0", "1"} { // the limit cuts a chunk that was rendered already
+		stdout, _, err := checkArgs(t, r.Dir, "--staged", "--max-issues", limit, "-f", "pretty", "-f", "json")
+
+		var document struct {
+			Diagnostics []struct {
+				Path   string
+				Line   int
+				Source string
+			}
+			Summary struct{ Changes map[string]any }
+		}
+		if err := json.Unmarshal([]byte(stdout), &document); err != nil {
+			t.Fatal(err)
+		}
+
+		want := map[string]string{"0": "2 new issues found in staged files (2 warnings)", "1": "1 new issue found in staged files (1 warning)"}[limit]
+		if exception.ExitCode(err) != exception.ExitIssues || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("limit %s: got the error %v, want %q", limit, err, want)
+		}
+
+		lines := strings.Split(manyIssues(2), "\n")
+		for _, d := range document.Diagnostics {
+			if d.Path != "b.go" || d.Source != lines[d.Line-1] {
+				t.Errorf("limit %s: got %+v", limit, d)
+			}
+		}
+
+		c := document.Summary.Changes
+		if c["since"] != "HEAD" || c["commit"] != commit || c["staged"] != true || limit == "0" && c["files"] != 1.0 {
+			t.Errorf("limit %s: got %v", limit, c)
+		}
+	}
+
+	r.Write(map[string]string{"b.go": "package p\n"})
+	r.Git("add", "b.go")
+
+	if _, stderr, err := checkArgs(t, r.Dir, "--staged"); err != nil || stderr != "No new issues in 1 staged file\n" {
+		t.Errorf("without new issues: got %q and %v", stderr, err)
+	}
+
+	// The command that fixes them is another one.
+	r.Write(map[string]string{
+		"serenity.json": `{"linter":{"preset":"none","rules":{"use-inc-dec":"warn"}}}`,
+		"a.go":          manyIssues(1),
+		"b.go":          "package p\n\nfunc F(n int) int {\n\tn += 1\n\n\treturn n\n}\n",
+	})
+	r.Git("add", "b.go")
+
+	_, _, err := checkArgs(t, r.Dir, "--staged")
+	if want := "1 issue is fixable. Use --write --since HEAD to apply automatic fixes."; err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("got %v, want %q", err, want)
+	}
+
+	if _, _, err = checkArgs(t, r.Dir, "--write", "--since", "HEAD"); err != nil {
+		t.Errorf("with the fix: got %v", err)
+	}
+}
+
 func TestChanged_Base(t *testing.T) {
 	r := branch(t)
 	r.Git("switch", "-q", "-C", "work", "origin/develop")
@@ -133,8 +208,13 @@ func TestChanged_Errors(t *testing.T) {
 	r := branch(t)
 
 	for args, want := range map[string]string{
-		"--since=":     "--since is empty",
-		"--since nope": "could not compare with nope",
+		"--since=":                  "--since is empty",
+		"--since nope":              "could not compare with nope",
+		"--staged --write":          "--staged cannot be used with --write",
+		"--staged --changed":        "--staged cannot be used with --changed or --since",
+		"--staged --since=HEAD":     "--staged cannot be used with --changed or --since",
+		"--staged --since=":         "--staged cannot be used with --changed or --since",
+		"--staged --since= --write": "--staged cannot be used with --write",
 	} {
 		stdout, _, err := checkArgs(t, r.Dir, append(strings.Fields(args), "-f", "json")...)
 		if exception.ExitCode(err) != exception.ExitUsage || !strings.Contains(err.Error(), want) ||

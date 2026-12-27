@@ -57,7 +57,7 @@ func Run(cmd *cobra.Command, args []string, opts *CheckOptions) error {
 }
 
 func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) error {
-	if err := validateOptions(opts); err != nil {
+	if err := validateOptions(cmd, opts); err != nil {
 		return err
 	}
 
@@ -91,6 +91,8 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 		return err
 	}
 
+	defer options.Changes.Close()
+
 	l := linter.New(cfg, options)
 
 	rep := newReport(failOn)
@@ -112,11 +114,29 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 	return rep.finish(outs)
 }
 
-func validateOptions(opts *CheckOptions) error {
-	if opts != nil && opts.Unsafe && !opts.Write {
+func validateOptions(cmd *cobra.Command, opts *CheckOptions) error {
+	since := cmd.Flags().Changed("since")
+
+	switch {
+	case opts.Unsafe && !opts.Write:
 		return exception.WithHint(
 			exception.CommandError("--unsafe requires --write"),
 			"run serenity check --write --unsafe",
+		)
+	case opts.Staged && opts.Write:
+		return exception.WithHint(
+			exception.CommandError("--staged cannot be used with --write, which fixes the files and not what git has staged"),
+			"run serenity check --write --since HEAD, and then git add the files",
+		)
+	case opts.Staged && (opts.Changed || since):
+		return exception.WithHint(
+			exception.CommandError("--staged cannot be used with --changed or --since"),
+			"it compares what git has staged with HEAD, and they compare the files with another commit",
+		)
+	case since && opts.Since == "":
+		return exception.WithHint(
+			exception.CommandError("--since is empty"),
+			"name a branch or a commit, such as --since origin/main; a variable that is not set gives an empty one",
 		)
 	}
 
@@ -159,7 +179,7 @@ func resolveOptions(
 		maxFileSize = cfg.Files.MaxSize
 	}
 
-	set, err := findChanges(cmd, opts, cfg, targets)
+	set, err := findChanges(opts, cfg, targets)
 
 	return linter.Options{
 		Write: opts.Write, Unsafe: opts.Unsafe, MaxIssues: maxIssues, MaxFileSize: maxFileSize, Changes: set,
@@ -167,22 +187,19 @@ func resolveOptions(
 }
 
 // findChanges returns the changes that the run is about, nil when it is about all the code.
-func findChanges(cmd *cobra.Command, opts *CheckOptions, cfg *rules.Config, targets []string) (*changes.Set, error) {
-	since := opts.Since
-
+func findChanges(opts *CheckOptions, cfg *rules.Config, targets []string) (*changes.Set, error) {
 	switch {
-	case len(targets) == 0 || !opts.Changed && !cmd.Flags().Changed("since"):
+	case len(targets) == 0:
 		return nil, nil
-	case cmd.Flags().Changed("since") && since == "":
-		return nil, exception.WithHint(
-			exception.CommandError("--since is empty"),
-			"name a branch or a commit, such as --since origin/main; a variable that is not set gives an empty one",
-		)
-	case since == "":
-		since = cfg.Git.Base
+	case opts.Staged:
+		return changes.FindStaged(targets)
+	case opts.Since != "":
+		return changes.Find(targets, opts.Since)
+	case opts.Changed:
+		return changes.Find(targets, cfg.Git.Base)
+	default:
+		return nil, nil
 	}
-
-	return changes.Find(targets, since)
 }
 
 // ResolveTargets turns the command's arguments into absolute paths to lint: it accepts Go

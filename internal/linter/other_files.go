@@ -2,11 +2,12 @@ package linter
 
 import (
 	"go/ast"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/serenitysz/serenity/internal/changes"
 )
 
 // otherFiles holds the files next to a package's that the run does not lint: the rest of the
@@ -18,9 +19,9 @@ type otherFiles struct {
 	incomplete bool
 }
 
-// readOtherFiles reads the files in the directory of paths that are not in it.
-func readOtherFiles(paths []string) *otherFiles {
-	others, err := probeOtherFiles(paths)
+// readOtherFiles reads the files in the directory of paths that are not in it, as set has them.
+func readOtherFiles(set *changes.Set, paths []string) *otherFiles {
+	others, err := probeOtherFiles(set, paths)
 	if err != nil || loadPackageSources(others) != nil {
 		return &otherFiles{incomplete: true}
 	}
@@ -28,15 +29,16 @@ func readOtherFiles(paths []string) *otherFiles {
 	return &otherFiles{inputs: others}
 }
 
-// probeOtherFiles is readOtherFiles without the sources, in order of name.
-func probeOtherFiles(paths []string) ([]packageInput, error) {
+// probeOtherFiles is readOtherFiles without the sources, in order of name. Only what is staged and not
+// on the disk has its source, and comes first.
+func probeOtherFiles(set *changes.Set, paths []string) ([]packageInput, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
 
 	dir := filepath.Dir(paths[0])
 
-	entries, err := os.ReadDir(dir)
+	entries, err := set.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +48,10 @@ func probeOtherFiles(paths []string) ([]packageInput, error) {
 		linted[filepath.Base(path)] = struct{}{}
 	}
 
-	var others []string
+	var (
+		staged []packageInput
+		others []string
+	)
 
 	for _, entry := range entries {
 		name := entry.Name()
@@ -56,12 +61,17 @@ func probeOtherFiles(paths []string) ([]packageInput, error) {
 			continue
 		}
 
-		if strings.HasSuffix(name, ".go") || isAssembly(name) {
-			others = append(others, filepath.Join(dir, name))
+		path := filepath.Join(dir, name)
+		if text := set.Text(path); text != nil {
+			staged = append(staged, packageInput{Path: path, Src: text})
+		} else if strings.HasSuffix(name, ".go") || isAssembly(name) {
+			others = append(others, path)
 		}
 	}
 
-	return probePackageInputs(others)
+	inputs, err := probePackageInputs(others)
+
+	return append(staged, inputs...), err
 }
 
 func isAssembly(name string) bool { return strings.HasSuffix(name, ".s") }

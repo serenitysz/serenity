@@ -19,8 +19,8 @@ func (r *report) footer() string {
 		details += fmt.Sprintf("; %d suppressed", n)
 	}
 
-	noun, since := r.about()
-	text := fmt.Sprintf("%s found%s (%s)", pluralize(r.total, noun), since, details)
+	noun, where := r.about()
+	text := fmt.Sprintf("%s found%s (%s)", pluralize(r.total, noun), where, details)
 
 	if fixes := r.fixes(); fixes != "" {
 		text += ", " + fixes
@@ -33,14 +33,17 @@ func (r *report) footer() string {
 	return text
 }
 
-// about returns what the issues of the run are called, and since when they are there: "new issue" and
-// " since origin/main" in a run about changes.
-func (r *report) about() (noun, since string) {
-	if r.changes == nil {
+// about returns what the issues of the run are called, and where they are from: "new issue", and
+// " since origin/main" or " in staged files", in a run about changes.
+func (r *report) about() (noun, where string) {
+	switch {
+	case r.changes == nil:
 		return "issue", ""
+	case r.changes.Staged:
+		return "new issue", " in staged files"
 	}
 
-	since = r.changes.Since
+	since := r.changes.Since
 	if len(since) == len(r.changes.Commit) && strings.Trim(since, "0123456789abcdef") == "" {
 		since = version.ShortCommit(since)
 	}
@@ -61,6 +64,11 @@ func (r *report) limit() string {
 // fixes says what the automatic fixes did and what they can do, or nothing.
 func (r *report) fixes() string {
 	parts := make([]string, 0, summaryParts)
+	write := "--write"
+
+	if r.changes != nil && r.changes.Staged {
+		write += " --since HEAD" // it does not go with --staged
+	}
 
 	if r.fixed > 0 {
 		parts = append(parts, fmt.Sprintf("%s automatically fixed", pluralize(r.fixed, "issue")))
@@ -68,14 +76,14 @@ func (r *report) fixes() string {
 
 	if r.fixables > 0 {
 		if !r.writeMode && r.unsafeFixables == 0 && r.fixed == 0 {
-			return fixableText(r.fixables) + ". Use --write to apply automatic fixes."
+			return fixableText(r.fixables) + ". Use " + write + " to apply automatic fixes."
 		}
 
-		parts = append(parts, fixableWithWriteText(r.fixables))
+		parts = append(parts, fixableText(r.fixables)+" with "+write)
 	}
 
 	if r.unsafeFixables > 0 {
-		parts = append(parts, unsafeFixableText(r.unsafeFixables))
+		parts = append(parts, unsafeFixableText(r.unsafeFixables, write))
 	}
 
 	return joinSummaryParts(parts)
@@ -111,10 +119,15 @@ func (r *report) finish(outs []*output) error {
 	case onStderr && r.changes != nil && r.total == 0:
 		// Without a word, a run that compared with the wrong branch would look the same.
 		_, since := r.about()
-		text := "No changed Go files to check" + since
+		kind := "changed"
 
+		if r.changes.Staged {
+			kind, since = "staged", ""
+		}
+
+		text := "No " + kind + " Go files to check" + since
 		if r.changedFiles > 0 {
-			text = "No new issues in " + pluralize(r.changedFiles, "changed file") + since
+			text = "No new issues in " + pluralize(r.changedFiles, kind+" file") + since
 		}
 
 		fmt.Fprintln(os.Stderr, render.Paint(text, render.Green, false))
@@ -144,20 +157,12 @@ func fixableText(count int) string {
 	return fmt.Sprintf("%d issues are fixable", count)
 }
 
-func fixableWithWriteText(count int) string {
+func unsafeFixableText(count int, write string) string {
 	if count == 1 {
-		return "1 issue is fixable with --write"
+		return "1 issue requires " + write + " --unsafe to apply automatic fixes"
 	}
 
-	return fmt.Sprintf("%d issues are fixable with --write", count)
-}
-
-func unsafeFixableText(count int) string {
-	if count == 1 {
-		return "1 issue requires --write --unsafe to apply automatic fixes"
-	}
-
-	return fmt.Sprintf("%d issues require --write --unsafe to apply automatic fixes", count)
+	return fmt.Sprintf("%d issues require %s --unsafe to apply automatic fixes", count, write)
 }
 
 // summaryParts is the most a summary line lists: three severities, or three fix states.
