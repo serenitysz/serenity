@@ -121,7 +121,9 @@ func managedError(kind installKind, wanted, to string) error {
 		owner = "Homebrew"
 	}
 
-	return elsewhere{owner + " installed this Serenity, so it has to replace it:", []step{{label: "run", text: kind.command(to)}}}
+	return elsewhere{owner + " installed this Serenity, so it has to replace it:", []step{
+		{label: "run", text: kind.command(to)},
+	}}
 }
 
 // builtAt says which commit this binary was built from source at, when it is known.
