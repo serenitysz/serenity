@@ -324,7 +324,7 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 
 ```json
 {"version":1,"serenity":"1.0.0","diagnostics":[
-{"rule":"error-not-wrapped","id":2,"severity":"error","path":"api/user.go","line":42,"column":10,"message":"error value \"err\" in function \"Load\" should be wrapped before it is returned","fix":"unsafe","docs":"https://serenity-website-amber.vercel.app/docs/rules/error-not-wrapped","source":"\t\treturn err"},
+{"rule":"no-unwrapped-errors","id":2,"severity":"error","path":"api/user.go","line":42,"column":10,"message":"error value \"err\" in function \"Load\" should be wrapped before it is returned","fix":"unsafe","docs":"https://serenity-website-amber.vercel.app/docs/rules/no-unwrapped-errors","source":"\t\treturn err"},
 {"rule":"no-magic-numbers","id":9,"severity":"warn","path":"api/user.go","line":57,"column":18,"message":"extract magic number \"3\" into a named constant in function \"Load\"","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/rules/no-magic-numbers","source":"\tfor i := 0; i < 3; i++ {"}
 ],"summary":{"total":2,"errors":1,"warnings":1,"infos":0,"fixable":0,"unsafeFixable":1,"fixed":0,"failOn":"warn","failed":true,"limitReached":false}}
 ```
@@ -568,13 +568,13 @@ config error: 3 problems in the config file
   <tr>
     <td>Errors</td>
     <td><code>errorStringFormat</code></td>
-    <td><code>error-string-format</code></td>
+    <td><code>use-error-string-format</code></td>
     <td>Safe</td>
   </tr>
   <tr>
     <td>Errors</td>
     <td><code>errorNotWrapped</code></td>
-    <td><code>error-not-wrapped</code></td>
+    <td><code>no-unwrapped-errors</code></td>
     <td>Unsafe</td>
   </tr>
   <tr>
@@ -586,13 +586,13 @@ config error: 3 problems in the config file
   <tr>
     <td>Imports</td>
     <td><code>disallowedPackages</code></td>
-    <td><code>disallowed-packages</code></td>
+    <td><code>no-restricted-imports</code></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Imports</td>
     <td><code>redundantImportAlias</code></td>
-    <td><code>redundant-import-alias</code></td>
+    <td><code>no-redundant-import-alias</code></td>
     <td>Safe</td>
   </tr>
   <tr>
@@ -604,13 +604,13 @@ config error: 3 problems in the config file
   <tr>
     <td>Best practices</td>
     <td><code>useContextInFirstParam</code></td>
-    <td><code>context-first-param</code></td>
+    <td><code>use-context-first</code></td>
     <td>Unsafe</td>
   </tr>
   <tr>
     <td>Best practices</td>
     <td><code>avoidEmptyStructs</code></td>
-    <td><code>avoid-empty-structs</code></td>
+    <td><code>no-empty-structs</code></td>
     <td>No</td>
   </tr>
   <tr>
@@ -622,7 +622,7 @@ config error: 3 problems in the config file
   <tr>
     <td>Best practices</td>
     <td><code>alwaysPreferConst</code></td>
-    <td><code>always-prefer-const</code></td>
+    <td><code>use-const</code></td>
     <td>No</td>
   </tr>
   <tr>
@@ -646,25 +646,25 @@ config error: 3 problems in the config file
   <tr>
     <td>Best practices</td>
     <td><code>getMustReturnValue</code></td>
-    <td><code>get-must-return-value</code></td>
+    <td><code>use-getter-return</code></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Correctness</td>
     <td><code>emptyBlock</code></td>
-    <td><code>empty-block</code></td>
+    <td><code>no-empty-blocks</code></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Correctness</td>
     <td><code>ambiguousReturns</code></td>
-    <td><code>ambiguous-return</code></td>
+    <td><code>no-ambiguous-returns</code></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Correctness</td>
     <td><code>boolLiteralExpressions</code></td>
-    <td><code>boolean-literal-expressions</code></td>
+    <td><code>no-bool-literal-compare</code></td>
     <td>Safe; unsafe when the operand may not be a <code>bool</code></td>
   </tr>
   <tr>
@@ -682,25 +682,25 @@ config error: 3 problems in the config file
   <tr>
     <td>Naming</td>
     <td><code>receiverNames</code></td>
-    <td><code>receiver-name</code></td>
+    <td><code>max-receiver-name-length</code></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Naming</td>
     <td><code>exportedIdentifiers</code></td>
-    <td><code>exported-identifiers</code></td>
+    <td><code>use-exported-name-pattern</code></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Naming</td>
     <td><code>importedIdentifiers</code></td>
-    <td><code>imported-identifiers</code></td>
+    <td><code>use-import-alias-pattern</code></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Style</td>
     <td><code>preferIncDec</code></td>
-    <td><code>prefer-inc-dec</code></td>
+    <td><code>use-inc-dec</code></td>
     <td>Safe</td>
   </tr>
 </table>

@@ -32,7 +32,7 @@ Exit codes:
 			err := check.Run(cmd, args, opts)
 			tellsNews = opts.ForPeople
 
-			return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+			return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 		},
 	}
 

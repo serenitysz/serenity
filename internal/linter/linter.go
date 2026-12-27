@@ -57,7 +57,7 @@ func New(config *rules.LinterOptions, opts Options) *Linter {
 	activeRules := BuildActiveRules(config)
 	mutating := write && (activeRules.anyFix&safeFix != 0 || unsafe && activeRules.anyFix != 0)
 	effectiveMaxIssues := maxIssues
-	// No rule needs the parser's object resolution: always-prefer-const resolves the few
+	// No rule needs the parser's object resolution: use-const resolves the few
 	// names it cares about itself.
 	parseMode := parser.ParseComments | parser.SkipObjectResolution
 

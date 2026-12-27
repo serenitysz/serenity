@@ -158,7 +158,7 @@ func ShadowedRange(items []int, ok bool) []int {
 	}
 }
 
-func TestAmbiguousReturn_ComparesWholeTypes(t *testing.T) {
+func TestNoAmbiguousReturns_ComparesWholeTypes(t *testing.T) {
 	const src = `package sample
 
 import "go/ast"
@@ -179,7 +179,7 @@ func Errors() (error, error) { return nil, nil }
 		AmbiguousReturns: &rules.AmbiguousReturnsRule{Severity: "warn", MaxUnnamedSameType: utils.Ptr(1)},
 	}}
 
-	got := messages(lintFile(t, src, group, Options{}).issues, rules.AmbiguousReturnID)
+	got := messages(lintFile(t, src, group, Options{}).issues, rules.NoAmbiguousReturnsID)
 	want := []string{
 		`function "Slices" returns 2 unnamed values of type "[]string"; limit is 1`,
 		`function "Maps" returns 2 unnamed values of type "map[string][]int"; limit is 1`,
@@ -190,7 +190,7 @@ func Errors() (error, error) { return nil, nil }
 	}
 }
 
-func TestExportedIdentifiers_SkipsGoTestEntryPoints(t *testing.T) {
+func TestUseExportedNamePattern_SkipsGoTestEntryPoints(t *testing.T) {
 	const src = `package sample
 
 import "testing"
@@ -233,7 +233,7 @@ func Helper_Thing()                    {}
 		}
 
 		var got []string
-		for _, msg := range messages(issues, rules.ExportedIdentifiersID) {
+		for _, msg := range messages(issues, rules.UseExportedNamePatternID) {
 			name := strings.TrimPrefix(msg, `exported function "`)
 			got = append(got, name[:strings.IndexByte(name, '"')])
 		}
@@ -362,7 +362,7 @@ func TestCacheKeyChangesWithTheExecutable(t *testing.T) {
 
 // An exported package variable can be assigned by another package or set with -ldflags -X,
 // neither of which the package shows, so it must not be offered as a constant.
-func TestAlwaysPreferConst_SkipsExportedPackageVariables(t *testing.T) {
+func TestUseConst_SkipsExportedPackageVariables(t *testing.T) {
 	const src = `package sample
 
 var Version = "dev"
@@ -377,7 +377,7 @@ func Use() string { return Version + region }
 		AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
 	}}
 
-	got := messages(lintFile(t, src, group, Options{}).issues, rules.AlwaysPreferConstID)
+	got := messages(lintFile(t, src, group, Options{}).issues, rules.UseConstID)
 	if strings.Join(got, "|") != `replace variable "region" with a constant` {
 		t.Fatalf("got %q", got)
 	}

@@ -144,7 +144,7 @@ const (
 // Create writes a config file with a preset.
 func Create(path string, preset Preset) error {
 	if err := CheckFormat(path); err != nil {
-		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	if err := os.WriteFile(path, []byte(preset.file()), 0o644); err != nil {

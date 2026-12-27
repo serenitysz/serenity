@@ -57,14 +57,14 @@ func TestIssueRendererWritesBiomeStyleBlock(t *testing.T) {
 
 	r := newIssueRenderer(new(sourceFiles), dir, true)
 	got := string(r.appendIssue(nil, &rules.Issue{
-		ID:       rules.UseContextInFirstParamID,
+		ID:       rules.UseContextFirstID,
 		Path:     path,
 		Line:     2,
 		Column:   13,
 		Severity: rules.SeverityWarn,
 	}, `parameter "ctx" in function "handle" has type context.Context and must be the first parameter`))
 
-	want := "Warn • context-first-param (7)\n" +
+	want := "Warn • use-context-first (7)\n" +
 		"sample.go:2:13\n\n" +
 		"  1 │ package sample\n" +
 		"> 2 │ func handle(ctx int) {}\n" +
@@ -84,7 +84,7 @@ func TestIssueRendererMarksFixableIssues(t *testing.T) {
 
 	r := newIssueRenderer(new(sourceFiles), "", true)
 	got := string(r.appendIssue(nil, &rules.Issue{
-		ID:       rules.RedundantImportAliasID,
+		ID:       rules.NoRedundantImportAliasID,
 		Path:     "sample.go",
 		Line:     4,
 		Column:   2,
@@ -103,7 +103,7 @@ func TestIssueRendererMarksUnsafeFixableIssues(t *testing.T) {
 
 	r := newIssueRenderer(new(sourceFiles), "", true)
 	got := string(r.appendIssue(nil, &rules.Issue{
-		ID:       rules.UseContextInFirstParamID,
+		ID:       rules.UseContextFirstID,
 		Path:     "sample.go",
 		Line:     4,
 		Column:   2,

@@ -157,14 +157,14 @@ func Magic() int { return 42 }
 					t.Fatalf("reset fixture: %v", err)
 				}
 
-				// error-not-wrapped's fix changes error identity, so it needs --unsafe.
+				// no-unwrapped-errors's fix changes error identity, so it needs --unsafe.
 				issues, err := New(cfg, Options{Write: true, Unsafe: true}).ProcessPath(target)
 				if err != nil {
 					t.Fatalf("ProcessPath(%s) failed: %v", target, err)
 				}
 
-				if fixed := filterByID(issues, rules.ErrorNotWrappedID); len(fixed) != 1 || !fixed[0].WasFixed() {
-					t.Fatalf("expected one fixed error-not-wrapped issue, got %+v", issues)
+				if fixed := filterByID(issues, rules.NoUnwrappedErrorsID); len(fixed) != 1 || !fixed[0].WasFixed() {
+					t.Fatalf("expected one fixed no-unwrapped-errors issue, got %+v", issues)
 				}
 
 				magic := filterByID(issues, rules.NoMagicNumbersID)

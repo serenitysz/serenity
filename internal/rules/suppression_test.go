@@ -121,8 +121,8 @@ func TestClosestRule(t *testing.T) {
 	for name, want := range map[string]string{
 		"no-magic-number":        "no-magic-numbers",
 		"noMagicNumbers":         "no-magic-numbers",
-		"useContextInFirstParam": "context-first-param",
-		"ambiguousReturns":       "ambiguous-return",
+		"useContextInFirstParam": "use-context-first",
+		"ambiguousReturns":       "no-ambiguous-returns",
 		"zzz":                    "",
 	} {
 		if got := ClosestRule(name); got != want {
@@ -136,7 +136,7 @@ func FuzzParseSuppressions(f *testing.F) {
 	for _, src := range []string{
 		"package a\n// @serenity-ignore max-params: x\nfunc f() {}",
 		"package a\n/* @serenity-ignore-start a, max-params */ // @serenity-ignore-end max-params\r\n",
-		"// @serenity-ignore-file empty-block:\npackage a /* @serenity-ignore a",
+		"// @serenity-ignore-file no-empty-blocks:\npackage a /* @serenity-ignore a",
 		"package a\nfunc f() { /*\r\n@serenity-ignore max-params:\r\n*/ x() }",
 	} {
 		f.Add(src)
@@ -206,7 +206,7 @@ func TestApplyComparesWithEverySuppressionThatMatters(t *testing.T) {
 		"func f() {\n\t// @serenity-ignore max-params: why\n\tif true {\n\t\tg()\n\t}\n}",
 		"",
 	}
-	ids := []uint16{lintRules()["max-params"], lintRules()["no-magic-numbers"], lintRules()["empty-block"]}
+	ids := []uint16{lintRules()["max-params"], lintRules()["no-magic-numbers"], lintRules()["no-empty-blocks"]}
 	rng := rand.New(rand.NewPCG(1, 2))
 
 	for range 300 {

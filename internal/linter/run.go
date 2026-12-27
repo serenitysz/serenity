@@ -111,7 +111,7 @@ type chunk struct {
 func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 	dirs, err := areDirs(targets)
 	if err != nil {
-		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	l.Cache.open()
@@ -133,7 +133,7 @@ func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 	// The next run is slower without the cache, and nothing else.
 	_ = l.Cache.close()
 
-	return err // @serenity-ignore error-not-wrapped: the caller's own error, passed back
+	return err // @serenity-ignore no-unwrapped-errors: the caller's own error, passed back
 }
 
 func (l *Linter) newRun(workers, limit int) *run {
@@ -465,7 +465,7 @@ func (w *writer) writeAll(linted *sync.WaitGroup) error {
 		write(s)
 	}
 
-	return err // @serenity-ignore error-not-wrapped: the caller's own error, passed back
+	return err // @serenity-ignore no-unwrapped-errors: the caller's own error, passed back
 }
 
 // write writes one segment when its package is done.
@@ -488,7 +488,7 @@ func (w *writer) write(s segment) error {
 	for i := s.job.starts[s.index]; i < end; i++ {
 		for _, c := range s.job.chunks[i] {
 			if done, err := w.writeChunk(c); done || err != nil {
-				return err // @serenity-ignore error-not-wrapped: the caller's own error, passed back
+				return err // @serenity-ignore no-unwrapped-errors: the caller's own error, passed back
 			}
 		}
 

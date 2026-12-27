@@ -63,7 +63,7 @@ func withIssue(candidates []packageCandidate, issues []rules.Issue) []packageCan
 }
 
 func (c *packageCandidate) reported(issue rules.Issue) bool {
-	return issue.ID == rules.AlwaysPreferConstID && issue.Line == c.line && issue.Column == c.column
+	return issue.ID == rules.UseConstID && issue.Line == c.line && issue.Column == c.column
 }
 
 // settle decides about the candidates that waited for the rest of the package, once every file is

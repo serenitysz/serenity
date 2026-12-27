@@ -29,7 +29,7 @@ implements, configured alike (`bench/same-rules/`).
 | Serenity | Revive | setting |
 |---|---|---|
 | `no-dot-imports` | `dot-imports` | |
-| `context-first-param` | `context-as-argument` | |
+| `use-context-first` | `context-as-argument` | |
 | `max-params` | `argument-limit` | 5 |
 | `no-magic-numbers` | `add-constant` | `0` and `1` allowed; Revive's check of repeated strings off |
 | `no-defer-in-loop` | `defer` | loops only |

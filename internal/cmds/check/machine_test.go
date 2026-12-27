@@ -148,10 +148,10 @@ func sampleIssues(t *testing.T) (dir string, issues []rules.Issue) {
 	}
 
 	return dir, []rules.Issue{
-		{ID: rules.RedundantImportAliasID, Path: path, Line: 1, Column: 1, Severity: rules.SeverityWarn, Flags: rules.IssueFixableFlag | rules.IssueFixedFlags},
-		{ID: rules.ErrorNotWrappedID, Path: path, Line: 2, Column: 2, Severity: rules.SeverityError, Flags: rules.IssueFixableFlag},
+		{ID: rules.NoRedundantImportAliasID, Path: path, Line: 1, Column: 1, Severity: rules.SeverityWarn, Flags: rules.IssueFixableFlag | rules.IssueFixedFlags},
+		{ID: rules.NoUnwrappedErrorsID, Path: path, Line: 2, Column: 2, Severity: rules.SeverityError, Flags: rules.IssueFixableFlag},
 		{ID: rules.NoMagicNumbersID, Path: path, Line: 2, Column: 24, Severity: rules.SeverityWarn, ArgStr1: "42"},
-		{ID: rules.EmptyBlockID, Path: path, Line: 3, Column: 10, Severity: rules.SeverityInfo},
+		{ID: rules.NoEmptyBlocksID, Path: path, Line: 3, Column: 10, Severity: rules.SeverityInfo},
 	}
 }
 
@@ -172,7 +172,7 @@ func TestFailOnThresholds(t *testing.T) {
 	t.Parallel()
 
 	only := func(sev rules.Severity, flags uint8) []rules.Issue {
-		return []rules.Issue{{ID: rules.EmptyBlockID, Severity: sev, Flags: flags}}
+		return []rules.Issue{{ID: rules.NoEmptyBlocksID, Severity: sev, Flags: flags}}
 	}
 
 	cases := []struct {
@@ -404,14 +404,14 @@ func TestWriteConciseAndGitHub(t *testing.T) {
 		t.Fatalf("expected 3 concise lines (fixed issue left out), got %q", concise)
 	}
 
-	if want := "a.go:2:2: error error-not-wrapped: "; !strings.HasPrefix(lines[0], want) || !strings.HasSuffix(lines[0], " [fixable]") {
+	if want := "a.go:2:2: error no-unwrapped-errors: "; !strings.HasPrefix(lines[0], want) || !strings.HasSuffix(lines[0], " [fixable]") {
 		t.Fatalf("unexpected concise line: %q", lines[0])
 	}
 
 	gh := writeReport(t, dir, formatGitHub, slices.Chunk(issues, 1))
 
 	first := strings.SplitN(gh, "\n", 2)[0]
-	if !strings.HasPrefix(first, "::error file=a.go,line=2,col=2,title=serenity%3A error-not-wrapped::") {
+	if !strings.HasPrefix(first, "::error file=a.go,line=2,col=2,title=serenity%3A no-unwrapped-errors::") {
 		t.Fatalf("unexpected annotation: %q", first)
 	}
 

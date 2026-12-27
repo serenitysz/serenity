@@ -27,35 +27,35 @@ func AppendMessage(dst []byte, issue *Issue) []byte {
 // messageAppenders builds the message of each rule whose issues carry details; the others
 // print their template. Each one gets the rule's template for issues without details.
 var messageAppenders = [...]func(dst []byte, issue *Issue, template string) []byte{
-	ErrorStringFormatID:      appendErrorStringFormatMessage,
-	ErrorNotWrappedID:        appendErrorNotWrappedMessage,
+	UseErrorStringFormatID:   appendUseErrorStringFormatMessage,
+	NoUnwrappedErrorsID:      appendNoUnwrappedErrorsMessage,
 	NoDotImportsID:           appendNoDotImportsMessage,
-	RedundantImportAliasID:   appendRedundantImportAliasMessage,
+	NoRedundantImportAliasID: appendNoRedundantImportAliasMessage,
 	NoDeferInLoopID:          appendNoDeferInLoopMessage,
-	UseContextInFirstParamID: appendUseContextInFirstParamMessage,
+	UseContextFirstID:        appendUseContextFirstMessage,
 	NoBareReturnsID:          appendNoBareReturnsMessage,
 	NoMagicNumbersID:         appendNoMagicNumbersMessage,
 	UseSliceCapacityID:       appendUseSliceCapacityMessage,
 	MaxParamsID:              appendFunctionLimitMessage,
 	MaxFuncLinesID:           appendFunctionLimitMessage,
 	MaxLineLengthID:          appendMaxLineLengthMessage,
-	AmbiguousReturnID:        appendAmbiguousReturnMessage,
-	AvoidEmptyStructsID:      appendAvoidEmptyStructsMessage,
-	AlwaysPreferConstID:      appendAlwaysPreferConstMessage,
-	GetMustReturnValueID:     appendGetMustReturnValueMessage,
-	EmptyBlockID:             appendEmptyBlockMessage,
-	BoolLiteralExpressionsID: appendBoolLiteralExpressionsMessage,
+	NoAmbiguousReturnsID:     appendNoAmbiguousReturnsMessage,
+	NoEmptyStructsID:         appendNoEmptyStructsMessage,
+	UseConstID:               appendUseConstMessage,
+	UseGetterReturnID:        appendUseGetterReturnMessage,
+	NoEmptyBlocksID:          appendNoEmptyBlocksMessage,
+	NoBoolLiteralCompareID:   appendNoBoolLiteralCompareMessage,
 	ParseErrorID:             appendParseErrorMessage,
-	DisallowedPackagesID:     appendDisallowedPackagesMessage,
+	NoRestrictedImportsID:    appendNoRestrictedImportsMessage,
 	UnusedSuppressionID:      appendUnusedSuppressionMessage,
 	InvalidSuppressionID:     appendInvalidSuppressionMessage,
-	ReceiverNameID:           appendReceiverNameMessage,
-	ExportedIdentifiersID:    appendExportedIdentifiersMessage,
-	ImportedIdentifiersID:    appendImportedIdentifiersMessage,
-	PreferIncDecID:           appendPreferIncDecMessage,
+	MaxReceiverNameLengthID:  appendMaxReceiverNameLengthMessage,
+	UseExportedNamePatternID: appendUseExportedNamePatternMessage,
+	UseImportAliasPatternID:  appendUseImportAliasPatternMessage,
+	UseIncDecID:              appendUseIncDecMessage,
 }
 
-func appendErrorStringFormatMessage(dst []byte, issue *Issue, template string) []byte {
+func appendUseErrorStringFormatMessage(dst []byte, issue *Issue, template string) []byte {
 	a := issue.ArgStr1
 
 	msg, fn := SplitContext2(a)
@@ -70,7 +70,7 @@ func appendErrorStringFormatMessage(dst []byte, issue *Issue, template string) [
 	return append(dst, errorStringProblem(issue.ArgInt1)...)
 }
 
-func appendErrorNotWrappedMessage(dst []byte, issue *Issue, template string) []byte {
+func appendNoUnwrappedErrorsMessage(dst []byte, issue *Issue, template string) []byte {
 	a := issue.ArgStr1
 
 	name, fn := SplitContext2(a)
@@ -98,7 +98,7 @@ func appendNoDotImportsMessage(dst []byte, issue *Issue, template string) []byte
 	return append(dst, " is not allowed"...)
 }
 
-func appendRedundantImportAliasMessage(dst []byte, issue *Issue, template string) []byte {
+func appendNoRedundantImportAliasMessage(dst []byte, issue *Issue, template string) []byte {
 	a := issue.ArgStr1
 
 	alias, path := SplitContext2(a)
@@ -124,8 +124,8 @@ func appendNoDeferInLoopMessage(dst []byte, issue *Issue, _ string) []byte {
 	return appendWithFunction(dst, "avoid defer inside loops", a)
 }
 
-func appendUseContextInFirstParamMessage(dst []byte, issue *Issue, template string) []byte {
-	return appendContextFirstParam(dst, issue, template)
+func appendUseContextFirstMessage(dst []byte, issue *Issue, template string) []byte {
+	return appendUseContextFirstParam(dst, issue, template)
 }
 
 func appendNoBareReturnsMessage(dst []byte, issue *Issue, _ string) []byte {
@@ -200,7 +200,7 @@ func appendMaxLineLengthMessage(dst []byte, issue *Issue, _ string) []byte {
 	return strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
 }
 
-func appendAmbiguousReturnMessage(dst []byte, issue *Issue, _ string) []byte {
+func appendNoAmbiguousReturnsMessage(dst []byte, issue *Issue, _ string) []byte {
 	a := issue.ArgStr1
 
 	fn, typ := SplitContext2(a)
@@ -226,7 +226,7 @@ func appendAmbiguousReturnMessage(dst []byte, issue *Issue, _ string) []byte {
 	return strconv.AppendUint(dst, uint64(issue.ArgInt2), 10)
 }
 
-func appendAvoidEmptyStructsMessage(dst []byte, issue *Issue, template string) []byte {
+func appendNoEmptyStructsMessage(dst []byte, issue *Issue, template string) []byte {
 	a := issue.ArgStr1
 
 	if a == "" {
@@ -239,7 +239,7 @@ func appendAvoidEmptyStructsMessage(dst []byte, issue *Issue, template string) [
 	return append(dst, " is empty; add fields or use an explicit marker type"...)
 }
 
-func appendAlwaysPreferConstMessage(dst []byte, issue *Issue, template string) []byte {
+func appendUseConstMessage(dst []byte, issue *Issue, template string) []byte {
 	a := issue.ArgStr1
 
 	name, fn := SplitContext2(a)
@@ -254,7 +254,7 @@ func appendAlwaysPreferConstMessage(dst []byte, issue *Issue, template string) [
 	return appendInFunction(dst, fn)
 }
 
-func appendGetMustReturnValueMessage(dst []byte, issue *Issue, template string) []byte {
+func appendUseGetterReturnMessage(dst []byte, issue *Issue, template string) []byte {
 	a := issue.ArgStr1
 
 	if a == "" {
@@ -267,7 +267,7 @@ func appendGetMustReturnValueMessage(dst []byte, issue *Issue, template string) 
 	return append(dst, ` starts with "Get" and should return at least one non-error value`...)
 }
 
-func appendEmptyBlockMessage(dst []byte, issue *Issue, template string) []byte {
+func appendNoEmptyBlocksMessage(dst []byte, issue *Issue, template string) []byte {
 	a := issue.ArgStr1
 
 	if a == "" {
@@ -280,7 +280,7 @@ func appendEmptyBlockMessage(dst []byte, issue *Issue, template string) []byte {
 	return append(dst, "; remove it or add a clarifying comment"...)
 }
 
-func appendBoolLiteralExpressionsMessage(dst []byte, issue *Issue, _ string) []byte {
+func appendNoBoolLiteralCompareMessage(dst []byte, issue *Issue, _ string) []byte {
 	a := issue.ArgStr1
 
 	return appendWithFunction(dst, "simplify boolean literal expressions", a)
@@ -298,7 +298,7 @@ func appendParseErrorMessage(dst []byte, issue *Issue, template string) []byte {
 	return append(dst, "; the file was not linted"...)
 }
 
-func appendDisallowedPackagesMessage(dst []byte, issue *Issue, _ string) []byte {
+func appendNoRestrictedImportsMessage(dst []byte, issue *Issue, _ string) []byte {
 	a := issue.ArgStr1
 
 	dst = append(dst, "package "...)
@@ -324,7 +324,7 @@ func appendInvalidSuppressionMessage(dst []byte, issue *Issue, template string) 
 	return append(dst, issue.ArgStr1...)
 }
 
-func appendReceiverNameMessage(dst []byte, issue *Issue, template string) []byte {
+func appendMaxReceiverNameLengthMessage(dst []byte, issue *Issue, template string) []byte {
 	a := issue.ArgStr1
 
 	name, method := SplitContext2(a)
@@ -350,7 +350,7 @@ func appendReceiverNameMessage(dst []byte, issue *Issue, template string) []byte
 	return append(dst, " does not follow the configured convention"...)
 }
 
-func appendExportedIdentifiersMessage(dst []byte, issue *Issue, template string) []byte {
+func appendUseExportedNamePatternMessage(dst []byte, issue *Issue, template string) []byte {
 	a := issue.ArgStr1
 
 	kind, name := SplitContext2(a)
@@ -375,7 +375,7 @@ func appendExportedIdentifiersMessage(dst []byte, issue *Issue, template string)
 	return append(dst, " does not match the configured naming pattern"...)
 }
 
-func appendImportedIdentifiersMessage(dst []byte, issue *Issue, template string) []byte {
+func appendUseImportAliasPatternMessage(dst []byte, issue *Issue, template string) []byte {
 	a := issue.ArgStr1
 
 	alias, path := SplitContext2(a)
@@ -394,7 +394,7 @@ func appendImportedIdentifiersMessage(dst []byte, issue *Issue, template string)
 	return append(dst, " does not match the configured naming rule"...)
 }
 
-func appendPreferIncDecMessage(dst []byte, issue *Issue, template string) []byte {
+func appendUseIncDecMessage(dst []byte, issue *Issue, template string) []byte {
 	a := issue.ArgStr1
 
 	name, fn := SplitContext2(a)
@@ -425,7 +425,7 @@ func appendWithFunction(dst []byte, message, fn string) []byte {
 	return appendInFunction(dst, fn)
 }
 
-func appendContextFirstParam(dst []byte, issue *Issue, template string) []byte {
+func appendUseContextFirstParam(dst []byte, issue *Issue, template string) []byte {
 	param, fn := SplitContext2(issue.ArgStr1)
 	position := issue.ArgInt1
 
@@ -464,7 +464,7 @@ func appendContextFirstParam(dst []byte, issue *Issue, template string) []byte {
 	}
 }
 
-// Problems error-string-format records in ArgInt1. Zero means both, as issues from before the
+// Problems use-error-string-format records in ArgInt1. Zero means both, as issues from before the
 // flags carried no detail.
 const (
 	ErrorStringCapitalized uint32 = 1 << iota

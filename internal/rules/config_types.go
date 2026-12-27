@@ -117,35 +117,35 @@ type LinterRulesGroup struct {
 
 type ErrorHandlingRulesGroup struct {
 	Use               bool            `json:"use"`
-	ErrorStringFormat *LinterBaseRule `json:"errorStringFormat,omitempty" rule:"error-string-format"`
-	ErrorNotWrapped   *LinterBaseRule `json:"errorNotWrapped,omitempty" rule:"error-not-wrapped"`
+	ErrorStringFormat *LinterBaseRule `json:"errorStringFormat,omitempty" rule:"use-error-string-format"`
+	ErrorNotWrapped   *LinterBaseRule `json:"errorNotWrapped,omitempty" rule:"no-unwrapped-errors"`
 }
 
 type ImportRulesGroup struct {
 	Use                  bool                    `json:"use"`
 	NoDotImports         *LinterBaseRule         `json:"noDotImports,omitempty" rule:"no-dot-imports"`
-	DisallowedPackages   *DisallowedPackagesRule `json:"disallowedPackages,omitempty" rule:"disallowed-packages" needs:"packages"`
-	RedundantImportAlias *LinterBaseRule         `json:"redundantImportAlias,omitempty" rule:"redundant-import-alias"`
+	DisallowedPackages   *DisallowedPackagesRule `json:"disallowedPackages,omitempty" rule:"no-restricted-imports" needs:"packages"`
+	RedundantImportAlias *LinterBaseRule         `json:"redundantImportAlias,omitempty" rule:"no-redundant-import-alias"`
 }
 
 type BestPracticesRulesGroup struct {
 	Use                    bool                  `json:"use"`
-	GetMustReturnValue     *LinterBaseRule       `json:"getMustReturnValue,omitempty" rule:"get-must-return-value"`
+	GetMustReturnValue     *LinterBaseRule       `json:"getMustReturnValue,omitempty" rule:"use-getter-return"`
 	NoDeferInLoop          *LinterBaseRule       `json:"noDeferInLoop,omitempty" rule:"no-defer-in-loop"`
-	UseContextInFirstParam *LinterBaseRule       `json:"useContextInFirstParam,omitempty" rule:"context-first-param"`
+	UseContextInFirstParam *LinterBaseRule       `json:"useContextInFirstParam,omitempty" rule:"use-context-first"`
 	NoBareReturns          *LinterBaseRule       `json:"noBareReturns,omitempty" rule:"no-bare-returns"`
 	NoMagicNumbers         *LinterBaseRule       `json:"noMagicNumbers,omitempty" rule:"no-magic-numbers"`
 	UseSliceCapacity       *LinterBaseRule       `json:"useSliceCapacity,omitempty" rule:"use-slice-capacity"`
 	MaxParams              *AnyMaxValueBasedRule `json:"maxParams,omitempty" rule:"max-params"`
-	AvoidEmptyStructs      *LinterBaseRule       `json:"avoidEmptyStructs,omitempty" rule:"avoid-empty-structs"`
-	AlwaysPreferConst      *LinterBaseRule       `json:"alwaysPreferConst,omitempty" rule:"always-prefer-const"`
+	AvoidEmptyStructs      *LinterBaseRule       `json:"avoidEmptyStructs,omitempty" rule:"no-empty-structs"`
+	AlwaysPreferConst      *LinterBaseRule       `json:"alwaysPreferConst,omitempty" rule:"use-const"`
 }
 
 type CorrectnessRulesGroup struct {
 	Use                    bool                  `json:"use"`
-	EmptyBlock             *LinterBaseRule       `json:"emptyBlock,omitempty" rule:"empty-block"`
-	BoolLiteralExpressions *LinterBaseRule       `json:"boolLiteralExpressions,omitempty" rule:"boolean-literal-expressions"`
-	AmbiguousReturns       *AmbiguousReturnsRule `json:"ambiguousReturns,omitempty" rule:"ambiguous-return"`
+	EmptyBlock             *LinterBaseRule       `json:"emptyBlock,omitempty" rule:"no-empty-blocks"`
+	BoolLiteralExpressions *LinterBaseRule       `json:"boolLiteralExpressions,omitempty" rule:"no-bool-literal-compare"`
+	AmbiguousReturns       *AmbiguousReturnsRule `json:"ambiguousReturns,omitempty" rule:"no-ambiguous-returns"`
 }
 
 type ComplexityRulesGroup struct {
@@ -156,14 +156,14 @@ type ComplexityRulesGroup struct {
 
 type NamingRulesGroup struct {
 	Use                 bool                 `json:"use"`
-	ReceiverNames       *ReceiverNamesRule   `json:"receiverNames,omitempty" rule:"receiver-name"`
-	ExportedIdentifiers *AnyPatternBasedRule `json:"exportedIdentifiers,omitempty" rule:"exported-identifiers" needs:"pattern"`
-	ImportedIdentifiers *AnyPatternBasedRule `json:"importedIdentifiers,omitempty" rule:"imported-identifiers"`
+	ReceiverNames       *ReceiverNamesRule   `json:"receiverNames,omitempty" rule:"max-receiver-name-length"`
+	ExportedIdentifiers *AnyPatternBasedRule `json:"exportedIdentifiers,omitempty" rule:"use-exported-name-pattern" needs:"pattern"`
+	ImportedIdentifiers *AnyPatternBasedRule `json:"importedIdentifiers,omitempty" rule:"use-import-alias-pattern"`
 }
 
 type StyleRulesGroup struct {
 	Use          bool            `json:"use"`
-	PreferIncDec *LinterBaseRule `json:"preferIncDec,omitempty" rule:"prefer-inc-dec"`
+	PreferIncDec *LinterBaseRule `json:"preferIncDec,omitempty" rule:"use-inc-dec"`
 }
 
 type AmbiguousReturnsRule struct {

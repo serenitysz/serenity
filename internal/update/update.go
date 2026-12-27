@@ -29,7 +29,7 @@ func Run(ctx context.Context, wanted string, check bool) error {
 
 	to, err := findTarget(ctx, wanted)
 	if err != nil || to == "" {
-		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	stdout.title(stdout.paint(version.Version, render.Gray), "→", stdout.paint(to, render.Green))
@@ -124,7 +124,7 @@ func installRelease(ctx context.Context, exe, to string) error {
 			err = exception.WithHint(err, "run it as a user that can write there")
 		}
 
-		return err // @serenity-ignore error-not-wrapped: wrapped above
+		return err // @serenity-ignore no-unwrapped-errors: wrapped above
 	}
 
 	stdout.done("replaced %s", exe)

@@ -72,7 +72,7 @@ func (l *Linter) applyFixes(p *pkg) error {
 		}
 
 		if err := l.fixPass(p, changed); err != nil {
-			return err // @serenity-ignore error-not-wrapped: they are CLI errors already
+			return err // @serenity-ignore no-unwrapped-errors: they are CLI errors already
 		}
 
 		l.countPass(pass)

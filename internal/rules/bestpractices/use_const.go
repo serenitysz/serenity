@@ -6,19 +6,19 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type AlwaysPreferConstRule struct {
+type UseConstRule struct {
 	Severity rules.Severity
 }
 
-func (a *AlwaysPreferConstRule) Name() string {
-	return "always-prefer-const"
+func (a *UseConstRule) Name() string {
+	return "use-const"
 }
 
-func (a *AlwaysPreferConstRule) Targets() []ast.Node {
+func (a *UseConstRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.ValueSpec)(nil)}
 }
 
-func (a *AlwaysPreferConstRule) Run(runner *rules.Runner, node ast.Node) {
+func (a *UseConstRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -42,7 +42,7 @@ func (a *AlwaysPreferConstRule) Run(runner *rules.Runner, node ast.Node) {
 			runner.Report(name.Pos(), rules.Issue{
 				Severity: a.Severity,
 				ArgStr1:  rules.PackContext2(name.Name, rules.CurrentFunctionName(runner)),
-				ID:       rules.AlwaysPreferConstID,
+				ID:       rules.UseConstID,
 			})
 		}
 	}
