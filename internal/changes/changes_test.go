@@ -3,6 +3,7 @@ package changes
 import (
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -19,7 +20,7 @@ func before(t *testing.T, s *Set, dir string) map[string]string {
 
 	all := map[string]string{}
 
-	for folder := range s.blobs {
+	for folder := range s.before {
 		texts, err := s.Before(folder)
 		if err != nil {
 			t.Fatal(err)
@@ -47,6 +48,8 @@ func find(t *testing.T, ref string, targets ...string) *Set {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	t.Cleanup(s.Close)
 
 	return s
 }
@@ -107,12 +110,19 @@ func TestFind(t *testing.T) {
 	}
 
 	// The settings of the user change neither what git says nor how.
-	for _, setting := range []string{"diff.renames", "diff.noprefix", "diff.relative", "core.quotePath", "color.ui"} {
-		r.Git("config", setting, map[bool]string{true: "always", false: "false"}[setting == "color.ui"])
+	for setting, value := range map[string]string{
+		"diff.renames": "false", "diff.noprefix": "true", "diff.relative": "true", "core.quotePath": "true", "color.ui": "always",
+	} {
+		r.Git("config", setting, value)
 	}
 
 	if got := before(t, find(t, "main", r.Dir), r.Dir); !maps.Equal(got, want) {
 		t.Errorf("with settings: got %q", got)
+	}
+
+	deep := filepath.Join(r.Dir, "deep")
+	if got := before(t, find(t, "main", deep), deep); !maps.Equal(got, map[string]string{"er/x.go": "x"}) {
+		t.Errorf("with settings, in a folder: got %q", got)
 	}
 }
 
@@ -342,5 +352,232 @@ func TestFind_Errors(t *testing.T) {
 
 	if _, err := Find([]string{r.Dir}, "main"); err == nil || !strings.Contains(exception.Hint(err), "install git") {
 		t.Errorf("without git: got %v, with the hint %q", err, exception.Hint(err))
+	}
+}
+
+// contents returns what a run about what is staged reads: the text of every file that the folders with
+// changes have, by its path from dir.
+func contents(t *testing.T, s *Set, dir string) map[string]string {
+	t.Helper()
+
+	all := map[string]string{}
+
+	var walk func(folder string)
+
+	walk = func(folder string) {
+		entries, err := s.ReadDir(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, entry := range entries {
+			path := filepath.Join(folder, entry.Name())
+			if entry.IsDir() {
+				walk(path)
+				continue
+			}
+
+			text := s.Text(path)
+			if text == nil {
+				if text, err = os.ReadFile(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			rel, _ := filepath.Rel(dir, path)
+			all[filepath.ToSlash(rel)] = string(text)
+		}
+	}
+
+	walk(dir)
+
+	return all
+}
+
+func staged(t *testing.T, targets ...string) *Set {
+	t.Helper()
+
+	s, err := FindStaged(targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(s.Close)
+
+	return s
+}
+
+// What counts is what git has staged, whatever the disk has.
+func TestFindStaged(t *testing.T) {
+	r := gittest.New(t)
+	r.Commit(map[string]string{
+		".gitignore": "ignored.go\n", "go.mod": "module m", "same.go": "same", "whole.go": "1", "part.go": "1", "dirty.go": "1",
+		"gone.go": "gone", "gone-from-disk.go": long("1"), "old.go": long("old"), "in/x.go": "1", "untouched/y.go": "1", "sub/go.mod": "module s",
+		"sub/er/z.go": "1", "in/asm.s": "asm", "in/notes.txt": "notes", "empty.go": "1",
+	})
+	head := r.Git("rev-parse", "HEAD")
+
+	r.Write(map[string]string{
+		"whole.go": "2", "part.go": "2", "added.go": "added", "in/x.go": "2", "sub/er/z.go": "2", "gone-from-disk.go": long("2"),
+		"empty.go": "",
+	})
+	r.Git("rm", "-q", "gone.go")
+	r.Git("mv", "old.go", "renamed.go")
+	r.Git("add", "-A")
+	r.Write(map[string]string{
+		"part.go": "3", "dirty.go": "2", "untracked.go": "untracked", "ignored.go": "ignored", "meant.go": long("2"),
+		"untouched/y.go": "2",
+		"empty.go":       "2",
+	})
+	r.Git("add", "-N", "meant.go")
+
+	if err := os.Remove(filepath.Join(r.Dir, "gone-from-disk.go")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, wd := range []string{".", "in"} {
+		t.Chdir(filepath.Join(r.Dir, wd))
+
+		s := staged(t, r.Dir)
+
+		want := map[string]string{
+			"whole.go": "1", "part.go": "1", "gone.go": "gone", "gone-from-disk.go": long("1"), "renamed.go": long("old"), "added.go": "new",
+			"in/x.go": "1", "sub/er/z.go": "1", "empty.go": "1",
+		}
+		if got := before(t, s, r.Dir); !s.Staged || s.Since != "HEAD" || s.Commit != head || !maps.Equal(got, want) {
+			t.Errorf("in %s, before: got  %q\nwant %q", wd, got, want)
+		}
+
+		want = map[string]string{
+			"go.mod": "module m", "same.go": "same", "whole.go": "2", "part.go": "2", "dirty.go": "1", "gone-from-disk.go": long("2"),
+			"renamed.go": long("old"), "added.go": "added", "in/x.go": "2", "sub/go.mod": "module s", "sub/er/z.go": "2",
+			"in/asm.s": "asm", "empty.go": "",
+		}
+		if got := contents(t, s, r.Dir); !maps.Equal(got, want) {
+			t.Errorf("in %s, now: got  %q\nwant %q", wd, got, want)
+		}
+	}
+
+	// One file, which the disk has another version of.
+	path := filepath.Join(r.Dir, "part.go")
+
+	s := staged(t, path)
+	if text := string(s.Text(path)); text != "2" || !s.Has(path) {
+		t.Errorf("one file: got %q", text)
+	}
+}
+
+// A file that a sparse checkout leaves out is not on the disk, and no run checks it.
+func TestFindStaged_InASparseCheckout(t *testing.T) {
+	r := gittest.New(t)
+	r.Commit(map[string]string{"in/a.go": "1", "in/left-out.go": "1"})
+	r.Git("sparse-checkout", "set", "--no-cone", "/*", "!left-out.go")
+	r.Write(map[string]string{"in/a.go": "2"})
+	r.Git("add", "in/a.go")
+
+	if got := contents(t, staged(t, r.Dir), r.Dir); !maps.Equal(got, map[string]string{"in/a.go": "2"}) {
+		t.Errorf("got %q", got)
+	}
+}
+
+// What a merge brings is not new. Until it is committed, only the files that are not the same as in
+// either branch count.
+func TestFind_WhileMerging(t *testing.T) {
+	r := gittest.New(t)
+	r.Commit(map[string]string{"both.go": "1", "ours.go": "1", "theirs/x.go": "1"})
+	r.Git("switch", "-q", "-c", "theirs")
+	r.Commit(map[string]string{"both.go": "theirs", "theirs/x.go": "2", "theirs/new.go": "new"})
+	r.Git("switch", "-q", "main")
+	r.Commit(map[string]string{"both.go": "ours", "ours.go": "2"})
+
+	merge := exec.Command("git", "merge", "-q", "theirs")
+	merge.Dir = r.Dir
+
+	if err := merge.Run(); err == nil {
+		t.Fatal("there is no conflict")
+	}
+
+	r.Write(map[string]string{"both.go": "both", "mine.go": "mine"})
+
+	texts := func(s *Set) (old []string) {
+		for ; s != nil; s = s.Merged {
+			all, err := s.Before(r.Dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			old = append(old, string(all[filepath.Join(r.Dir, "both.go")]))
+		}
+
+		return old
+	}
+
+	check := func(s *Set) {
+		t.Helper()
+
+		for name, want := range map[string]bool{"both.go": true, "mine.go": true, "ours.go": false, "theirs/x.go": false, "theirs/new.go": false} {
+			if got := s.Has(filepath.Join(r.Dir, filepath.FromSlash(name))); got != want {
+				t.Errorf("staged %v: %s changed: got %v, want %v", s.Staged, name, got, want)
+			}
+		}
+
+		if dir := filepath.Join(r.Dir, "theirs"); s.In(dir) || s.Below(dir) || !s.In(r.Dir) || !s.Below(r.Dir) {
+			t.Errorf("staged %v: the folder of the files that they changed counts", s.Staged)
+		}
+
+		if got := texts(s); !slices.Equal(got, []string{"ours", "theirs"}) {
+			t.Errorf("staged %v: got the old texts %q", s.Staged, got)
+		}
+	}
+
+	check(find(t, "HEAD", r.Dir))
+	r.Git("add", "-A")
+	check(staged(t, r.Dir))
+}
+
+func TestFindStaged_NoCommitYet(t *testing.T) {
+	r := gittest.New(t)
+	r.Write(map[string]string{"a.go": "1", "b.go": "1"})
+	r.Git("add", "a.go")
+
+	s := staged(t, r.Dir)
+	if got := before(t, s, r.Dir); !maps.Equal(got, map[string]string{"a.go": "new"}) {
+		t.Errorf("before: got %q", got)
+	}
+
+	if got := contents(t, s, r.Dir); !maps.Equal(got, map[string]string{"a.go": "1"}) {
+		t.Errorf("now: got %q", got)
+	}
+}
+
+// A conflict leaves three versions of a file in the index, and none of them can be committed.
+func TestFindStaged_InAConflict(t *testing.T) {
+	r := gittest.New(t)
+	r.Commit(map[string]string{"a.go": "1", "b.go": "1"})
+	r.Git("switch", "-q", "-c", "theirs")
+	r.Commit(map[string]string{"a.go": "theirs", "b.go": "2"})
+	r.Git("switch", "-q", "main")
+	r.Commit(map[string]string{"a.go": "ours"})
+
+	merge := exec.Command("git", "merge", "-q", "theirs")
+	merge.Dir = r.Dir
+
+	if err := merge.Run(); err == nil {
+		t.Fatal("there is no conflict")
+	}
+
+	if got := contents(t, staged(t, r.Dir), r.Dir); !maps.Equal(got, map[string]string{"b.go": "2"}) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestFindStaged_Errors(t *testing.T) {
+	outside := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(outside))
+	t.Chdir(outside)
+
+	_, err := FindStaged([]string{outside})
+	if exception.ExitCode(err) != exception.ExitUsage || !strings.Contains(exception.Hint(err), "in a git repository") {
+		t.Errorf("got %v, with the hint %q", err, exception.Hint(err))
 	}
 }

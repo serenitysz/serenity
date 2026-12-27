@@ -1,0 +1,9 @@
+# The hook for https://pre-commit.com. The README has the recipes for other tools.
+- id: serenity
+  name: serenity
+  description: Report the issues that the staged Go code adds.
+  entry: serenity check
+  args: [--staged]
+  language: golang
+  types: [go]
+  pass_filenames: false

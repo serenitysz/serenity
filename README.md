@@ -231,6 +231,11 @@ serenity config internal/api/handler.go
     <td>Same as <code>--changed</code>, compared with another branch or commit.</td>
   </tr>
   <tr>
+    <td><code>--staged</code></td>
+    <td>check</td>
+    <td>Report only the issues that the next commit adds. See <a href="#hooks">Before a commit</a>.</td>
+  </tr>
+  <tr>
     <td><code>--max-issues n</code></td>
     <td>check</td>
     <td>Report only the first <code>n</code> issues, by path and then by position. <code>0</code> means unlimited. The default is <code>issues.max</code>.</td>
@@ -297,9 +302,51 @@ serenity check --changed --write
   An issue is new when the package did not have it before. A function that passes
   its limit counts, even when the line that is reported did not change, and one that
   was over it already does not, even when that line did. Code that moves inside its
-  package, or that gets another indentation, brings nothing new. When git cannot tell,
-  such as in a shallow clone without that commit, the command exits with
-  <code>2</code> and says what to do.
+  package, or that gets another indentation, brings nothing new, and neither does a
+  merge. When git cannot tell, such as in a shallow clone without that commit, the
+  command exits with <code>2</code> and says what to do.
+</p>
+
+<h3 id="hooks">Before a commit</h3>
+
+<p>
+  <code>--staged</code> checks the code of the next commit: what git has staged, even
+  when the files on the disk have changed again. It reports only the issues that the
+  commit adds, and it never writes. As a git hook, in
+  <code>.git/hooks/pre-commit</code>:
+</p>
+
+</div>
+
+```sh
+#!/bin/sh
+exec serenity check --staged
+```
+
+<div align="center">
+
+<p>
+  The command is the same in <a href="https://typicode.github.io/husky/">husky</a> and
+  <a href="https://lefthook.dev">lefthook</a>. For
+  <a href="https://pre-commit.com">pre-commit</a>, this repository has the hook, which
+  builds Serenity itself:
+</p>
+
+</div>
+
+```yaml
+repos:
+  - repo: https://github.com/serenitysz/serenity
+    rev: v0.1.0-alpha.2
+    hooks:
+      - id: serenity
+```
+
+<div align="center">
+
+<p>
+  To fix what a hook reports, run <code>serenity check --write --since HEAD</code> and
+  stage the files again.
 </p>
 
 <h2 id="output">Output</h2>
@@ -393,9 +440,10 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   where the problem ends. <code>source</code> is the line's text, left out for
   lines over 1 KiB. <code>limitReached</code> means <code>--max-issues</code>
   may have cut the list. <code>fixPasses</code>, how many passes the fixes
-  took, appears when something was fixed. With <code>--changed</code> or
-  <code>--since</code>, <code>changes</code> has the name and the commit that the code
-  was compared with, and how many changed <code>files</code> were checked.
+  took, appears when something was fixed. With <code>--changed</code>,
+  <code>--since</code> or <code>--staged</code>, <code>changes</code> has the name and the
+  commit that the code was compared with, and how many changed <code>files</code> were
+  checked.
   <code>version</code> changes only when a field changes meaning or goes away.
 </p>
 

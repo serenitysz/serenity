@@ -280,19 +280,27 @@ func jsonFormat(r *report) format {
 			buf = strconv.AppendBool(buf, r.limitReached)
 
 			if r.changes != nil {
-				buf = appendJSONString(append(buf, `,"changes":{"since":`...), r.changes.Since)
-				buf = appendJSONString(append(buf, `,"commit":`...), r.changes.Commit)
-
-				if !r.limitReached { // it did not look at them all
-					buf = appendJSONIntField(buf, "files", r.changedFiles)
-				}
-
-				buf = append(buf, '}')
+				buf = r.appendJSONChanges(buf)
 			}
 
 			return append(buf, "}}\n"...)
 		},
 	}
+}
+
+func (r *report) appendJSONChanges(buf []byte) []byte {
+	buf = appendJSONString(append(buf, `,"changes":{"since":`...), r.changes.Since)
+	buf = appendJSONString(append(buf, `,"commit":`...), r.changes.Commit)
+
+	if r.changes.Staged {
+		buf = append(buf, `,"staged":true`...)
+	}
+
+	if !r.limitReached { // it did not look at them all
+		buf = appendJSONIntField(buf, "files", r.changedFiles)
+	}
+
+	return append(buf, '}')
 }
 
 // jsonDiagnostics appends diagnostics, keeping what consecutive ones share: the path, the source

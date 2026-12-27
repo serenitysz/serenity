@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"slices"
 
+	"github.com/serenitysz/serenity/internal/changes"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/parallel"
 	"github.com/serenitysz/serenity/internal/render"
@@ -54,30 +55,40 @@ func (l *Linter) markOld(p *pkg) {
 	}
 
 	if p.before == nil {
-		p.before = l.spotsBefore(p, issues)
+		for set := l.changes; set != nil; set = set.Merged {
+			p.before = append(p.before, l.spotsBefore(p, set, issues))
+		}
 	}
 
-	old, found := make([]bool, len(now)), make([]bool, len(p.before))
+	old := make([]bool, len(now))
+	for _, before := range p.before {
+		findAgain(before, now, old)
+	}
+
+	for i, issue := range issues {
+		if !old[i] {
+			issue.Flags &^= rules.IssueOldFlag
+		}
+	}
+}
+
+// findAgain sets old for the spots of now that are those of before, each of which counts once.
+func findAgain(before, now []spot, old []bool) {
+	found, again := make([]bool, len(before)), make([]bool, len(now))
 
 	for _, key := range alike {
 		left := map[spot][]int{}
 
-		for i, s := range p.before {
+		for i, s := range before {
 			if !found[i] {
 				left[key(s)] = append(left[key(s)], i)
 			}
 		}
 
 		for i, s := range now {
-			if same := left[key(s)]; !old[i] && len(same) > 0 {
-				old[i], found[same[0]], left[key(s)] = true, true, same[1:]
+			if same := left[key(s)]; !again[i] && len(same) > 0 {
+				old[i], again[i], found[same[0]], left[key(s)] = true, true, true, same[1:]
 			}
-		}
-	}
-
-	for i, issue := range issues {
-		if !old[i] {
-			issue.Flags &^= rules.IssueOldFlag
 		}
 	}
 }
@@ -115,16 +126,18 @@ func (l *Linter) perhapsNew(p *pkg) ([]*rules.Issue, []spot) {
 	return issues, spots
 }
 
-// spotsBefore returns where p had issues before the changes. It lints what can have had others: the old
-// texts, those of the files that are gone included, and the files of issues.
-func (l *Linter) spotsBefore(p *pkg, issues []*rules.Issue) []spot {
-	texts, err := l.changes.Before(p.job.path)
+// spotsBefore returns where p had issues before the changes of set. It lints what can have had others:
+// the old texts, those of the files that are gone included, and the files of issues.
+func (l *Linter) spotsBefore(p *pkg, set *changes.Set, issues []*rules.Issue) []spot {
+	texts, err := set.Before(p.job.path)
 	if err != nil {
 		render.Warnf("%s  all of its issues are here, old ones too: %s", p.job.path, exception.Message(err))
 		return []spot{}
 	}
 
 	var paths, added []string
+
+	same := map[string][]byte{} // the texts, already read, of files that did not change
 
 	for path, text := range texts {
 		if text == nil {
@@ -136,7 +149,7 @@ func (l *Linter) spotsBefore(p *pkg, issues []*rules.Issue) []spot {
 
 	for _, f := range p.files {
 		if _, changed := texts[f.path]; !changed {
-			paths = append(paths, f.path)
+			paths, same[f.path] = append(paths, f.path), f.src
 		}
 	}
 
@@ -148,9 +161,14 @@ func (l *Linter) spotsBefore(p *pkg, issues []*rules.Issue) []spot {
 	var lint []int
 
 	for i, f := range old.files {
-		f.src = texts[f.path]
+		text, changed := texts[f.path]
+		if !changed {
+			text = same[f.path]
+		}
 
-		if f.src != nil || slices.ContainsFunc(issues, func(issue *rules.Issue) bool { return issue.Path == f.path }) {
+		f.src = text
+
+		if changed || slices.ContainsFunc(issues, func(issue *rules.Issue) bool { return issue.Path == f.path }) {
 			lint = append(lint, i)
 		}
 	}

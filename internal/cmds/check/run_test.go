@@ -7,12 +7,13 @@ import (
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/spf13/cobra"
 )
 
 func TestValidateOptionsRejectsUnsafeWithoutWrite(t *testing.T) {
 	t.Parallel()
 
-	err := validateOptions(&CheckOptions{Unsafe: true})
+	err := validateOptions(&cobra.Command{}, &CheckOptions{Unsafe: true})
 	if !errors.Is(err, exception.ErrCommand) {
 		t.Fatalf("expected command error, got %v", err)
 	}

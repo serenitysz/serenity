@@ -30,11 +30,11 @@ func markdownFormat(r *report, o *output) format {
 		},
 		complete: func(c *chunk) { rows, c.buf = append(rows, c.buf...), c.buf[:0] },
 		close: func(buf []byte) []byte {
-			noun, since := r.about()
+			noun, where := r.about()
 			if r.total > 0 {
-				buf = fmt.Appendf(buf, "### Serenity found %s%s: %s\n\n", pluralize(r.total, noun), since, r.describe())
+				buf = fmt.Appendf(buf, "### Serenity found %s%s: %s\n\n", pluralize(r.total, noun), where, r.describe())
 			} else {
-				buf = fmt.Appendf(buf, "### Serenity found no %ss%s\n\n", noun, since)
+				buf = fmt.Appendf(buf, "### Serenity found no %ss%s\n\n", noun, where)
 			}
 
 			for _, line := range []string{r.fixes(), r.limit()} {

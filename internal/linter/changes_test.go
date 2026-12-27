@@ -3,6 +3,7 @@ package linter
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +15,9 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
+// staged asks newIssues for what is staged.
+var staged = new(changes.Set)
+
 // newIssues returns what a run finds in the work that is not committed, as "a.go:3 rule".
 func newIssues(r gittest.Repository, workers int, opts Options, targets ...string) []string {
 	r.Helper()
@@ -22,10 +26,17 @@ func newIssues(r gittest.Repository, workers int, opts Options, targets ...strin
 		targets = []string{r.Dir}
 	}
 
-	set, err := changes.Find(targets, "HEAD")
+	find := func(targets []string) (*changes.Set, error) { return changes.Find(targets, "HEAD") }
+	if opts.Changes != nil { // staged asks for the other kind
+		find = changes.FindStaged
+	}
+
+	set, err := find(targets)
 	if err != nil {
 		r.Fatal(err)
 	}
+
+	defer set.Close()
 
 	cfg := config.Default()
 	cfg.Root = r.Dir
@@ -183,9 +194,101 @@ func TestChanges_OnlyNewIssues(t *testing.T) {
 			r.Git("add", "-A") // it changes nothing
 
 			if got := newIssues(r, 1, Options{MaxIssues: 1}); !slices.Equal(got, c.want) {
-				t.Errorf("staged, with a limit: got %q, want %q", got, c.want)
+				t.Errorf("added, with a limit: got %q, want %q", got, c.want)
+			}
+
+			// What the disk has does not count for what is staged.
+			for _, text := range []string{"", "package other\n\nfunc H(n int) bool { return n > 99 }\n", "}"} {
+				for file := range c.after {
+					if text != "" {
+						r.Write(map[string]string{file: text})
+					}
+				}
+
+				if got := newIssues(r, 1, Options{Changes: staged}); !slices.Equal(got, c.want) {
+					t.Errorf("staged, with %q on the disk: got %q, want %q", text, got, c.want)
+				}
 			}
 		})
+	}
+}
+
+// The files next to one that is checked alone are those of the next commit too.
+func TestChanges_StagedFileAlone(t *testing.T) {
+	const (
+		declares = "package p\n\nvar level = 1\n\nfunc get() int { return level }\n"
+		changes  = "package p\n\nfunc set(n int) { level = n }\n"
+	)
+
+	r := gittest.New(t)
+	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
+	r.Commit(map[string]string{"a.go": "package p\n", "b.go": "package p\n"})
+	a := filepath.Join(r.Dir, "a.go")
+
+	r.Write(map[string]string{"a.go": declares})
+	r.Git("add", "-A")
+	r.Write(map[string]string{"b.go": changes, "untracked.go": changes, "untracked.s": "level"})
+
+	for _, target := range []string{a, r.Dir} {
+		if got, want := newIssues(r, 1, Options{Changes: staged}, target), []string{"a.go:3 use-const"}; !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", target, got, want)
+		}
+	}
+
+	r.Git("add", "b.go")
+	r.Write(map[string]string{"b.go": "package p\n"})
+
+	if err := os.Remove(a); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := newIssues(r, 1, Options{Changes: staged}); len(got) > 0 {
+		t.Errorf("b.go sets it: got %q", got)
+	}
+}
+
+// The commit that ends a merge has the issues of both branches, and only those of neither are new.
+func TestChanges_WhileMerging(t *testing.T) {
+	const (
+		base   = "package p\n\nfunc E(n int) bool {\n\treturn n > 41\n}\n"
+		ours   = base + "\nfunc F(n int) bool {\n\treturn n > 42\n}\n"
+		theirs = base + "\nfunc F(n int) bool {\n\treturn n > 43\n}\n"
+	)
+
+	r := gittest.New(t)
+	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
+	r.Commit(map[string]string{"a.go": base})
+	r.Git("switch", "-q", "-c", "theirs")
+	r.Commit(map[string]string{"a.go": theirs, "b.go": strings.Replace(base, "E", "H", 1)})
+	r.Git("switch", "-q", "main")
+	r.Commit(map[string]string{"a.go": ours})
+
+	merge := exec.Command("git", "merge", "-q", "theirs")
+	merge.Dir = r.Dir
+
+	if err := merge.Run(); err == nil {
+		t.Fatal("there is no conflict")
+	}
+
+	for _, c := range []struct {
+		text string
+		want []string
+	}{
+		{ours, nil},
+		{theirs, nil},
+		{ours + "\nfunc G(n int) bool {\n\treturn n > 43\n}\n", nil}, // the line of theirs is in another place
+		{ours + "\nfunc G(n int) bool {\n\treturn n > 42\n}\n", []string{"a.go:12 no-magic-numbers"}},
+		{ours + "\nfunc G(n int) bool {\n\treturn n > 41\n}\n", []string{"a.go:12 no-magic-numbers"}}, // each branch has one
+		{strings.Replace(ours, "42", "44", 1), []string{"a.go:8 no-magic-numbers"}},
+	} {
+		r.Write(map[string]string{"a.go": c.text})
+		r.Git("add", "-A")
+
+		for _, opts := range []Options{{}, {Changes: staged}} {
+			if got := newIssues(r, 1, opts); !slices.Equal(got, c.want) {
+				t.Errorf("staged %v, with\n%s\ngot %q, want %q", opts.Changes != nil, c.text, got, c.want)
+			}
+		}
 	}
 }
 

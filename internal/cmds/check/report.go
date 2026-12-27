@@ -286,23 +286,29 @@ func (s *sourceFiles) load(path string) bool {
 
 	s.path, s.ok = path, false
 
-	if src := s.linted.Find(path); src != nil {
+	src := s.linted.Find(path)
+	if src != nil && src.Lines != nil {
 		s.data, s.starts, s.ok = src.Data, src.Lines, true
 		return true
 	}
 
 	s.data, s.starts = nil, nil
 
-	if path == "" {
+	switch {
+	case path == "":
 		return false
+	case src != nil:
+		s.data = src.Data
+	default:
+		data, err := readfile.Into(s.buf, path)
+		if err != nil {
+			return false
+		}
+
+		s.buf, s.data = data, data
 	}
 
-	data, err := readfile.Into(s.buf, path)
-	if err != nil {
-		return false
-	}
-
-	s.buf, s.data, s.starts = data, data, s.index[:0]
+	s.starts = s.index[:0]
 
 	if len(s.data) > 0 {
 		s.starts = append(s.starts, 0)
