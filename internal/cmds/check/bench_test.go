@@ -86,8 +86,9 @@ func benchmarkFormat(b *testing.B, f outputFormat) {
 	b.ReportMetric(float64(len(issues)), "issues")
 }
 
-func BenchmarkConcise(b *testing.B) { benchmarkFormat(b, formatConcise) }
-func BenchmarkJSON(b *testing.B)    { benchmarkFormat(b, formatJSON) }
-func BenchmarkSARIF(b *testing.B)   { benchmarkFormat(b, formatSARIF) }
-func BenchmarkGitHub(b *testing.B)  { benchmarkFormat(b, formatGitHub) }
-func BenchmarkPretty(b *testing.B)  { benchmarkFormat(b, formatPretty) }
+func BenchmarkConcise(b *testing.B)  { benchmarkFormat(b, formatConcise) }
+func BenchmarkJSON(b *testing.B)     { benchmarkFormat(b, formatJSON) }
+func BenchmarkSARIF(b *testing.B)    { benchmarkFormat(b, formatSARIF) }
+func BenchmarkGitHub(b *testing.B)   { benchmarkFormat(b, formatGitHub) }
+func BenchmarkPretty(b *testing.B)   { benchmarkFormat(b, formatPretty) }
+func BenchmarkMarkdown(b *testing.B) { benchmarkFormat(b, formatMarkdown) }

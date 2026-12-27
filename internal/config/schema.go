@@ -45,7 +45,10 @@ func (p properties) MarshalJSON() ([]byte, error) {
 
 // Schema returns the JSON Schema of a config, which editors complete and check it with.
 func Schema() []byte {
-	root := objectSchema(reflect.ValueOf(base()).Elem(), nil)
+	defaults := base()
+	defaults.Issues.Max = defaultMaxIssues
+
+	root := objectSchema(reflect.ValueOf(defaults).Elem(), nil)
 	root["$schema"] = "http://json-schema.org/draft-07/schema#"
 	root["title"] = "The config of Serenity, a Go linter"
 	root["definitions"] = definitions()

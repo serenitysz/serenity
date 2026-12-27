@@ -1,6 +1,7 @@
 package check
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -128,6 +129,39 @@ func githubFormat(r *report) format {
 			c.buf = append(buf, '\n')
 		}
 	}}
+}
+
+// maxAnnotations is how many annotations of each level GitHub shows for a step.
+const maxAnnotations = 10
+
+// annotationsFormat is githubFormat for the log that people read: only what GitHub shows, after the
+// report and in a group that starts closed.
+func annotationsFormat(r *report) format {
+	var kept []byte
+
+	left := map[byte]int{'e': maxAnnotations, 'w': maxAnnotations, 'n': maxAnnotations}
+	f := githubFormat(r)
+
+	f.complete = func(c *chunk) {
+		for line := range bytes.Lines(c.buf) {
+			if level := line[len("::")]; left[level] > 0 {
+				left[level]--
+				kept = append(kept, line...)
+			}
+		}
+
+		c.buf = c.buf[:0]
+	}
+
+	f.close = func(buf []byte) []byte {
+		if len(kept) == 0 {
+			return buf
+		}
+
+		return slices.Concat(buf, []byte("::group::Annotations\n"), kept, []byte("::endgroup::\n"))
+	}
+
+	return f
 }
 
 func githubLevel(s rules.Severity) string {

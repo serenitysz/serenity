@@ -173,17 +173,9 @@ jobs:
           go-version: stable
       - run: go build -o "$RUNNER_TEMP/serenity" .
       # serenity.json at the root is the config; rules it turns off for a path say why there.
-      # Any issue fails the job, as a diff annotation: fix it or suppress it with a reason.
+      # Any issue fails the job, with an annotation on the line: fix it or suppress it with a reason.
       - name: No issues in Serenity itself
-        run: |
-          status=0
-          "$RUNNER_TEMP/serenity" check --max-issues 0 --fail-on info -f github -f pretty ./... || status=$?
-          if [ "$status" = 0 ]; then
-            echo "### Serenity on Serenity: no issues" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "### Serenity on Serenity: issues found, see the annotations" >> "$GITHUB_STEP_SUMMARY"
-          fi
-          exit "$status"
+        run: '"$RUNNER_TEMP/serenity" check --max-issues 0 --fail-on info ./...'
 
   release:
     name: Release build

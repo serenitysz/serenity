@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
@@ -11,7 +13,7 @@ const (
 )
 
 const (
-	// defaultMaxIssues is how many issues a run reports when the config does not say.
+	// defaultMaxIssues is how many issues a run reports when the config does not say. GitHub gets all.
 	defaultMaxIssues = 20
 	// strictMaxParams is the only limit of the strict preset that is not the default one.
 	strictMaxParams = 4
@@ -20,13 +22,25 @@ const (
 // Default returns the config of a run without a config file.
 func Default() *rules.Config { return resolve(base()) }
 
+// OnGitHub reports whether this is a step of a GitHub Actions workflow, whose output people read later
+// in its pages. An AI agent in there reads it right away, as in a terminal.
+func OnGitHub() bool {
+	return os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("AI_AGENT") == ""
+}
+
 // base returns what a config file starts from: a key that the file leaves out has its value here.
 func base() *rules.Config {
-	return &rules.Config{
+	cfg := &rules.Config{
 		Linter: rules.LinterConfig{Preset: Recommended},
 		Files:  rules.FilesConfig{Generated: rules.GeneratedSkip},
 		Issues: rules.IssuesConfig{Max: defaultMaxIssues, FailOn: rules.DefaultFailOn.String()},
 	}
+
+	if OnGitHub() {
+		cfg.Issues.Max = 0
+	}
+
+	return cfg
 }
 
 // resolve leaves out the parts of cfg that it turns off, and puts its rules on top of the preset.

@@ -287,10 +287,10 @@ func (o *output) name() string {
 	switch {
 	case o.spec.path != "":
 		return o.spec.path
-	case o.spec.format.isMachine():
-		return "stdout"
-	default:
+	case o.spec.onStderr():
 		return "stderr"
+	default:
+		return "stdout"
 	}
 }
 
@@ -340,7 +340,11 @@ func openOutputs(specs []outputSpec) ([]*output, error) {
 
 		switch {
 		case spec.path != "":
-			f, err := os.Create(spec.path)
+			f, err := createOutput(spec.path)
+			if err != nil && spec.auto {
+				continue // such as in a container that does not have the file
+			}
+
 			if err != nil {
 				return outs, exception.WithHint(
 					exception.CommandError("could not create output file %q: %v", spec.path, err),
@@ -350,16 +354,25 @@ func openOutputs(specs []outputSpec) ([]*output, error) {
 
 			o.file = f
 			o.w = f
-		case spec.format.isMachine():
-			o.w = os.Stdout
-		default:
+		case spec.onStderr():
 			o.w = os.Stderr
+		default:
+			o.w = os.Stdout
 		}
 
 		outs = append(outs, o)
 	}
 
 	return outs, nil
+}
+
+// createOutput opens an output file, empty unless it is the summary of a step.
+func createOutput(path string) (*os.File, error) {
+	if path == os.Getenv(summaryEnv) {
+		return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	}
+
+	return os.Create(path)
 }
 
 func closeOutputs(outs []*output) error {
@@ -390,7 +403,8 @@ func writeErrorDocuments(outs []*output, runErr error) {
 		if o.spec.format == formatJSON {
 			_ = WriteJSONError(o.w, runErr)
 		} else {
-			_ = writeSARIFError(o.w, runErr, ciBase(cwd))
+			base, _ := ciBase(cwd)
+			_ = writeSARIFError(o.w, runErr, base)
 		}
 
 		o.written = true

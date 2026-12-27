@@ -218,7 +218,7 @@ serenity config internal/api/handler.go
   <tr>
     <td><code>--max-issues n</code></td>
     <td>check</td>
-    <td>Report only the first <code>n</code> issues, by path and then by position. <code>0</code> means unlimited.</td>
+    <td>Report only the first <code>n</code> issues, by path and then by position. <code>0</code> means unlimited. The default is <code>issues.max</code>.</td>
   </tr>
   <tr>
     <td><code>--max-file-size bytes</code></td>
@@ -238,7 +238,7 @@ serenity config internal/api/handler.go
   <tr>
     <td><code>-f, --format fmt[=file]</code></td>
     <td>check</td>
-    <td>Output format: <code>pretty</code>, <code>concise</code>, <code>json</code>, <code>sarif</code> or <code>github</code>. Repeatable. See <a href="#output">Output</a>.</td>
+    <td>Output format: <code>pretty</code>, <code>concise</code>, <code>json</code>, <code>sarif</code>, <code>github</code> or <code>markdown</code>. Repeatable. See <a href="#output">Output</a>.</td>
   </tr>
   <tr>
     <td><code>--fail-on level</code></td>
@@ -291,14 +291,21 @@ serenity config internal/api/handler.go
     <td>stdout</td>
     <td>GitHub Actions annotations on the pull request diff.</td>
   </tr>
+  <tr>
+    <td><code>markdown</code></td>
+    <td>stdout</td>
+    <td>The counts and a table with a row per issue, for a comment or a page.</td>
+  </tr>
 </table>
 
 <p>
   Add <code>=file</code> to write a format to a file instead of its stream.
   At most one format can use stdout. When no <code>--format</code> is given,
   Serenity reads <code>SERENITY_FORMAT</code> (comma-separated, same syntax).
-  Colors turn off when stderr is not a terminal, and follow
-  <code>NO_COLOR</code>, <code>FORCE_COLOR</code> and <code>--no-color</code>.
+  Without that too, it writes <code>pretty</code>, plus
+  <a href="#ci">annotations and a table</a> in GitHub Actions. Colors turn off when
+  stderr is not a terminal, and follow <code>NO_COLOR</code>, <code>FORCE_COLOR</code>
+  and <code>--no-color</code>.
 </p>
 
 <p>
@@ -478,7 +485,7 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   <tr>
     <td><code>issues.max</code></td>
     <td><code>20</code></td>
-    <td>Report only the first issues. <code>0</code> means no limit.</td>
+    <td>Report only the first issues. <code>0</code> means no limit, which is the default in GitHub Actions.</td>
   </tr>
   <tr>
     <td><code>issues.failOn</code></td>
@@ -919,15 +926,21 @@ jobs:
         with:
           go-version: stable
       - run: go install github.com/serenitysz/serenity@latest
-      - run: serenity check -f github ./...
+      - run: serenity check ./...
 ```
 
 <div align="center">
 
 <p>
-  <code>-f github</code> turns each issue into an annotation on the pull
-  request. To also send results to GitHub code scanning, write SARIF in the
-  same run and upload it:
+  In GitHub Actions, <code>serenity check</code> writes all issues to the log, annotates
+  the lines of the pull request and adds a table with links to the page of the run.
+  GitHub shows up to 10 annotations of each severity for a step; the log and the table
+  have the others. With <code>-f</code> or <code>SERENITY_FORMAT</code>, it writes only the
+  formats that they name.
+</p>
+
+<p>
+  To send the results to GitHub code scanning, write SARIF in the same run and upload it:
 </p>
 
 </div>

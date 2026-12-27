@@ -71,7 +71,13 @@ func newFormat(rep *report, o *output) format {
 	case formatSARIF:
 		return sarifFormat(rep)
 	case formatGitHub:
+		if o.spec.auto {
+			return annotationsFormat(rep)
+		}
+
 		return githubFormat(rep)
+	case formatMarkdown:
+		return markdownFormat(rep, o)
 	default:
 		return prettyFormat(rep, o.spec.path != "", o.links)
 	}

@@ -34,6 +34,7 @@ func TestParseOutputs(t *testing.T) {
 			values: []string{"github,sarif=out.sarif"},
 			want:   []outputSpec{{format: formatGitHub}, {format: formatSARIF, path: "out.sarif"}},
 		},
+		{name: "markdown", values: []string{"markdown=a.md"}, want: []outputSpec{{format: formatMarkdown, path: "a.md"}}},
 		{
 			name:   "pretty on stderr next to json on stdout",
 			values: []string{"pretty", "json"},
@@ -523,7 +524,7 @@ func TestFormatsDoNotDependOnChunks(t *testing.T) {
 		issues[i].Flags = rules.IssueFixableFlag | rules.IssueFixedFlags
 	}
 
-	for _, format := range []outputFormat{formatPretty, formatConcise, formatJSON, formatSARIF, formatGitHub} {
+	for format := range outputFormat(len(formatNames)) {
 		want := writeReport(t, dir, format, slices.Chunk(issues, len(issues)))
 
 		for _, size := range []int{1, 2, 1000} {
