@@ -38,6 +38,8 @@ func Run(cmd *cobra.Command, args []string, opts *CheckOptions) error {
 	// Open every destination before linting: a bad output path fails in milliseconds, and a
 	// failed run never leaves half-written documents behind.
 	outs, err := openOutputs(specs)
+	opts.ForPeople = len(outs) == 1 && prettyOnStderr(outs)
+
 	if err == nil {
 		err = run(cmd, args, opts, outs)
 	}

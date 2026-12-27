@@ -11,7 +11,8 @@ Both are also timed, with 4 threads, like a GitHub-hosted runner, and with every
 the machine (once when that is the same). Runs alternate between the binaries so that noise
 on a shared runner hits both alike. Each round measures a cold run (empty cache: parsing and
 every rule) and a warm run (the cache answers). CPU time and peak memory come from wait4, per
-process. Timing only ever warns: shared runners are too noisy to fail on it.
+process. The startup, which every command pays, is that of serenity --version. Timing only ever
+warns: shared runners are too noisy to fail on it.
 
 Writes Markdown to $GITHUB_STEP_SUMMARY.
 """
@@ -28,6 +29,8 @@ import time
 
 SLOWER = 1.10  # warn when head needs 10% more CPU...
 NOISE = 0.15  # ...and at least this many seconds more
+STARTUPS = 200  # runs of serenity --version per binary, a few milliseconds each
+STARTUP_SLOWER = 0.3  # warn when head takes this many milliseconds more to start
 RUNNER_THREADS = 4
 EXAMPLES = 5  # added and removed diagnostics shown per rule
 MESSAGE_LIMIT = 160
@@ -153,9 +156,24 @@ def time_binaries(work, threads):
     return rows, slower
 
 
+def time_startup():
+    """Returns the table row for the startup and a warning when it is slower."""
+    samples = collections.defaultdict(list)
+    for i in range(STARTUPS):
+        for name in BINARIES if i % 2 == 0 else reversed(BINARIES):
+            begin = time.perf_counter()
+            subprocess.run([paths[name], "--version"], stdout=subprocess.DEVNULL, check=True)
+            samples[name].append((time.perf_counter() - begin) * 1000)
+
+    b, h = (statistics.median(samples[name]) for name in BINARIES)
+    row = f"| - | startup | wall (ms) | {b:.2f} | {h:.2f} | {(h - b) / b * 100:+.1f}% |"
+    return row, [f"startup {b:.2f}ms -> {h:.2f}ms"] if h - b > STARTUP_SLOWER else []
+
+
 def main():
     cpus = len(os.sched_getaffinity(0))
-    rows, slower = [], []
+    row, slower = time_startup()
+    rows = [row]
     with tempfile.TemporaryDirectory() as work:
         # Timing comes first: a child's peak memory starts at this process's own, which stays
         # small only until the diagnostics are loaded.

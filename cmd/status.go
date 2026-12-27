@@ -21,6 +21,8 @@ var statusCmd = &cobra.Command{
 			return exception.InternalError("could not read --config: %w", err)
 		}
 
+		tellsNews = true
+
 		return status.Print(path, noColor)
 	},
 }

@@ -1,6 +1,10 @@
 package render
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestSupportsHyperlinks(t *testing.T) {
 	t.Parallel()
@@ -53,5 +57,27 @@ func TestSupportsHyperlinks(t *testing.T) {
 		if got := SupportsHyperlinks(func(key string) string { return c.env[key] }); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestLink(t *testing.T) {
+	file, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	const url = "https://example.com"
+
+	t.Setenv(HyperlinksEnv, "")
+
+	if got := Link(file, "text", url); got != url {
+		t.Errorf("in a file: got %q", got)
+	}
+
+	t.Setenv(HyperlinksEnv, "1")
+
+	if got := Link(file, "text", url); got != "\x1b]8;;"+url+"\x1b\\text\x1b]8;;\x1b\\" {
+		t.Errorf("turned on: got %q", got)
 	}
 }

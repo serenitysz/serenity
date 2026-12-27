@@ -12,17 +12,8 @@ import (
 )
 
 const (
-	hyperlinksEnv = "SERENITY_HYPERLINKS"
-	editorEnv     = "SERENITY_EDITOR"
-
+	editorEnv  = "SERENITY_EDITOR"
 	editorList = "vscode, cursor, zed, idea"
-)
-
-// An OSC 8 hyperlink is linkStart, the URI, linkEnd, the text, and an empty link.
-const (
-	linkStart = "\x1b]8;;"
-	linkEnd   = "\x1b\\"
-	linkClose = linkStart + linkEnd
 )
 
 const fileScheme = "file://"
@@ -43,10 +34,10 @@ type linkStyle struct {
 // resolveLinks sets the links of the outputs that people read in a terminal. The variables are
 // checked for every run, so a typo in them is found before it matters.
 func resolveLinks(outs []*output) error {
-	override := os.Getenv(hyperlinksEnv)
+	override := os.Getenv(render.HyperlinksEnv)
 	if override != "" && override != "0" && override != "1" {
 		return exception.WithHint(
-			exception.CommandError("unknown value %q in %s", override, hyperlinksEnv),
+			exception.CommandError("unknown value %q in %s", override, render.HyperlinksEnv),
 			"use 0 or 1, or unset it to detect the terminal",
 		)
 	}
@@ -120,7 +111,7 @@ func (l *links) openPath(buf []byte, path string, line, column int) []byte {
 
 	if len(l.start) == 0 || path != l.path {
 		l.path = path
-		l.start = l.style.appendPath(append(l.start[:0], linkStart...), l.base, path)
+		l.start = l.style.appendPath(append(l.start[:0], render.LinkStart...), l.base, path)
 	}
 
 	buf = append(buf, l.start...)
@@ -132,7 +123,7 @@ func (l *links) openPath(buf []byte, path string, line, column int) []byte {
 		buf = strconv.AppendInt(buf, int64(column), 10)
 	}
 
-	return append(buf, linkEnd...)
+	return append(buf, render.LinkEnd...)
 }
 
 // openRule starts a link to the documentation of a rule.
@@ -141,10 +132,10 @@ func (l *links) openRule(buf []byte, rule *ruleOutput) []byte {
 		return buf
 	}
 
-	buf = append(buf, linkStart...)
+	buf = append(buf, render.LinkStart...)
 	buf = append(buf, rule.docs...)
 
-	return append(buf, linkEnd...)
+	return append(buf, render.LinkEnd...)
 }
 
 func (l *links) close(buf []byte) []byte {
@@ -152,7 +143,7 @@ func (l *links) close(buf []byte) []byte {
 		return buf
 	}
 
-	return append(buf, linkClose...)
+	return append(buf, render.LinkClose...)
 }
 
 func (s *linkStyle) appendPath(buf []byte, base, path string) []byte {

@@ -1,7 +1,9 @@
 package version
 
-// Current commit hash of the CLI
-var Commit = "dirty"
+// Commit is the commit that a release was built from.
+var Commit = sourceCommit
+
+const sourceCommit = "dirty"
 
 // Current version of the CLI
 var Version string = "1.0.0"

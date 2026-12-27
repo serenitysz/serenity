@@ -6,12 +6,16 @@ import (
 	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/render"
+	"github.com/serenitysz/serenity/internal/update"
 	"github.com/serenitysz/serenity/internal/version"
 	"github.com/spf13/cobra"
 )
 
 // started is set once the command line is known to be valid and its command runs.
 var started bool
+
+// tellsNews is set by the commands that end with a notice when there is a newer version.
+var tellsNews bool
 
 var rootCmd = &cobra.Command{
 	SilenceUsage:  true,
@@ -43,6 +47,10 @@ func Exec() {
 	noColor, _ := rootCmd.PersistentFlags().GetBool("no-color")
 
 	exception.Write(os.Stderr, err, noColor)
+
+	if tellsNews {
+		update.Notify()
+	}
 
 	os.Exit(exception.ExitCode(err))
 }

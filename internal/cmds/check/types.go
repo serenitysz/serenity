@@ -7,4 +7,6 @@ type CheckOptions struct {
 	ConfigPath  string
 	FailOn      string
 	Formats     []string
+	// ForPeople is set by Run when the only output is the pretty one, on the terminal.
+	ForPeople bool
 }

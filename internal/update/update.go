@@ -1,0 +1,133 @@
+// Package update replaces the running binary with another release, and tells of new ones.
+package update
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"runtime"
+
+	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/render"
+	"github.com/serenitysz/serenity/internal/version"
+)
+
+// Run puts a release, or the latest one with "", in the place of the running binary. With check it
+// only tells whether there is a newer one. A binary that Homebrew or the go command installed is
+// theirs to replace: the error has the command.
+func Run(ctx context.Context, wanted string, check bool) error {
+	exe, kind, err := findInstall()
+	if err != nil {
+		return exception.InternalError("could not find the running binary: %w", err)
+	}
+
+	if kind == fromSource {
+		return refuseSource(check)
+	}
+
+	to, err := findTarget(ctx, wanted)
+	if err != nil || to == "" {
+		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+	}
+
+	stdout.title(stdout.paint(version.Version, render.Gray), "→", stdout.paint(to, render.Green))
+
+	if kind == fromRelease && !check {
+		return installRelease(ctx, exe, to)
+	}
+
+	stdout.describe(ctx, to)
+
+	if check {
+		fmt.Printf("Run %s to install it.\n", stdout.paint(kind.command(""), render.Bold))
+		return nil
+	}
+
+	return managedError(kind, wanted, to)
+}
+
+// refuseSource tells how to get a release in the place of a binary built from source. That is an
+// error for an update, and the answer of a check.
+func refuseSource(check bool) error {
+	s := screen{os.Stderr}
+	if check {
+		s = stdout
+	}
+
+	s.title("• built from source" + s.paint(builtAt(), render.Gray))
+	fmt.Fprintln(s)
+
+	if check {
+		fromSourceError.WriteCLI(s.File, false)
+		return nil
+	}
+
+	return fromSourceError
+}
+
+// findTarget returns the version to install: wanted, or the latest one with "". When there is
+// nothing to install it returns "", and says why.
+func findTarget(ctx context.Context, wanted string) (string, error) {
+	if wanted != "" {
+		to, ok := parseVersion(wanted)
+		if !ok {
+			return "", exception.WithHint(exception.CommandError("%q is not a version", wanted), "write one such as v0.3.1")
+		}
+
+		if to == version.Version {
+			stdout.done("Serenity %s is already installed", to)
+			return "", nil
+		}
+
+		return to, nil
+	}
+
+	latest, err := latestRelease(ctx)
+
+	switch {
+	case err != nil:
+		return "", exception.InternalError("could not look for a new version: %w", err)
+	case latest == "":
+		stdout.title(stdout.paint(version.Version, render.Gray), "• no version has been released yet")
+		return "", nil
+	case !isNewer(latest):
+		stdout.done("Serenity %s is up to date", version.Version)
+		return "", nil
+	}
+
+	return latest, nil
+}
+
+func isNewer(v string) bool { return compareVersions(v, version.Version) > 0 }
+
+func installRelease(ctx context.Context, exe, to string) error {
+	data, err := download(ctx, to)
+	if errors.Is(err, errNotFound) {
+		return exception.WithHint(
+			exception.CommandError("there is no Serenity %s for %s/%s", to, runtime.GOOS, runtime.GOARCH),
+			"the versions are in "+releasesURL,
+		)
+	}
+
+	if err != nil {
+		return exception.InternalError("could not download Serenity %s: %w", to, err)
+	}
+
+	stdout.describe(ctx, to)
+	stdout.done("the archive has the checksum of the release")
+
+	if err := replace(exe, data); err != nil {
+		err = exception.InternalError("could not replace %s: %w", exe, err)
+		if errors.Is(err, fs.ErrPermission) {
+			err = exception.WithHint(err, "run it as a user that can write there")
+		}
+
+		return err // @serenity-ignore error-not-wrapped: wrapped above
+	}
+
+	stdout.done("replaced %s", exe)
+
+	return nil
+}

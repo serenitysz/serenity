@@ -29,7 +29,10 @@ Exit codes:
 
 			opts.ConfigPath, _ = cmd.Flags().GetString("config")
 
-			return check.Run(cmd, args, opts)
+			err := check.Run(cmd, args, opts)
+			tellsNews = opts.ForPeople
+
+			return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 		},
 	}
 
