@@ -25,26 +25,32 @@ type cachedIssues struct {
 func (l *Linter) openPackage(
 	job *packageJob, files []string, first *firstIssues, dst []rules.Issue,
 ) (p *pkg, hit *cachedIssues) {
-	p = newPackage(job, files)
-	p.first = first
+	var (
+		inputs []packageInput
+		issues []rules.Issue
+		ok     bool
+	)
 
-	if !l.Cache.enabledForRun() {
-		return p, nil
+	if l.Cache.enabledForRun() {
+		var err error
+		if inputs, err = probePackageInputs(files); err != nil {
+			inputs = nil // linting the file says why it cannot be read
+		} else {
+			issues, ok = l.Cache.load(job.path, inputs, dst)
+		}
 	}
 
-	inputs, err := probePackageInputs(files)
-	if err != nil {
-		return p, nil // linting the file says why it cannot be read
-	}
-
-	issues, ok := l.Cache.load(job.path, inputs, dst)
 	if ok && !(l.mutating && slices.ContainsFunc(issues, l.fixes)) {
 		first.addAll(issues)
 		return nil, &cachedIssues{issues: issues, suppressed: suppressedIn(inputs)}
 	}
 
-	p.inputs, p.known = inputs, ok
-	p.largestFirst()
+	p = newPackage(job, files)
+	p.first, p.inputs, p.known = first, inputs, ok
+
+	if inputs != nil {
+		p.largestFirst()
+	}
 
 	if ok {
 		// The fixes are for these issues, so the files are not linted to find them again.

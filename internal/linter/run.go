@@ -22,6 +22,9 @@ const (
 	// maxPendingIssues is how many rendered issues may wait for a slow package or a slow reader
 	// before the walker stops handing out work. It bounds the memory of the output.
 	maxPendingIssues = 64 << 10
+	// maxPendingCached is maxPendingIssues when the cache has the issues: no package is slow then,
+	// and all that waits is output.
+	maxPendingCached = 32 << 10
 	// issuesPerChunk makes a chunk about 200 KB of output: large writes, and buffers that fit a
 	// core's cache.
 	issuesPerChunk = 1024
@@ -74,6 +77,8 @@ type run struct {
 	mu      sync.Mutex
 	settled sync.Cond // signaled when pending drops or the run stops
 	pending int       // issues rendered and not yet written
+
+	maxPending int
 }
 
 // packageJob is one package to lint, or a file linted alone.
@@ -149,6 +154,11 @@ func (l *Linter) newRun(workers, limit int) *run {
 	}
 	r.open.Store(1)
 	r.settled.L = &r.mu
+	r.maxPending = maxPendingIssues
+
+	if l.Cache.filled() {
+		r.maxPending = maxPendingCached
+	}
 
 	return r
 }
@@ -536,7 +546,7 @@ func (r *run) send(job *packageJob, index int) {
 	if index == 0 {
 		// The writer never waits for a package that is not handed out, so pending always drops.
 		r.mu.Lock()
-		for r.pending > maxPendingIssues && !r.l.mutating && !r.first.stopped() {
+		for r.pending > r.maxPending && !r.l.mutating && !r.first.stopped() {
 			r.settled.Wait()
 		}
 		r.mu.Unlock()
