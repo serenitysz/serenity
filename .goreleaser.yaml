@@ -3,10 +3,6 @@ version: 2
 
 project_name: serenity
 
-before:
-  hooks:
-    - go mod tidy
-
 builds:
   - env:
       - CGO_ENABLED=0
@@ -33,7 +29,7 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    # serenity update looks for these names: keep them stable.
+    # serenity update and the GitHub Action look for these names: keep them stable.
     name_template: >-
       {{ .ProjectName }}_
       {{- .Os }}_
@@ -48,6 +44,16 @@ snapshot:
 changelog:
   sort: asc
   filters:
-    exclude:
-      - '^docs:'
-      - '^test:'
+    include: ['^feat', '^fix', '^perf']
+  groups:
+    - { title: Features, regexp: '^feat', order: 0 }
+    - { title: Fixes, regexp: '^fix', order: 1 }
+    - { title: Performance, regexp: '^perf', order: 2 }
+
+release:
+  # The workflow publishes it once the files have their provenance: a published release is final.
+  draft: true
+  replace_existing_draft: true
+  # A version with a dash, such as 0.1.0-alpha.1, is not the latest one for anybody.
+  prerelease: auto
+  header: "{{ if .Prerelease }}A build for tests: the rules, the config and the output can still change.{{ end }}"
