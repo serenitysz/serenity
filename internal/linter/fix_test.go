@@ -300,13 +300,27 @@ func TestWrite_LeavesAFileThatChangedMeanwhile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := writeFixed([]string{path}, []*fixed{{original: []byte("read"), src: []byte("fixed")}})
+	p := &pkg{files: []*file{{path: path, src: []byte("fixed"), fix: &fixedFile{original: []byte("read")}}}}
+
+	err := p.writeFixes()
 	if err == nil || !strings.Contains(err.Error(), "changed while it was being fixed") {
 		t.Errorf("got %v", err)
 	}
 
 	if got, _ := os.ReadFile(path); string(got) != "edited" {
 		t.Errorf("the file now has %q", got)
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.writeFixes(); err == nil {
+		t.Error("no error for a file that is gone")
+	}
+
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("a file that was removed is back: %v", err)
 	}
 }
 

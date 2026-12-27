@@ -369,3 +369,20 @@ func TestGitHubPathsFollowASymlinkedWorkspace(t *testing.T) {
 		t.Fatalf("expected workspace-relative annotation paths:\n%s", gh)
 	}
 }
+
+// A file that does not parse has no syntax tree, but its text is there to show.
+func TestParseErrorsShowTheirLine(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.go"), "package a\n\nfunc F() {\n\tx := (1\n}\n")
+	writeFile(t, filepath.Join(dir, "b.go"), "package a\n")
+
+	stdout, stderr, _ := runCheck(t, dir, &CheckOptions{Formats: []string{"json", "pretty"}})
+
+	if !strings.Contains(stdout, `"source":"\tx := (1"`) {
+		t.Errorf("no source in the JSON:\n%s", stdout)
+	}
+
+	if !strings.Contains(stderr, "x := (1") {
+		t.Errorf("no line in the pretty output:\n%s", stderr)
+	}
+}

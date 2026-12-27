@@ -1,7 +1,6 @@
 package linter
 
 import (
-	"bytes"
 	"go/ast"
 	"go/build"
 	"go/parser"
@@ -142,10 +141,8 @@ func TestSourcesHaveEveryLine(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := New(magicNumbersConfig(false), Options{})
 
-			pkg, issues := l.parseSources([]string{"a.go"}, [][]byte{[]byte(src)}, nil)
-			if len(issues) > 0 {
-				t.Fatalf("does not parse: %+v", issues)
-			}
+			p := packageOf([]string{"a.go"}, [][]byte{[]byte(src)})
+			lintAll(t, l, p)
 
 			want := []int{0}
 			for i := range src {
@@ -154,12 +151,12 @@ func TestSourcesHaveEveryLine(t *testing.T) {
 				}
 			}
 
-			got := pkg.sources().Find("a.go")
-			if got == nil || !slices.Equal(got.Lines, want) || !bytes.Equal(got.Data, []byte(src)) {
-				t.Fatalf("got %+v, want lines %v", got, want)
+			if got := p.files[0].lines; !slices.Equal(got, want) {
+				t.Fatalf("got %v, want lines %v", got, want)
 			}
 
-			if pkg.sources().Find("b.go") != nil {
+			sources := Sources{{Path: "a.go"}, {Path: "c.go"}}
+			if got := sources.Find("c.go"); got != &sources[1] || sources.Find("b.go") != nil {
 				t.Fatal("found a file that is not there")
 			}
 		})

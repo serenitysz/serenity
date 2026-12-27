@@ -120,7 +120,7 @@ func (r *typeReader) result(stack []ast.Node, call *ast.CallExpr) ast.Expr {
 		return nil
 	}
 
-	for _, file := range r.runner.Package {
+	for file := range r.runner.FilesDeclaring(fn.Name) {
 		for _, decl := range file.Decls {
 			f, ok := decl.(*ast.FuncDecl)
 			if !ok || f.Recv != nil || f.Name.Name != fn.Name {
@@ -190,7 +190,7 @@ func (r *typeReader) field(typ ast.Expr, name string) ast.Expr {
 }
 
 func (r *typeReader) packageVar(name string) ast.Expr {
-	for _, file := range r.runner.Package {
+	for file := range r.runner.FilesDeclaring(name) {
 		if d := declarationInFile(file, name); d != nil {
 			return d.typ
 		}
@@ -208,7 +208,7 @@ func (r *typeReader) underlying(typ ast.Expr) ast.Expr {
 		}
 
 		id, ok := typ.(*ast.Ident)
-		if !ok {
+		if !ok || rules.IsBasicType(id.Name) {
 			return typ
 		}
 
@@ -228,7 +228,7 @@ func (r *typeReader) underlying(typ ast.Expr) ast.Expr {
 }
 
 func (r *typeReader) typeSpec(name string) *ast.TypeSpec {
-	for _, file := range r.runner.Package {
+	for file := range r.runner.FilesDeclaring(name) {
 		for _, decl := range file.Decls {
 			gen, ok := decl.(*ast.GenDecl)
 			if !ok {

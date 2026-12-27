@@ -42,8 +42,7 @@ type cacheStore struct {
 	// path names the index after the project and its config, so configs do not evict each other.
 	path string
 	// build identifies the executable. Another one may have other rules, so it starts over.
-	build    string
-	mutating bool
+	build string
 	// settledBefore: the stamps of files changed since, in Unix nanoseconds, are not stored.
 	settledBefore int64
 
@@ -86,14 +85,12 @@ type cacheDecoder struct {
 	data []byte
 	off  int
 	err  error
-	// fixes is set to read the edits of the issues, which only a run that writes needs. edits has
-	// those read so far, and size is that of the file they are for.
-	fixes bool
+	// edits are those read so far, and size is that of the file they are for.
 	edits []*rules.Edit
 	size  uint64
 }
 
-func newCacheStore(cfg *rules.LinterOptions, mutating bool) *cacheStore {
+func newCacheStore(cfg *rules.LinterOptions) *cacheStore {
 	if cfg == nil {
 		return &cacheStore{}
 	}
@@ -109,10 +106,9 @@ func newCacheStore(cfg *rules.LinterOptions, mutating bool) *cacheStore {
 	}
 
 	return &cacheStore{
-		enabled:  true,
-		path:     filepath.Join(dir, cacheConfigHash(cfg)+cacheIndexExt),
-		build:    version.Version + ":" + binaryIdentity(),
-		mutating: mutating,
+		enabled: true,
+		path:    filepath.Join(dir, cacheConfigHash(cfg)+cacheIndexExt),
+		build:   version.Version + ":" + binaryIdentity(),
 
 		settledBefore: time.Now().Add(-racyWindow).UnixNano(),
 	}
@@ -231,31 +227,33 @@ func (c *cacheStore) close() error {
 }
 
 // load appends the stored issues of key to dst when its files are still the ones in inputs, which
-// get the number of issues that their comments suppress.
-func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) (issues []rules.Issue, ok bool) {
+// get the number of issues that their comments suppress. others are the files that the issues also
+// depend on, nil when they do not.
+func (c *cacheStore) load(
+	key string, inputs []packageInput, dst []rules.Issue,
+) (issues []rules.Issue, others *otherFiles, ok bool) {
 	i, found := slices.BinarySearchFunc(c.entries, key, func(e cacheEntry, key string) int {
 		return strings.Compare(e.key, key)
 	})
 	if !found {
-		return dst, false
+		return dst, nil, false
 	}
 
-	dec := cacheDecoder{data: c.entries[i].body, fixes: c.mutating}
+	dec := cacheDecoder{data: c.entries[i].body}
 
 	if dec.takeUvarint() != uint64(len(inputs)) {
-		return dst, false
+		return dst, nil, false
 	}
 
 	for i := range inputs {
 		cached := dec.takeInput()
 		if dec.err != nil || !checkCachedInput(&inputs[i], &cached) {
-			return dst, false
+			return dst, nil, false
 		}
 	}
 
-	others, ok := dec.takeOthers(inputs)
-	if !ok {
-		return dst, false
+	if others, ok = dec.takeOthers(inputs); !ok {
+		return dst, nil, false
 	}
 
 	encoded := dec.data[dec.off:]
@@ -267,7 +265,7 @@ func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) 
 
 	// An issue takes at least a byte per field: a larger count is damage.
 	if total < 0 || total > len(encoded) {
-		return dst, false
+		return dst, nil, false
 	}
 
 	issues = slices.Grow(dst, total)
@@ -279,7 +277,7 @@ func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) 
 		for range inputs[i].Issues {
 			line = dec.takeIssue(&issues, inputs[i].Path, line)
 			if dec.err != nil {
-				return dst, false
+				return dst, nil, false
 			}
 		}
 	}
@@ -288,7 +286,7 @@ func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) 
 		c.put(key, append(c.encodeInputs(inputs, others, len(encoded)), encoded...))
 	}
 
-	return issues, true
+	return issues, others, true
 }
 
 // hasNewStamps reports whether one of the files was read and is unchanged: storing its new
@@ -303,47 +301,39 @@ func (c *cacheStore) hasNewStamps(inputs []packageInput) bool {
 	return false
 }
 
-// save stores the issues of a package, sorted in the order of its files. others are the files that
-// they also depend on, nil when they were not needed.
-func (c *cacheStore) save(key string, inputs []packageInput, issues []rules.Issue, others *otherFiles) {
-	next := 0
+// save stores the issues of each file of a package. others are the files that they also depend on,
+// nil when they were not needed.
+func (c *cacheStore) save(key string, inputs []packageInput, issues [][]rules.Issue, others *otherFiles) {
+	total := 0
 
 	for i := range inputs {
-		from := next
-		for next < len(issues) && issues[next].Path == inputs[i].Path {
-			next++
-		}
-
-		inputs[i].Issues = next - from
+		inputs[i].Issues = len(issues[i])
+		total += len(issues[i])
 	}
 
-	if next < len(issues) {
-		return // an issue outside the inputs: the entry could not hold it
-	}
+	buf := c.encodeInputs(inputs, others, total*cacheIssueSizeHint)
 
-	buf := c.encodeInputs(inputs, others, len(issues)*cacheIssueSizeHint)
-	line := uint32(0)
+	edits := editEncoder{}
 
-	var fixes fixEncoder
+	for _, issues := range issues {
+		line := uint32(0)
 
-	for i := range issues {
-		issue := &issues[i]
-		if i == 0 || issue.Path != issues[i-1].Path {
-			line = 0
-		}
+		for i := range issues {
+			issue := &issues[i]
 
-		buf = binary.AppendUvarint(buf, uint64(issue.Line-line))
-		buf = binary.AppendUvarint(buf, uint64(issue.Column))
-		buf = binary.AppendUvarint(buf, uint64(issue.ID))
-		buf = append(buf, issue.Flags, byte(issue.Severity))
-		buf = binary.AppendUvarint(buf, uint64(issue.ArgInt1))
-		buf = binary.AppendUvarint(buf, uint64(issue.ArgInt2))
-		buf = binary.AppendUvarint(buf, uint64(issue.EndColumn))
-		buf = appendString(buf, issue.ArgStr1)
-		line = issue.Line
+			buf = binary.AppendUvarint(buf, uint64(issue.Line-line))
+			buf = binary.AppendUvarint(buf, uint64(issue.Column))
+			buf = binary.AppendUvarint(buf, uint64(issue.ID))
+			buf = append(buf, issue.Flags, byte(issue.Severity))
+			buf = binary.AppendUvarint(buf, uint64(issue.ArgInt1))
+			buf = binary.AppendUvarint(buf, uint64(issue.ArgInt2))
+			buf = binary.AppendUvarint(buf, uint64(issue.EndColumn))
+			buf = appendString(buf, issue.ArgStr1)
+			line = issue.Line
 
-		if issue.IsFixable() {
-			buf = appendString(buf, fixes.encode(issue.Fix))
+			if issue.IsFixable() {
+				buf = edits.append(buf, issue.Fix)
+			}
 		}
 	}
 

@@ -1,6 +1,10 @@
 package linter
 
-import "go/ast"
+import (
+	"go/ast"
+
+	"github.com/serenitysz/serenity/internal/rules"
+)
 
 // maxTypeHops is how many declarations isInterfaceType follows: type A B, type B any. It also
 // ends the walk of a cycle, which does not compile but parses.
@@ -9,17 +13,17 @@ const maxTypeHops = 8
 // isInterfaceType reports whether typ is an interface: any, interface{}, or a type of the
 // package declared as one. A type of another package counts as one that is not, since such a
 // type rarely is an interface that can hold a literal.
-func isInterfaceType(files []*ast.File, typ ast.Expr) bool {
+func isInterfaceType(runner *rules.Runner, typ ast.Expr) bool {
 	for range maxTypeHops {
 		switch t := ast.Unparen(typ).(type) {
 		case *ast.InterfaceType:
 			return true
 		case *ast.Ident:
-			if isBasicType(t.Name) {
+			if rules.IsBasicType(t.Name) {
 				return false
 			}
 
-			decl := findType(files, t.Name)
+			decl := findType(runner, t.Name)
 			if decl == nil {
 				return t.Name == "any"
 			}
@@ -33,19 +37,8 @@ func isInterfaceType(files []*ast.File, typ ast.Expr) bool {
 	return false
 }
 
-// isBasicType names the usual types of a literal, which need no search of the package.
-func isBasicType(name string) bool {
-	switch name {
-	case "string", "bool", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32",
-		"uint64", "uintptr", "byte", "rune", "float32", "float64", "complex64", "complex128":
-		return true
-	}
-
-	return false
-}
-
-func findType(files []*ast.File, name string) *ast.TypeSpec {
-	for _, file := range files {
+func findType(runner *rules.Runner, name string) *ast.TypeSpec {
+	for file := range runner.FilesDeclaring(name) {
 		for _, decl := range file.Decls {
 			gen, ok := decl.(*ast.GenDecl)
 			if !ok {

@@ -58,7 +58,8 @@ type analyzeBenchmarkScenario struct {
 
 type analyzeFixture struct {
 	linter    *Linter
-	params    AnalysisParams
+	paths     []string
+	srcs      [][]byte
 	fileCount int
 	byteCount int64
 }
@@ -268,12 +269,19 @@ func BenchmarkCacheMatrix(b *testing.B) {
 
 	work := benchmarkWork{bytes: fixture.byteCount, files: len(fixture.loadedInputs), packages: 1, issues: len(fixture.issues)}
 
+	paths := make([]string, len(fixture.loadedInputs))
+	for i := range paths {
+		paths[i] = fixture.loadedInputs[i].Path
+	}
+
+	perFile := issuesByFile(paths, fixture.issues)
+
 	b.Run("save", func(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
 			fixture.store.saved = nil
-			fixture.store.save(fixture.key, fixture.loadedInputs, fixture.issues, nil)
+			fixture.store.save(fixture.key, fixture.loadedInputs, perFile, nil)
 		}
 
 		reportBenchmarkMetrics(b, work)
@@ -286,7 +294,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 
 		for b.Loop() {
 			var ok bool
-			if issues, ok = fixture.store.load(fixture.key, clonePackageInputs(fixture.probedInputs), issues[:0]); !ok {
+			if issues, _, ok = fixture.store.load(fixture.key, clonePackageInputs(fixture.probedInputs), issues[:0]); !ok {
 				b.Fatal("expected cache hit")
 			}
 		}
@@ -418,32 +426,20 @@ func prepareAnalyzeFixture(b *testing.B, spec benchmarkCorpusSpec, scenario anal
 	cfg := newBenchmarkConfig(scenario.ruleMode, 1, false)
 	l := New(cfg, Options{MaxIssues: scenario.maxIssues})
 
-	inputs, err := loadPackageInputs(corpus.packageFiles[0])
-	if err != nil {
-		b.Fatalf("loadPackageInputs failed: %v", err)
+	fixture := analyzeFixture{linter: l, paths: corpus.packageFiles[0]}
+
+	for _, path := range fixture.paths {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			b.Fatal(err)
+		}
+
+		fixture.srcs = append(fixture.srcs, src)
+		fixture.fileCount++
+		fixture.byteCount += int64(len(src))
 	}
 
-	pkg, parseIssues := l.parsePackageInputs(inputs, nil)
-	if len(parseIssues) > 0 {
-		b.Fatal("expected benchmark package to parse without errors")
-	}
-
-	params := AnalysisParams{
-		parsedPackage: pkg,
-		rules:         l.ActiveRules,
-	}
-
-	byteCount := int64(0)
-	for _, input := range inputs {
-		byteCount += int64(len(input.Src))
-	}
-
-	return analyzeFixture{
-		linter:    l,
-		params:    params,
-		fileCount: len(pkg.pkgFiles),
-		byteCount: byteCount,
-	}
+	return fixture
 }
 
 func runAnalyzeBenchmark(b *testing.B, fixture analyzeFixture, maxIssues int) {
@@ -454,13 +450,12 @@ func runAnalyzeBenchmark(b *testing.B, fixture analyzeFixture, maxIssues int) {
 
 	expectedIssues := -1
 	for range b.N {
-		params := fixture.params
+		p := packageOf(fixture.paths, fixture.srcs)
 		if maxIssues > 0 {
-			params.first = newFirstIssues(maxIssues)
+			p.first = newFirstIssues(maxIssues)
 		}
 
-		params.candidates = fixture.linter.buildConstCandidates(params)
-		issues := fixture.linter.Analyze(params, nil)
+		issues := lintAll(b, fixture.linter, p)
 
 		if maxIssues > 0 {
 			issues = issues[:min(len(issues), maxIssues)]
@@ -495,18 +490,18 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 		b.Fatalf("loadPackageInputs failed: %v", err)
 	}
 
-	pkg, parseIssues := l.parsePackageInputs(loadedInputs, nil)
-	if len(parseIssues) > 0 {
-		b.Fatal("expected cache benchmark package to parse without errors")
+	srcs := make([][]byte, len(loadedInputs))
+	for i := range loadedInputs {
+		srcs[i] = loadedInputs[i].Src
 	}
 
-	issues := l.analyzePackage(&pkg, nil, nil)
+	issues := lintAll(b, l, packageOf(corpus.packageFiles[0], srcs))
 	if len(issues) == 0 {
 		b.Fatal("expected cache fixture to produce issues")
 	}
 
 	key := filepath.Dir(loadedInputs[0].Path)
-	l.Cache.save(key, loadedInputs, issues, nil)
+	l.Cache.save(key, loadedInputs, issuesByFile(corpus.packageFiles[0], issues), nil)
 
 	if err := l.Cache.close(); err != nil {
 		b.Fatal(err)

@@ -2,101 +2,125 @@ package linter
 
 import (
 	"go/ast"
+	"go/token"
 	"slices"
 	"sync"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// Analyze runs the rules on the files of one package, without fixes, and returns their issues
-// in file order, in the memory of dst when they fit. It counts them in params.first and skips
-// the files that one excludes.
-func (l *Linter) Analyze(params AnalysisParams, dst []rules.Issue) []rules.Issue {
-	n := len(params.pkgFiles)
-	size := func(i int) int { return len(params.pkgSrcs[i]) }
-
-	if !l.splits(n, size) {
-		for i, path := range params.pkgPaths {
-			if params.first.excludes(path) {
-				continue
-			}
-
-			start := len(dst)
-			dst = l.analyzeFile(params, i, dst)
-			params.first.add(path, len(dst)-start)
-		}
-
-		return dst
-	}
-
-	results := make([][]rules.Issue, n)
-	buffers := make([]*[]rules.Issue, n)
-
-	l.forEachLargestFirst(n, size, func(i int) {
-		if !params.first.excludes(params.pkgPaths[i]) {
-			buffers[i] = issueBuffers.Get().(*[]rules.Issue)
-			results[i] = l.analyzeFile(params, i, (*buffers[i])[:0])
-		}
-
-		// Added file by file, not at the end: each one can already exclude the files after it.
-		params.first.add(params.pkgPaths[i], len(results[i]))
-	})
-
-	total := 0
-	for _, issues := range results {
-		total += len(issues)
-	}
-
-	dst = slices.Grow(dst, total)
-
-	for i, issues := range results {
-		dst = append(dst, issues...)
-
-		if buffers[i] != nil {
-			*buffers[i] = issues
-			issueBuffers.Put(buffers[i])
-		}
-	}
-
-	return dst
-}
-
-// issueBuffers holds the lists that the files of a large package collect their issues in.
+// issueBuffers holds the lists that the files collect their issues in.
 var issueBuffers = sync.Pool{New: func() any { return new([]rules.Issue) }}
 
-// analyzeFile runs the rules on one file, applies its suppressions and appends its issues,
-// sorted by position, to issues.
-func (l *Linter) analyzeFile(params AnalysisParams, i int, issues []rules.Issue) []rules.Issue {
-	file := params.pkgFiles[i]
-	filePath := params.pkgPaths[i]
-	suppressions := params.pkgSups[i]
-	before := len(issues)
+// lintFile lints file i of p, unless the output no longer needs it.
+func (l *Linter) lintFile(p *pkg, i int) {
+	f := p.files[i]
+	if p.skips(f) {
+		return
+	}
+
+	if !l.read(p, i) {
+		if f.err != nil {
+			f.fail(p, f.err)
+		}
+
+		return
+	}
+
+	// A set of its own: a shared one takes a lock, and a search, for every position.
+	fset := token.NewFileSet()
+
+	tree, err := l.parseFile(fset, f.path, f.src)
+	if err != nil {
+		f.fail(p, err)
+		return
+	}
+
+	l.lintTree(p, i, fset, tree)
+}
+
+func (f *file) fail(p *pkg, err error) {
+	f.broken = true
+	f.issues = rules.ParseErrorIssues(f.path, err)
+	p.first.add(f.path, len(f.issues))
+}
+
+// lintTree runs the rules on the syntax tree of file i, without keeping any of it.
+func (l *Linter) lintTree(p *pkg, i int, fset *token.FileSet, tree *ast.File) {
+	f := p.files[i]
+	buffer := issueBuffers.Get().(*[]rules.Issue)
+	issues := (*buffer)[:0]
+
+	f.linted = true
+	f.lines = fset.File(tree.Package).Lines()
+	f.suppressions = rules.ParseSuppressions(tree, fset, f.src)
+	f.fixesNothing = l.lintGenerated && ast.IsGenerated(tree)
 
 	runner := rules.Runner{
-		File:            file,
-		Src:             params.pkgSrcs[i],
-		Package:         params.pkgFiles,
-		Fset:            params.fset,
-		Cfg:             l.Config,
-		Issues:          &issues,
-		ConstCandidates: params.candidates,
-		Suppressions:    suppressions,
+		File:         tree,
+		Src:          f.src,
+		Declaring:    l.declaring(p, i, tree),
+		Fset:         fset,
+		Cfg:          l.Config,
+		Issues:       &issues,
+		Suppressions: f.suppressions,
 	}
 
-	l.runFile(&runner, file, params.rules.ForFile(filePath))
+	var waiting []packageCandidate
+	if l.ActiveRules.NeedsConstAnalysis {
+		runner.ConstCandidates, waiting = fileCandidates(&runner)
+		f.importsUnsafe = importsUnsafe(tree)
 
-	if suppressions != nil {
-		rules.SortByPosition(issues[before:])
-		issues = append(issues[:before], suppressions.Apply(filePath, issues[before:])...)
+		if len(p.files) > 1 {
+			f.keepDecls(tree)
+		}
 	}
 
-	if l.lintGenerated && ast.IsGenerated(file) {
-		withholdFixes(issues[before:])
+	l.runFile(&runner, tree, l.ActiveRules.ForFile(f.path))
+
+	f.found, f.waiting = nil, withIssue(waiting, issues)
+	if len(f.waiting) > 0 {
+		f.found = slices.Clone(issues)
+	} else {
+		f.settle(issues)
+		p.first.add(f.path, len(f.issues))
 	}
 
-	rules.SortByPosition(issues[before:])
+	*buffer = issues
+	issueBuffers.Put(buffer)
+}
 
-	return issues
+// settle sets the issues of the file from those that the rules found. It keeps no reference to
+// found.
+func (f *file) settle(found []rules.Issue) {
+	rules.SortByPosition(found)
+
+	f.suppressed = 0
+
+	if f.suppressions != nil {
+		found = f.suppressions.Apply(f.path, found)
+		f.suppressed = f.suppressions.Hidden
+		rules.SortByPosition(found)
+	}
+
+	if f.fixesNothing {
+		withholdFixes(found)
+	}
+
+	f.issues = append(make([]rules.Issue, 0, len(found)), found...)
+}
+
+// keepDecls keeps what excerpt needs to find a declaration again.
+func (f *file) keepDecls(tree *ast.File) {
+	f.decls = make([]span32, 0, len(tree.Decls))
+
+	for _, decl := range tree.Decls {
+		if gen, ok := decl.(*ast.GenDecl); ok && gen.Tok == token.IMPORT {
+			continue
+		}
+
+		f.decls = append(f.decls, span32{uint32(decl.Pos() - tree.FileStart), uint32(decl.End() - tree.FileStart)})
+	}
 }
 
 // withholdFixes marks the issues of a generated file as not fixable: whatever generates the

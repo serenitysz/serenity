@@ -1,8 +1,9 @@
 // Package gcpolicy tunes the garbage collector for a lint run.
 //
 // A check is a short batch job that allocates a lot and keeps little: with the default GOGC
-// of 100 the collector runs often and takes a large share of the CPU. Collecting at 5x the
-// live heap instead of 2x cuts that share, and a soft memory limit at half the memory
+// of 100 the collector runs often and takes a large share of the CPU. Collecting at 3x the
+// live heap instead of 2x cuts that share. More would only take memory: the live heap is small, a
+// few files for each worker, so a collection is cheap. A soft memory limit at half the memory
 // available brings the default behavior back before the process gets close to swapping. The
 // limit is never below what the default would use for a heap that fits in memory, so a huge
 // repository is not slower than with the defaults.
@@ -15,7 +16,7 @@ import (
 )
 
 const (
-	percent = 400
+	percent = 200
 	// memoryShare: the run may use 1/memoryShare of the memory available.
 	memoryShare = 2
 	// firstCollection is the memory in use at which the first collection starts. Most runs

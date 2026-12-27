@@ -148,12 +148,16 @@ func isProperName(word string) bool {
 
 // declaredInPackage reports whether the package has a declaration, or a method, called name.
 func declaredInPackage(runner *rules.Runner, name string) bool {
-	return slices.ContainsFunc(runner.Package, func(file *ast.File) bool {
-		return declaresTopLevel(file, name) || slices.ContainsFunc(file.Decls, func(decl ast.Decl) bool {
+	for file := range runner.FilesDeclaring(name) {
+		if declaresTopLevel(file, name) || slices.ContainsFunc(file.Decls, func(decl ast.Decl) bool {
 			fn, ok := decl.(*ast.FuncDecl)
 			return ok && fn.Name.Name == name
-		})
-	})
+		}) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // declaresTopLevel reports whether the file declares name at package level.

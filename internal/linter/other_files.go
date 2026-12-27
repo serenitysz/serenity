@@ -1,7 +1,6 @@
 package linter
 
 import (
-	"bytes"
 	"go/ast"
 	"os"
 	"path/filepath"
@@ -66,63 +65,6 @@ func probeOtherFiles(paths []string) ([]packageInput, error) {
 }
 
 func isAssembly(name string) bool { return strings.HasSuffix(name, ".s") }
-
-// mayUse reports whether one of the files may use the package-level variable name.
-func (o *otherFiles) mayUse(name string) bool {
-	return o.incomplete || slices.ContainsFunc(o.inputs, func(input packageInput) bool {
-		if isAssembly(input.Path) {
-			// ·name is the name of the package.
-			return usesSymbol(input.Src, name)
-		}
-
-		return usesName([][]byte{input.Src}, name)
-	})
-}
-
-// usesSymbol reports whether assembly names the package's symbol: ·name, but not ·names.
-func usesSymbol(src []byte, name string) bool {
-	symbol := []byte("·" + name)
-
-	for {
-		i := bytes.Index(src, symbol)
-		if i < 0 {
-			return false
-		}
-
-		src = src[i+len(symbol):]
-		if len(src) == 0 || !isIdentByte(src[0]) {
-			return true
-		}
-	}
-}
-
-// linknames returns the names that a //go:linkname comment gives other packages access to. The
-// compiler accepts it only in a file that imports unsafe, so few files are searched.
-func linknames(params AnalysisParams) map[string]struct{} {
-	names := map[string]struct{}{}
-
-	for i, file := range params.pkgFiles {
-		if !importsUnsafe(file) {
-			continue
-		}
-
-		_, rest, found := bytes.Cut(params.pkgSrcs[i], []byte("//go:linkname "))
-		for found {
-			line := rest
-			if end := bytes.IndexByte(rest, '\n'); end >= 0 {
-				line = rest[:end]
-			}
-
-			if fields := bytes.Fields(line); len(fields) > 0 {
-				names[string(fields[0])] = struct{}{}
-			}
-
-			_, rest, found = bytes.Cut(rest, []byte("//go:linkname "))
-		}
-	}
-
-	return names
-}
 
 func importsUnsafe(file *ast.File) bool {
 	return slices.ContainsFunc(file.Imports, func(spec *ast.ImportSpec) bool {

@@ -21,7 +21,7 @@ const (
 	segmentsAhead = 1024
 	// maxPendingIssues is how many rendered issues may wait for a slow package or a slow reader
 	// before the walker stops handing out work. It bounds the memory of the output.
-	maxPendingIssues = 16 << 10
+	maxPendingIssues = 64 << 10
 	// issuesPerChunk makes a chunk about 200 KB of output: large writes, and buffers that fit a
 	// core's cache.
 	issuesPerChunk = 1024
@@ -61,9 +61,15 @@ type run struct {
 	l     *Linter
 	jobs  chan *packageJob
 	order chan segment
-	// chunks offers the chunks of a large package to idle workers.
+	// files offers a package to idle workers, which lint some of its files, and chunks offers them
+	// a chunk of a package to render.
+	files  chan *pkg
 	chunks chan func(Renderer)
 	first  *firstIssues
+
+	// open is how many packages are not finished, plus one while the walker looks for more.
+	open     atomic.Int64
+	finished chan struct{} // closed when open drops to 0
 
 	mu      sync.Mutex
 	settled sync.Cond // signaled when pending drops or the run stops
@@ -78,7 +84,9 @@ type packageJob struct {
 	// subdirectories stay together, as the output has the subdirectory's files in between.
 	starts []int
 	done   chan struct{}
-	chunks [][]chunk // of each segment, set before done closes
+	// chunks are those of each file, set before done closes, and issues is how many they have. The
+	// first file of a segment can have the ones of all of it.
+	chunks [][]chunk
 	issues int
 	// suppressions has those of each file for Linter.Suppressions, set before done closes.
 	suppressions []FileSuppressions
@@ -111,14 +119,7 @@ func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 	l.passes.Store(0)
 
 	workers := max(l.Workers, 1)
-	r := &run{
-		l:      l,
-		jobs:   make(chan *packageJob, workers*jobsPerWorker),
-		order:  make(chan segment, segmentsAhead),
-		chunks: make(chan func(Renderer)),
-		first:  newFirstIssues(l.MaxIssues),
-	}
-	r.settled.L = &r.mu
+	r := l.newRun(workers, l.MaxIssues)
 
 	var wg sync.WaitGroup
 	r.startWorkers(&wg, workers, newRenderer)
@@ -133,6 +134,23 @@ func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 	_ = l.Cache.close()
 
 	return err // @serenity-ignore error-not-wrapped: the caller's own error, passed back
+}
+
+func (l *Linter) newRun(workers, limit int) *run {
+	r := &run{
+		l:      l,
+		jobs:   make(chan *packageJob, workers*jobsPerWorker),
+		order:  make(chan segment, segmentsAhead),
+		files:  make(chan *pkg),
+		chunks: make(chan func(Renderer)),
+		first:  newFirstIssues(limit),
+
+		finished: make(chan struct{}),
+	}
+	r.open.Store(1)
+	r.settled.L = &r.mu
+
+	return r
 }
 
 // areDirs reports which targets are directories.
@@ -155,6 +173,7 @@ func areDirs(targets []string) ([]bool, error) {
 func (r *run) sendTargets(targets []string, dirs []bool) {
 	defer close(r.order)
 	defer close(r.jobs)
+	defer r.finishOne()
 
 	for i, target := range targets {
 		if dirs[i] {
@@ -172,7 +191,7 @@ func (r *run) sendTargets(targets []string, dirs []bool) {
 // wasted CPU. With a filled cache it starts maxCachedWorkers, and only packages that changed add
 // more. The workers can double with every round, so a run that needs all of them soon has them.
 func (r *run) startWorkers(wg *sync.WaitGroup, workers int, newRenderer func() Renderer) {
-	var started, linting atomic.Int64
+	var started atomic.Int64
 	var work func()
 
 	work = func() {
@@ -185,18 +204,8 @@ func (r *run) startWorkers(wg *sync.WaitGroup, workers int, newRenderer func() R
 			}
 
 			if n := started.Load(); n < most && !r.first.reached() && started.CompareAndSwap(n, n+1) {
-				linting.Add(1)
 				wg.Go(work)
 			}
-		}
-
-		// Only a worker that lints offers chunks: after the last one, none are left.
-		if linting.Add(-1) == 0 {
-			close(r.chunks)
-		}
-
-		for render := range r.chunks {
-			render(w.render)
 		}
 	}
 
@@ -210,7 +219,6 @@ func (r *run) startWorkers(wg *sync.WaitGroup, workers int, newRenderer func() R
 	}
 
 	started.Store(int64(initial))
-	linting.Store(int64(initial))
 
 	for range initial {
 		wg.Go(work)
@@ -223,64 +231,154 @@ type worker struct {
 	scratch []rules.Issue
 }
 
-// next returns the next package, or nil after the last one. It renders chunks of other workers'
-// packages while there is none.
+// next returns the next package, or nil after the last one. While there is none, it helps with
+// those of other workers.
 func (w *worker) next() *packageJob {
+	jobs := w.run.jobs
+
 	for {
 		select {
-		case job := <-w.run.jobs:
-			return job
+		case job, ok := <-jobs:
+			if ok {
+				return job
+			}
+
+			jobs = nil // there are no more
+		case p := <-w.run.files:
+			w.lintFiles(p)
 		case render := <-w.run.chunks:
 			render(w.render)
+		case <-w.run.finished:
+			return nil
 		}
 	}
 }
 
-// lint lints one package and renders its issues. It reports whether the cache had them.
-func (w *worker) lint(job *packageJob) (cached bool) {
-	defer close(job.done)
-
-	r, l := w.run, w.run.l
-
-	// Files come in path order: when the first one is excluded, so is the package.
-	if r.first.excludes(job.files[0]) {
-		return cached
+// finishOne counts a package that is done.
+func (r *run) finishOne() {
+	if r.open.Add(-1) == 0 {
+		close(r.finished)
 	}
+}
+
+// lint lints one package, or its first files when others help, and renders its issues. It
+// reports whether the cache had them.
+func (w *worker) lint(job *packageJob) (cached bool) {
+	r, l := w.run, w.run.l
 
 	files := job.files
 	if l.MaxFileSize > 0 || len(l.exclude) > 0 {
 		files = slices.DeleteFunc(slices.Clone(files), l.skipsFile)
-		if len(files) == 0 {
-			return cached
+	}
+
+	// Files come in path order: when the first one is excluded, so is the package.
+	if len(files) == 0 || r.first.excludes(files[0]) {
+		w.end(job)
+		return false
+	}
+
+	job.chunks = make([][]chunk, len(job.files))
+
+	p, hit := l.openPackage(job, files, r.first, w.scratch[:0])
+
+	switch {
+	case hit != nil:
+		if l.MaxIssues == 0 {
+			w.scratch = hit.issues // with a limit, the chunks keep them
+		}
+
+		w.renderAll(job, hit.issues)
+		l.suppressed.Add(int64(hit.suppressed))
+		w.end(job)
+
+		return true
+	case p.known:
+		w.finish(p)
+	default:
+		w.lintFiles(p)
+	}
+
+	return false
+}
+
+// lintFiles lints files of p until none is left to start, and renders the issues of each while the
+// core has the file at hand. The worker that ends the last one finishes the package.
+func (w *worker) lintFiles(p *pkg) {
+	for {
+		i := int(p.next.Add(1)) - 1
+		if i >= len(p.files) {
+			return
+		}
+
+		if i+1 < len(p.files) {
+			select {
+			case w.run.files <- p:
+			default: // every worker is busy
+			}
+		}
+
+		w.run.l.lintFile(p, i)
+
+		if f := p.files[i]; len(f.waiting) == 0 && !w.run.l.mutating {
+			w.renderFile(p.job, f)
+		}
+
+		if p.left.Add(-1) == 0 {
+			w.finish(p)
+		}
+	}
+}
+
+func (w *worker) finish(p *pkg) {
+	l := w.run.l
+
+	err := l.closePackage(p)
+
+	switch {
+	case err != nil:
+		render.Warnf("%s  %s", p.job.path, exception.Message(err))
+		clear(p.job.chunks)
+	case l.mutating:
+		w.renderAll(p.job, p.fixedAndLeft())
+	default:
+		for _, f := range p.files {
+			p.job.issues += len(f.issues)
+
+			if len(f.waiting) > 0 {
+				w.renderFile(p.job, f)
+			}
 		}
 	}
 
-	pkg, err := l.lintPackage(job.path, files, r.first, w.scratch[:0])
-	if err != nil {
-		render.Warnf("%s  %s", job.path, exception.Message(err))
-		return pkg.cached
+	if err == nil {
+		l.suppressed.Add(int64(p.suppressed()))
 	}
 
-	if l.MaxIssues == 0 {
-		w.scratch = pkg.issues // with a limit, the chunks keep them
-	}
-
-	l.suppressed.Add(int64(pkg.suppressed))
-	w.renderChunks(job, pkg.issues, pkg.sources)
-	r.addPending(job.issues)
-
-	return pkg.cached
+	w.end(p.job)
 }
 
-// renderChunks renders the issues of a job in chunks, some on idle workers when there are many.
-func (w *worker) renderChunks(job *packageJob, issues []rules.Issue, sources Sources) {
+// end marks a job as done.
+func (w *worker) end(job *packageJob) {
+	w.run.addPending(job.issues)
+	close(job.done)
+	w.run.finishOne()
+}
+
+// renderFile renders the issues of one file of a job.
+func (w *worker) renderFile(job *packageJob, f *file) {
+	var sources Sources
+	if f.linted { // the lines of one that does not parse are not known
+		sources = Sources{{Path: f.path, Data: f.src, Lines: f.lines}}
+	}
+
+	job.chunks[f.index] = w.renderChunks(f.issues, sources)
+}
+
+// renderAll renders the issues of all the files of a job, without their sources.
+func (w *worker) renderAll(job *packageJob, issues []rules.Issue) {
 	job.issues = len(issues)
-	job.chunks = make([][]chunk, len(job.starts))
 
-	var rendering sync.WaitGroup
-	defer rendering.Wait()
-
-	for i := range job.chunks {
+	for i, start := range job.starts {
 		end := len(issues)
 		if i+1 < len(job.starts) {
 			end, _ = slices.BinarySearchFunc(issues, job.files[job.starts[i+1]], func(issue rules.Issue, path string) int {
@@ -288,28 +386,42 @@ func (w *worker) renderChunks(job *packageJob, issues []rules.Issue, sources Sou
 			})
 		}
 
-		job.chunks[i] = make([]chunk, (end+issuesPerChunk-1)/issuesPerChunk)
-
-		for j := range job.chunks[i] {
-			c := &job.chunks[i][j]
-			c.issues = issues[j*issuesPerChunk : min((j+1)*issuesPerChunk, end)]
-
-			rendering.Add(1)
-
-			renderChunk := func(render Renderer) {
-				defer rendering.Done()
-				c.write = render(c.issues, sources)
-			}
-
-			select {
-			case w.run.chunks <- renderChunk:
-			default:
-				renderChunk(w.render)
-			}
-		}
-
+		job.chunks[start] = w.renderChunks(issues[:end], nil)
 		issues = issues[end:]
 	}
+}
+
+// renderChunks renders issues in chunks, some on idle workers when there are many.
+func (w *worker) renderChunks(issues []rules.Issue, sources Sources) []chunk {
+	var rendering sync.WaitGroup
+	defer rendering.Wait()
+
+	chunks := make([]chunk, (len(issues)+issuesPerChunk-1)/issuesPerChunk)
+
+	for i := range chunks {
+		c := &chunks[i]
+		c.issues = issues[i*issuesPerChunk : min((i+1)*issuesPerChunk, len(issues))]
+
+		if i+1 == len(chunks) {
+			c.write = w.render(c.issues, sources)
+			break
+		}
+
+		rendering.Add(1)
+
+		renderChunk := func(render Renderer) {
+			defer rendering.Done()
+			c.write = render(c.issues, sources)
+		}
+
+		select {
+		case w.run.chunks <- renderChunk:
+		default:
+			renderChunk(w.render)
+		}
+	}
+
+	return chunks
 }
 
 // writer writes the segments in output order until the limit, an error or the end.
@@ -368,30 +480,46 @@ func (w *writer) write(s segment) error {
 		return nil // skipped, or it failed
 	}
 
-	limit := w.run.l.MaxIssues
-
-	for _, c := range s.job.chunks[s.index] {
-		if limit > 0 {
-			if len(c.issues) > w.left {
-				c.write = w.render(c.issues[:w.left], nil)
-			}
-
-			w.left = max(0, w.left-len(c.issues))
-		}
-
-		if err := c.write(); err != nil {
-			return err // @serenity-ignore error-not-wrapped: the caller's own error, passed back
-		}
-
-		if limit > 0 && w.left == 0 {
-			w.run.stop()
-			break
-		}
+	end := len(s.job.files)
+	if s.index+1 < len(s.job.starts) {
+		end = s.job.starts[s.index+1]
 	}
 
-	s.job.chunks[s.index] = nil
+	for i := s.job.starts[s.index]; i < end; i++ {
+		for _, c := range s.job.chunks[i] {
+			if done, err := w.writeChunk(c); done || err != nil {
+				return err // @serenity-ignore error-not-wrapped: the caller's own error, passed back
+			}
+		}
+
+		s.job.chunks[i] = nil
+	}
 
 	return nil
+}
+
+// writeChunk writes a chunk, or what the limit leaves of it. done is set at the limit.
+func (w *writer) writeChunk(c chunk) (done bool, err error) {
+	limited := w.run.l.MaxIssues > 0
+
+	if limited {
+		if len(c.issues) > w.left {
+			c.write = w.render(c.issues[:w.left], nil)
+		}
+
+		w.left = max(0, w.left-len(c.issues))
+	}
+
+	if err := c.write(); err != nil {
+		return false, err
+	}
+
+	if limited && w.left == 0 {
+		w.run.stop()
+		return true, nil
+	}
+
+	return false, nil
 }
 
 func (r *run) stop() {
@@ -416,6 +544,7 @@ func (r *run) send(job *packageJob, index int) {
 		}
 		r.mu.Unlock()
 
+		r.open.Add(1)
 		r.jobs <- job
 	}
 

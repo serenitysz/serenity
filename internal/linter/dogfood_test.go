@@ -345,9 +345,9 @@ func TestCacheKeyChangesWithTheExecutable(t *testing.T) {
 	t.Cleanup(func() { executablePath = saved })
 
 	cfg := magicNumbersConfig(true)
-	before := newCacheStore(cfg, false)
+	before := newCacheStore(cfg)
 
-	if again := newCacheStore(cfg, false); again.build != before.build || again.path != before.path {
+	if again := newCacheStore(cfg); again.build != before.build || again.path != before.path {
 		t.Fatal("the key must be stable for the same executable")
 	}
 
@@ -355,7 +355,7 @@ func TestCacheKeyChangesWithTheExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if newCacheStore(cfg, false).build == before.build {
+	if newCacheStore(cfg).build == before.build {
 		t.Fatal("a rebuilt executable must not reuse the old cache entries")
 	}
 }
@@ -406,8 +406,8 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 		{Path: path, Line: 302, Column: 1, ID: 4, Flags: rules.IssueUnsafeFixableFlag, Fix: &rules.Edit{Text: "y", End: 1, Next: shared}},
 	}
 	inputs[0].Suppressed = 3
-	store := &cacheStore{enabled: true, mutating: true, path: filepath.Join(t.TempDir(), "index"), build: "build"}
-	store.save("key", inputs, issues, readOtherFiles([]string{path}))
+	store := &cacheStore{enabled: true, path: filepath.Join(t.TempDir(), "index"), build: "build"}
+	store.save("key", inputs, [][]rules.Issue{issues}, readOtherFiles([]string{path}))
 
 	if err := store.close(); err != nil {
 		t.Fatal(err)
@@ -417,9 +417,9 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 		store.open()
 		probed := slices.Clone(inputs)
 		probed[0].Issues, probed[0].Suppressed = 0, 0
-		got, ok := store.load("key", probed, nil)
+		got, others, ok := store.load("key", probed, nil)
 
-		return got, ok && suppressedIn(probed) == 3
+		return got, ok && suppressedIn(probed) == 3 && others != nil
 	}
 
 	got, ok := load()
@@ -430,14 +430,6 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 	if got[1].Fix.Next != got[2].Fix.Next {
 		t.Error("two fixes no longer share an edit")
 	}
-
-	// A run that does not write leaves the fixes out.
-	store.mutating = false
-	if got, ok = load(); !ok || len(got) != len(issues) || got[1].Fix != nil || !got[1].IsFixable() {
-		t.Errorf("without fixes: got %+v, %v", got, ok)
-	}
-
-	store.mutating = true
 
 	data, err := os.ReadFile(store.path)
 	if err != nil {

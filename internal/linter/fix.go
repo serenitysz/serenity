@@ -12,8 +12,10 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/parallel"
 	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
@@ -23,103 +25,84 @@ import (
 // rules that undo each other would go on forever.
 const maxFixPasses = 10
 
-// fixed is a file that fixes rewrote.
-type fixed struct {
-	index    int // of the file in its package
+const defaultFileMode = os.FileMode(0o644)
+
+// fixedFile is what a file that fixes rewrote keeps between passes.
+type fixedFile struct {
 	original []byte
-	src      []byte
-	file     *ast.File
-	sups     *rules.Suppressions
 	issues   []rules.Issue // the fixed ones, where each pass found them
-	// formatted is whether original was as gofmt has it, once checked is set.
-	formatted, checked bool
+	// wasFormatted reports whether original is as gofmt has it.
+	wasFormatted func() bool
 }
 
-// applyFixes rewrites the files of pkg that have an issue this run fixes, until no fix is left.
-// issues are those of the package, in file order.
-//
-// left are the issues of the files as they are now on disk. all has the fixed ones before them,
-// where they were found.
-func (l *Linter) applyFixes(pkg *parsedPackage, issues []rules.Issue) (
-	all, left []rules.Issue, done []*fixed, err error,
-) {
-	perFile := issuesByFile(pkg.pkgPaths, issues)
-	files := make([]*fixed, len(perFile)) // nil for a file without a fix
-	left = issues
+func (l *Linter) newFixedFile(src []byte) *fixedFile {
+	return &fixedFile{original: src, wasFormatted: sync.OnceValue(func() bool {
+		fset := token.NewFileSet()
 
+		file, err := parser.ParseFile(fset, "", src, l.ParseMode)
+		if err != nil {
+			return false
+		}
+
+		text, err := formatted(fset, file)
+
+		return err == nil && bytes.Equal(text, src)
+	})}
+}
+
+// applyFixes rewrites the files of p that have an issue this run fixes, until no fix is left. The
+// issues of the files are then those of what is on disk.
+func (l *Linter) applyFixes(p *pkg) error {
 	for pass := 1; ; pass++ {
-		changed := l.filesToFix(pkg, files, perFile)
+		var changed []int
+
+		for i, f := range p.files {
+			if slices.ContainsFunc(f.issues, l.fixes) {
+				changed = append(changed, i)
+			}
+		}
+
 		if len(changed) == 0 {
 			break
 		}
 
 		if pass > maxFixPasses {
-			l.warnUnsettled(pkg, changed, perFile)
+			l.warnUnsettled(p, changed)
 			break
 		}
 
-		errs := make([]error, len(changed))
-
-		l.forEachLargestFirst(len(changed), func(k int) int { return len(changed[k].src) }, func(k int) {
-			errs[k] = l.fixFile(pkg, changed[k], perFile[changed[k].index])
-		})
-
-		if err := errors.Join(errs...); err != nil {
-			return issues, issues, nil, err
+		if err := l.fixPass(p, changed); err != nil {
+			return err // @serenity-ignore error-not-wrapped: they are CLI errors already
 		}
 
 		l.countPass(pass)
-
-		left = l.lintFixed(pkg, changed, perFile)
 	}
 
-	for _, f := range files {
-		if f != nil {
-			done = append(done, f)
-			all = append(all, f.issues...)
-		}
-	}
-
-	if len(done) == 0 {
-		return issues, issues, nil, nil
-	}
-
-	return append(all, left...), left, done, writeFixed(pkg.pkgPaths, done)
+	return p.writeFixes()
 }
 
-// issuesByFile splits the issues of a package, which are in the order of its files.
-func issuesByFile(paths []string, issues []rules.Issue) [][]rules.Issue {
-	perFile := make([][]rules.Issue, len(paths))
+// fixPass applies the fixes of the changed files, and lints what the fixes can change.
+func (l *Linter) fixPass(p *pkg, changed []int) error {
+	parsed := make([]parsedFile, len(changed))
+	errs := make([]error, len(changed))
+	each := func(fn func(k int)) { parallel.For(l.Workers, len(changed), fn) }
 
-	for i, path := range paths {
-		n := 0
-		for n < len(issues) && issues[n].Path == path {
-			n++
-		}
+	each(func(k int) { parsed[k], errs[k] = l.fixFile(p, changed[k]) })
 
-		perFile[i], issues = issues[:n:n], issues[n:]
+	if err := errors.Join(errs...); err != nil {
+		return err
 	}
 
-	return perFile
-}
-
-// filesToFix returns the files with a fix that this run applies, and adds the new ones to files.
-func (l *Linter) filesToFix(pkg *parsedPackage, files []*fixed, perFile [][]rules.Issue) []*fixed {
-	var found []*fixed
-
-	for i, issues := range perFile {
-		if !slices.ContainsFunc(issues, l.fixes) {
-			continue
-		}
-
-		if files[i] == nil {
-			files[i] = &fixed{index: i, original: pkg.pkgSrcs[i], src: pkg.pkgSrcs[i]}
-		}
-
-		found = append(found, files[i])
+	// All at once: linting one can look a declaration up in the others.
+	for k, i := range changed {
+		p.files[i] = parsed[k].file
 	}
 
-	return found
+	each(func(k int) { l.lintTree(p, changed[k], parsed[k].fset, parsed[k].tree) })
+
+	l.settle(p)
+
+	return nil
 }
 
 // countPass keeps the most passes that a package took.
@@ -132,11 +115,11 @@ func (l *Linter) countPass(pass int) {
 	}
 }
 
-func (l *Linter) warnUnsettled(pkg *parsedPackage, files []*fixed, perFile [][]rules.Issue) {
-	for _, f := range files {
+func (l *Linter) warnUnsettled(p *pkg, files []int) {
+	for _, i := range files {
 		var names []string
 
-		for _, issue := range perFile[f.index] {
+		for _, issue := range p.files[i].issues {
 			if l.fixes(issue) {
 				names = append(names, rules.GetRuleName(issue.ID))
 			}
@@ -145,59 +128,33 @@ func (l *Linter) warnUnsettled(pkg *parsedPackage, files []*fixed, perFile [][]r
 		slices.Sort(names)
 
 		render.Warnf("%s  stopped fixing it after %d passes, as these rules keep finding more: %s",
-			pkg.pkgPaths[f.index], maxFixPasses, strings.Join(slices.Compact(names), ", "))
+			p.files[i].path, maxFixPasses, strings.Join(slices.Compact(names), ", "))
 	}
 }
 
-// writeFixed writes the fixed files. One that something else changed since it was read stays as
+// writeFixes writes the fixed files. One that something else changed since it was read stays as
 // it is now: the fixes are for the text that was read.
-func writeFixed(paths []string, done []*fixed) error {
+func (p *pkg) writeFixes() error {
 	var errs []error
 
-	for _, f := range done {
-		path := paths[f.index]
-
-		if now, err := readfile.Into(nil, path); err == nil && !bytes.Equal(now, f.original) {
-			errs = append(errs, exception.InternalError("%q changed while it was being fixed, so it stays as it is", path))
+	for i, f := range p.files {
+		if f.fix == nil {
 			continue
 		}
 
-		if err := os.WriteFile(path, f.src, defaultFileMode); err != nil {
-			errs = append(errs, exception.InternalError("could not write %q after applying fixes: %w", path, err))
+		if now, err := readfile.Into(nil, f.path); err != nil || !bytes.Equal(now, f.fix.original) {
+			errs = append(errs, exception.InternalError("%q changed while it was being fixed, so it stays as it is", f.path))
+			continue
+		}
+
+		if err := os.WriteFile(f.path, f.src, defaultFileMode); err != nil {
+			errs = append(errs, exception.InternalError("could not write %q after applying fixes: %w", f.path, err))
+		} else if p.inputs != nil {
+			errs = append(errs, p.inputs[i].refresh(f.src))
 		}
 	}
 
 	return errors.Join(errs...)
-}
-
-// lintFixed puts the files that changed in pkg and returns the issues of the package. perFile has
-// those of each file before. The other files keep theirs, unless a fix changed which of their
-// variables could be constants.
-func (l *Linter) lintFixed(pkg *parsedPackage, changed []*fixed, perFile [][]rules.Issue) []rules.Issue {
-	was := *pkg
-	pkg.pkgFiles, pkg.pkgSrcs = slices.Clone(was.pkgFiles), slices.Clone(was.pkgSrcs)
-	pkg.pkgSups = slices.Clone(was.pkgSups)
-
-	for _, f := range changed {
-		pkg.pkgFiles[f.index], pkg.pkgSrcs[f.index], pkg.pkgSups[f.index] = f.file, f.src, f.sups
-		perFile[f.index] = nil
-	}
-
-	params := AnalysisParams{parsedPackage: *pkg, rules: l.ActiveRules}
-	params.candidates = l.buildConstCandidates(params)
-	pkg.candidates = params.candidates
-
-	if !sameCandidates(&was, pkg, changed) {
-		clear(perFile)
-	}
-
-	l.forEachLargestFirst(len(perFile), func(i int) int { return len(pkg.pkgSrcs[i]) }, func(i int) {
-		if perFile[i] == nil {
-			perFile[i] = l.analyzeFile(params, i, nil)
-		}
-	})
-
-	return slices.Concat(perFile...)
 }
 
 // fixes reports whether this run fixes issue.
@@ -205,151 +162,101 @@ func (l *Linter) fixes(issue rules.Issue) bool {
 	return issue.IsFixable() && (l.Unsafe || !issue.RequiresUnsafeFix())
 }
 
-// fixFile applies the fixes of issues to a file, all those that do not touch each other, and
-// parses the result. The rest wait for the next pass.
+// parsedFile is a file ready to be linted.
+type parsedFile struct {
+	file *file
+	fset *token.FileSet
+	tree *ast.File
+}
+
+// fixFile applies the fixes of file i, all those that do not touch each other, and parses the
+// result. The rest wait for the next pass.
 //
 // Only what the edits replace changes. But a file that was as gofmt has it stays so: a shorter
 // line can leave the comments around it out of line.
-func (l *Linter) fixFile(pkg *parsedPackage, f *fixed, issues []rules.Issue) error {
-	path := pkg.pkgPaths[f.index]
-	edits, applied := l.chooseFixes(issues)
+func (l *Linter) fixFile(p *pkg, i int) (parsedFile, error) {
+	if !l.read(p, i) {
+		return parsedFile{}, exception.InternalError("could not read %q to fix it: %w", p.files[i].path, p.files[i].err)
+	}
+
+	f := p.files[i]
+	path, fix := f.path, f.fix
+
+	if fix == nil {
+		fix = l.newFixedFile(f.src)
+	}
+
+	edits, applied := l.chooseFixes(f.issues)
 	src := rules.ApplyEdits(f.src, edits)
+	fset := token.NewFileSet()
 
-	file, err := parser.ParseFile(pkg.fset, path, src, l.ParseMode)
+	tree, err := parser.ParseFile(fset, path, src, l.ParseMode)
 	if err != nil {
-		return exception.InternalError("the fixes would leave %q invalid, so it was not changed: %w", path, err)
+		return parsedFile{}, exception.InternalError("the fixes would leave %q invalid, so it was not changed: %w", path, err)
 	}
 
-	text, err := formatted(pkg.fset, file, len(src))
+	text, err := formatted(fset, tree)
 	if err != nil {
-		return exception.InternalError("could not format %q after applying fixes: %w", path, err)
+		return parsedFile{}, exception.InternalError("could not format %q after applying fixes: %w", path, err)
 	}
 
-	if !bytes.Equal(text, src) && f.wasFormatted(l.ParseMode) {
-		src = text
+	if !bytes.Equal(text, src) && fix.wasFormatted() {
+		src, fset = text, token.NewFileSet()
 
-		if file, err = parser.ParseFile(pkg.fset, path, src, l.ParseMode); err != nil {
-			return exception.InternalError("formatting would leave %q invalid, so it was not changed: %w", path, err)
+		if tree, err = parser.ParseFile(fset, path, src, l.ParseMode); err != nil {
+			return parsedFile{}, exception.InternalError("formatting would leave %q invalid, so it stays: %w", path, err)
 		}
 	}
 
-	f.src, f.file, f.sups = src, file, rules.ParseSuppressions(file, pkg.fset, src)
-	f.issues = append(f.issues, applied...)
+	fix.issues = append(fix.issues, applied...)
+	next := &file{path: path, index: f.index, src: src, fix: fix}
+	next.reading.Do(func() {}) // src is what it would read
 
-	return nil
+	return parsedFile{file: next, fset: fset, tree: tree}, nil
 }
 
 // chooseFixes returns the edits of the fixes that can be applied together, in order, and their
-// issues, marked as fixed. Of two that touch, the one that ends first goes in, which leaves room
-// for the most.
+// issues, marked as fixed. Of two that touch, the one that ends first goes in, which is the inner
+// one of a chain, and leaves room for the most. An edit that two fixes share, such as the import
+// that both need, goes in once.
 func (l *Linter) chooseFixes(issues []rules.Issue) (edits []*rules.Edit, applied []rules.Issue) {
-	for _, issue := range issues {
-		if l.fixes(issue) {
-			applied = append(applied, issue)
-		}
-	}
+	todo := slices.DeleteFunc(slices.Clone(issues), func(issue rules.Issue) bool { return !l.fixes(issue) })
+	slices.SortStableFunc(todo, func(a, b rules.Issue) int { return cmp.Compare(a.Fix.End, b.Fix.End) })
 
-	slices.SortStableFunc(applied, func(a, b rules.Issue) int { return cmp.Compare(fixEnd(a.Fix), fixEnd(b.Fix)) })
+next:
+	for _, issue := range todo {
+		added := edits
 
-	chosen := applied[:0]
-
-	for _, issue := range applied {
-		var merged bool
-		if edits, merged = mergeFix(edits, issue.Fix); merged {
-			issue.Flags |= rules.IssueFixedFlags
-			chosen = append(chosen, issue)
-		}
-	}
-
-	rules.SortByPosition(chosen)
-
-	return edits, chosen
-}
-
-func fixEnd(fix *rules.Edit) uint32 {
-	end := fix.End
-	for e := fix.Next; e != nil; e = e.Next {
-		end = max(end, e.End)
-	}
-
-	return end
-}
-
-// mergeFix adds the edits of a fix to others, which are in order, unless one of them touches
-// another. An edit that two fixes share, such as the import that both need, goes in once.
-func mergeFix(edits []*rules.Edit, fix *rules.Edit) (merged []*rules.Edit, ok bool) {
-	var added []*rules.Edit
-
-	for e := fix; e != nil; e = e.Next {
-		same := false
-
-		// The ones that end before e starts cannot touch it, and neither can those after it.
-		for i := firstNear(edits, e); i < len(edits) && edits[i].Start <= e.End; i++ {
-			if edits[i] == e {
-				same = true
-			} else if edits[i].Touches(e) {
-				return edits, false
+		for e := issue.Fix; e != nil; e = e.Next {
+			if slices.Contains(edits, e) {
+				continue
 			}
-		}
 
-		if !same {
+			if slices.ContainsFunc(edits, e.Touches) {
+				continue next
+			}
+
 			added = append(added, e)
 		}
+
+		edits = added
+		issue.Flags |= rules.IssueFixedFlags
+		applied = append(applied, issue)
 	}
 
-	for _, e := range added {
-		// After those that start with it, which are of the same fix.
-		at := firstNear(edits, e)
-		for at < len(edits) && edits[at].Start <= e.Start {
-			at++
-		}
+	slices.SortStableFunc(edits, func(a, b *rules.Edit) int { return cmp.Compare(a.Start, b.Start) })
+	rules.SortByPosition(applied)
 
-		edits = slices.Insert(edits, at, e)
-	}
-
-	return edits, true
+	return edits, applied
 }
 
-// firstNear returns the index of the first edit that does not end before e starts. The edits do
-// not overlap, so their ends are in order too.
-func firstNear(edits []*rules.Edit, e *rules.Edit) int {
-	i, _ := slices.BinarySearchFunc(edits, e.Start, func(other *rules.Edit, start uint32) int {
-		if other.End < start {
-			return -1
-		}
-
-		return 1
-	})
-
-	return i
-}
-
-// wasFormatted reports whether the file was as gofmt has it before any fix.
-func (f *fixed) wasFormatted(mode parser.Mode) bool {
-	if !f.checked {
-		f.checked = true
-		fset := token.NewFileSet()
-
-		if file, err := parser.ParseFile(fset, "", f.original, mode); err == nil {
-			text, err := formatted(fset, file, len(f.original))
-			f.formatted = err == nil && bytes.Equal(text, f.original)
-		}
-	}
-
-	return f.formatted
-}
-
-// formatted returns the text of file as gofmt has it, which takes about size bytes.
-func formatted(fset *token.FileSet, file *ast.File, size int) ([]byte, error) {
-	// The printer looks positions up all the time, which is faster in a set of one file.
-	alone := token.NewFileSet()
-	alone.AddExistingFiles(fset.File(file.Package))
-
+// formatted returns the text of a file as gofmt has it.
+func formatted(fset *token.FileSet, file *ast.File) ([]byte, error) {
 	var buf bytes.Buffer
 
-	buf.Grow(size + bytes.MinRead)
+	buf.Grow(fset.File(file.Package).Size() + bytes.MinRead)
 
-	err := formatFile(&buf, alone, file)
+	err := formatFile(&buf, fset, file)
 
 	return buf.Bytes(), err
 }
@@ -398,33 +305,4 @@ func importsSorted(fset *token.FileSet, file *ast.File) bool {
 	}
 
 	return true
-}
-
-// sameCandidates reports whether the variables that could be constants are the same in two
-// versions of a package, outside the files in done.
-func sameCandidates(before, after *parsedPackage, done []*fixed) bool {
-	elsewhere := func(pkg *parsedPackage) int {
-		n := 0
-
-		for ident := range pkg.candidates {
-			if !slices.ContainsFunc(done, func(f *fixed) bool {
-				file := pkg.pkgFiles[f.index]
-				return file.FileStart <= ident.Pos() && ident.Pos() < file.FileEnd
-			}) {
-				n++
-			}
-		}
-
-		return n
-	}
-
-	kept := 0
-
-	for ident := range before.candidates {
-		if _, ok := after.candidates[ident]; ok {
-			kept++
-		}
-	}
-
-	return kept == elsewhere(before) && kept == elsewhere(after)
 }
