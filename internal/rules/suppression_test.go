@@ -4,7 +4,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -184,5 +186,93 @@ func BenchmarkParseSuppressions(b *testing.B) {
 				ParseSuppressions(f, fset, []byte(src))
 			}
 		})
+	}
+}
+
+// Apply compares an issue only with the suppressions around it. Here it must agree with
+// comparing it with all of them, for suppressions that nest, overlap and touch.
+func TestApplyComparesWithEverySuppressionThatMatters(t *testing.T) {
+	t.Parallel()
+
+	comments := []string{
+		"// @serenity-ignore max-params: why",
+		"// @serenity-ignore max-params, no-magic-numbers: why",
+		"// @serenity-ignore-start max-params: why",
+		"// @serenity-ignore-start no-magic-numbers: why",
+		"// @serenity-ignore-end",
+		"// @serenity-ignore-end max-params",
+		"var a = 1 // @serenity-ignore no-magic-numbers: why",
+		"var b = []int{\n\t1,\n\t2,\n}",
+		"func f() {\n\t// @serenity-ignore max-params: why\n\tif true {\n\t\tg()\n\t}\n}",
+		"",
+	}
+	ids := []uint16{lintRules()["max-params"], lintRules()["no-magic-numbers"], lintRules()["empty-block"]}
+	rng := rand.New(rand.NewPCG(1, 2))
+
+	for range 300 {
+		src := "package a\n"
+		if rng.IntN(3) == 0 {
+			src = "// @serenity-ignore-file max-params: why\n\n" + src
+		}
+
+		for range rng.IntN(20) {
+			src += comments[rng.IntN(len(comments))] + "\n"
+		}
+
+		sups := parseSuppressed(t, src)
+		if sups == nil {
+			continue
+		}
+
+		var issues, want []Issue
+
+		for line := range strings.Count(src, "\n") + 2 { // from 0, an issue without a line
+			for _, id := range ids {
+				issue := Issue{ID: id, Line: uint32(line)}
+				issues = append(issues, issue)
+
+				if !sups.Covers(id, line) {
+					want = append(want, issue)
+				}
+			}
+		}
+
+		used := make([]bool, len(sups.List))
+
+		for i := range used {
+			used[i] = slices.ContainsFunc(issues, func(issue Issue) bool {
+				return sups.List[i].covers(issue.ID, issue.LineNumber())
+			})
+		}
+
+		if got := sups.dropCovered(issues); !slices.Equal(got, want) {
+			t.Fatalf("kept %v, want %v in\n%s", got, want, src)
+		}
+
+		for i := range used {
+			if sups.List[i].used != used[i] {
+				t.Fatalf("used is %v for %+v in\n%s", sups.List[i].used, sups.List[i], src)
+			}
+		}
+	}
+}
+
+func BenchmarkApply(b *testing.B) {
+	const count = 2000
+
+	id := lintRules()["max-params"]
+	sups := &Suppressions{}
+	issues := make([]Issue, count)
+
+	for i := range count {
+		line := 2*i + 1
+		sups.List = append(sups.List, Suppression{id: id, Reason: "why", Scope: ScopeLine, From: line, To: line})
+		issues[i] = Issue{ID: id, Line: uint32(line)}
+	}
+
+	for b.Loop() {
+		if left := sups.Apply("a.go", issues); len(left) != 0 {
+			b.Fatalf("%d issues left", len(left))
+		}
 	}
 }

@@ -36,10 +36,12 @@ func (l *Linter) Suppressions(targets []string) ([]FileSuppressions, error) {
 
 	for range workers {
 		go func() {
+			var buf []byte
+
 			for job := range r.jobs {
 				job.suppressions = make([]FileSuppressions, len(job.files))
 				for i, path := range job.files {
-					job.suppressions[i] = l.fileSuppressions(path)
+					job.suppressions[i], buf = l.fileSuppressions(path, buf)
 				}
 
 				close(job.done)
@@ -69,22 +71,23 @@ func (l *Linter) Suppressions(targets []string) ([]FileSuppressions, error) {
 	return all, nil
 }
 
-// fileSuppressions reads the suppressions of one file. A file that Run skips has none.
-func (l *Linter) fileSuppressions(path string) FileSuppressions {
+// fileSuppressions reads the suppressions of one file, in the memory of buf, which it returns for
+// the next one. A file that Run skips has none.
+func (l *Linter) fileSuppressions(path string, buf []byte) (FileSuppressions, []byte) {
 	out := FileSuppressions{Path: path}
 
 	if l.skipsFile(path) {
-		return out
+		return out, buf
 	}
 
-	src, err := readfile.Into(nil, path)
+	src, err := readfile.Into(buf[:0], path)
 	if err != nil {
 		render.Warnf("%s  %s", path, exception.Message(err))
-		return out
+		return out, buf
 	}
 
 	if !bytes.Contains(src, suppressionMarker) || !l.lintGenerated && isGenerated(src) {
-		return out
+		return out, src
 	}
 
 	fset := token.NewFileSet()
@@ -92,12 +95,12 @@ func (l *Linter) fileSuppressions(path string) FileSuppressions {
 	file, err := parser.ParseFile(fset, path, src, l.ParseMode)
 	if err != nil {
 		render.Warnf("%s  %s; the file was skipped", path, rules.ParseErrorIssues(path, err)[0].ArgStr1)
-		return out
+		return out, src
 	}
 
 	if found := rules.ParseSuppressions(file, fset, src); found != nil {
 		out.List = found.List
 	}
 
-	return out
+	return out, src
 }

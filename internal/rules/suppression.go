@@ -91,33 +91,15 @@ func (s *Suppression) covers(id uint16, line int) bool {
 	return s.id == id && s.From <= line && line <= s.To
 }
 
-// Apply drops the issues that a suppression covers, and adds one for each comment with a
-// mistake, each suppression without a reason and each one that covers nothing.
+// Apply drops the issues that a suppression covers, and adds one for each comment with a mistake,
+// each suppression without a reason and each one that covers nothing. issues are in the order of
+// their lines.
 func (s *Suppressions) Apply(path string, issues []Issue) []Issue {
 	if s == nil {
 		return issues
 	}
 
-	for i := range s.List {
-		s.List[i].used = false
-	}
-
-	kept := issues[:0]
-
-	for i := range issues {
-		covered := false
-
-		for j := range s.List {
-			if s.List[j].covers(issues[i].ID, issues[i].LineNumber()) {
-				s.List[j].used = true
-				covered = true
-			}
-		}
-
-		if !covered {
-			kept = append(kept, issues[i])
-		}
-	}
+	kept := s.dropCovered(issues)
 
 	s.Hidden = len(issues) - len(kept)
 	added := len(kept)
@@ -145,6 +127,53 @@ func (s *Suppressions) Apply(path string, issues []Issue) []Issue {
 
 	for i := added; i < len(kept); i++ {
 		kept[i].Path = path
+	}
+
+	return kept
+}
+
+// usualAround is how many suppressions cover a line in most files, at most.
+const usualAround = 16
+
+// dropCovered returns the issues that no suppression covers, and marks the suppressions that cover
+// one. Both are in the order of their lines, so it only compares an issue with the suppressions
+// around it: a file can have thousands of each.
+func (s *Suppressions) dropCovered(issues []Issue) []Issue {
+	around := make([]*Suppression, 0, usualAround)
+
+	// The ones for the file come first, wherever their comment is.
+	for i := range s.List {
+		s.List[i].used = false
+
+		if s.List[i].Scope == ScopeFile {
+			around = append(around, &s.List[i])
+		}
+	}
+
+	kept, next := issues[:0], 0
+
+	for i := range issues {
+		line := issues[i].LineNumber()
+
+		for ; next < len(s.List) && s.List[next].From <= line; next++ {
+			if s.List[next].Scope != ScopeFile {
+				around = append(around, &s.List[next])
+			}
+		}
+
+		around = slices.DeleteFunc(around, func(sup *Suppression) bool { return sup.To < line })
+		covered := false
+
+		for _, sup := range around {
+			if sup.covers(issues[i].ID, line) {
+				sup.used = true
+				covered = true
+			}
+		}
+
+		if !covered {
+			kept = append(kept, issues[i])
+		}
 	}
 
 	return kept

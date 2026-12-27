@@ -87,6 +87,7 @@ func (l *Linter) analyzeFile(params AnalysisParams, i int, issues []rules.Issue)
 	l.runFile(&runner, file, params.rules.ForFile(filePath))
 
 	if suppressions != nil {
+		rules.SortByPosition(issues[before:])
 		issues = append(issues[:before], suppressions.Apply(filePath, issues[before:])...)
 	}
 

@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"github.com/serenitysz/serenity/internal/cmds/suppressions"
+	"github.com/serenitysz/serenity/internal/gcpolicy"
 	"github.com/spf13/cobra"
 )
 
@@ -28,6 +29,8 @@ Scopes:
   serenity suppressions --rule no-magic-numbers
   serenity suppressions -f json               # for scripts and agents`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			gcpolicy.Tune()
+
 			opts.ConfigPath, _ = cmd.Flags().GetString("config")
 
 			return suppressions.Run(os.Stdout, args, opts)
