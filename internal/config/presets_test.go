@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -95,6 +96,34 @@ func TestReadKeepsDefaults(t *testing.T) {
 
 	if cfg := read(t, `{"linter":{"use":false},"cache":{"use":false}}`); !bool(cfg.Linter.Off) || !bool(cfg.Cache.Off) {
 		t.Errorf("use false must turn off the linter and the cache: %+v", cfg)
+	}
+}
+
+// The pages of GitHub show every issue, unless the project has a limit. The schema stays the same.
+func TestDefaultsOnGitHub(t *testing.T) {
+	schema := Schema()
+
+	for _, tt := range []struct {
+		actions, agent, src string
+		want                uint16
+	}{
+		{"", "", `{}`, 20},
+		{"true", "", `{}`, 0},
+		{"true", "", `{"issues":{"failOn":"error"}}`, 0},
+		{"true", "", `{"issues":{"use":false,"max":3}}`, 0},
+		{"true", "", `{"issues":{"max":3}}`, 3},
+		{"true", "claude-code", `{}`, 20},
+	} {
+		t.Setenv("GITHUB_ACTIONS", tt.actions)
+		t.Setenv("AI_AGENT", tt.agent)
+
+		if got := read(t, tt.src).Issues.Max; got != tt.want {
+			t.Errorf("%+v: the limit is %d", tt, got)
+		}
+
+		if !bytes.Equal(Schema(), schema) {
+			t.Errorf("%+v changes the schema", tt)
+		}
 	}
 }
 

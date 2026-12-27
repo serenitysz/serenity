@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/suggest"
 )
@@ -17,16 +18,23 @@ const (
 	formatJSON
 	formatSARIF
 	formatGitHub
+	formatMarkdown
 )
 
-const formatEnv = "SERENITY_FORMAT"
+const (
+	formatEnv = "SERENITY_FORMAT"
+	// summaryEnv has the file that GitHub Actions shows in the page of a run. A step has one, which
+	// all its commands add to.
+	summaryEnv = "GITHUB_STEP_SUMMARY"
+)
 
 var formatNames = [...]string{
-	formatPretty:  "pretty",
-	formatConcise: "concise",
-	formatJSON:    "json",
-	formatSARIF:   "sarif",
-	formatGitHub:  "github",
+	formatPretty:   "pretty",
+	formatConcise:  "concise",
+	formatJSON:     "json",
+	formatSARIF:    "sarif",
+	formatGitHub:   "github",
+	formatMarkdown: "markdown",
 }
 
 func (f outputFormat) String() string {
@@ -48,6 +56,13 @@ func (f outputFormat) carriesErrors() bool {
 type outputSpec struct {
 	path   string
 	format outputFormat
+	// auto: nobody asked for it, it comes with the report for people in GitHub Actions.
+	auto bool
+}
+
+// onStderr reports whether the output goes to stderr: the report for people, and what comes with it.
+func (s outputSpec) onStderr() bool {
+	return s.path == "" && (s.auto || !s.format.isMachine())
 }
 
 func parseFormat(name string) (outputFormat, bool) {
@@ -60,19 +75,24 @@ func parseFormat(name string) (outputFormat, bool) {
 	return 0, false
 }
 
-// resolveOutputs reads --format values, falling back to SERENITY_FORMAT and then to pretty.
+// resolveOutputs reads --format values, falling back to SERENITY_FORMAT and then to pretty, which
+// has company in GitHub Actions.
 func resolveOutputs(flags []string) ([]outputSpec, error) {
-	values := flags
-	source := "--format"
-
-	if len(values) == 0 {
-		if env := strings.TrimSpace(os.Getenv(formatEnv)); env != "" {
-			values = []string{env}
-			source = formatEnv
-		}
+	if len(flags) > 0 {
+		return parseOutputs(flags, "--format")
 	}
 
-	return parseOutputs(values, source)
+	env := strings.TrimSpace(os.Getenv(formatEnv))
+	if env != "" || !config.OnGitHub() {
+		return parseOutputs([]string{env}, formatEnv)
+	}
+
+	specs := []outputSpec{{format: formatPretty}, {format: formatGitHub, auto: true}}
+	if path := os.Getenv(summaryEnv); path != "" {
+		specs = append(specs, outputSpec{format: formatMarkdown, path: path, auto: true})
+	}
+
+	return specs, nil
 }
 
 func parseOutputs(values []string, source string) ([]outputSpec, error) {
@@ -177,6 +197,8 @@ func fileExtension(f outputFormat) string {
 		return "json"
 	case formatSARIF:
 		return "sarif"
+	case formatMarkdown:
+		return "md"
 	default:
 		return "txt"
 	}

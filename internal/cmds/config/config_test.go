@@ -38,6 +38,7 @@ func enter(t *testing.T, files map[string]string) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	t.Setenv("SERENITY_CONFIG_PATH", "")
+	t.Setenv("GITHUB_ACTIONS", "")
 
 	for name, src := range files {
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {

@@ -19,7 +19,9 @@ type report struct {
 	cwd string
 	// base is the directory github and sarif paths are relative to: the GitHub Actions
 	// workspace when the working directory is inside it, otherwise cwd.
-	base         string
+	base string
+	// blob is the start of the URL of a file under base on GitHub, or "" when it is not there.
+	blob         string
 	failOn       rules.FailOn
 	writeMode    bool
 	limitReached bool
@@ -52,7 +54,16 @@ func newReport(failOn rules.FailOn) *report {
 		cwd = ""
 	}
 
-	return &report{cwd: cwd, base: ciBase(cwd), failOn: failOn}
+	r := &report{cwd: cwd, failOn: failOn}
+
+	base, isRepository := ciBase(cwd)
+	r.base = base
+
+	if sha := os.Getenv("GITHUB_SHA"); isRepository && sha != "" {
+		r.blob = os.Getenv("GITHUB_SERVER_URL") + "/" + os.Getenv("GITHUB_REPOSITORY") + "/blob/" + sha + "/"
+	}
+
+	return r
 }
 
 // count sums up issues, which it does not keep.
@@ -107,24 +118,24 @@ func (r *report) failed() bool {
 // ciBase returns GITHUB_WORKSPACE when cwd lies inside it, otherwise cwd. GitHub resolves
 // annotation files and SARIF URIs from the repository root, which differs from cwd when a
 // job runs in a subdirectory.
-func ciBase(cwd string) string {
+func ciBase(cwd string) (base string, isWorkspace bool) {
 	ws := os.Getenv("GITHUB_WORKSPACE")
 	if ws == "" || cwd == "" {
-		return cwd
+		return cwd, false
 	}
 
 	ws = filepath.Clean(ws)
 	if within(cwd, ws) {
-		return ws
+		return ws, true
 	}
 
 	// os.Getwd may resolve symlinks that GITHUB_WORKSPACE keeps: on macOS, /var is a link
 	// to /private/var. Compare with the resolved workspace, whose form cwd then shares.
 	if real, err := filepath.EvalSymlinks(ws); err == nil && real != ws && within(cwd, real) {
-		return real
+		return real, true
 	}
 
-	return cwd
+	return cwd, false
 }
 
 func within(path, dir string) bool {

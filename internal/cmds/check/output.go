@@ -18,12 +18,15 @@ func (r *report) footer() string {
 
 	base := fmt.Sprintf("%s found (%s)", pluralize(r.total, "issue"), details)
 
-	if r.fixables == 0 {
-		if r.fixed == 0 && r.unsafeFixables == 0 {
-			return base
-		}
+	if fixes := r.fixes(); fixes != "" {
+		return base + ", " + fixes
 	}
 
+	return base
+}
+
+// fixes says what the automatic fixes did and what they can do, or nothing.
+func (r *report) fixes() string {
 	parts := make([]string, 0, summaryParts)
 
 	if r.fixed > 0 {
@@ -32,7 +35,7 @@ func (r *report) footer() string {
 
 	if r.fixables > 0 {
 		if !r.writeMode && r.unsafeFixables == 0 && r.fixed == 0 {
-			return fmt.Sprintf("%s, %s. Use --write to apply automatic fixes.", base, fixableText(r.fixables))
+			return fixableText(r.fixables) + ". Use --write to apply automatic fixes."
 		}
 
 		parts = append(parts, fixableWithWriteText(r.fixables))
@@ -42,7 +45,7 @@ func (r *report) footer() string {
 		parts = append(parts, unsafeFixableText(r.unsafeFixables))
 	}
 
-	return fmt.Sprintf("%s, %s", base, joinSummaryParts(parts))
+	return joinSummaryParts(parts)
 }
 
 func (r *report) describe() string {
