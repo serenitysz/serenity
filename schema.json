@@ -5,7 +5,7 @@
   "allowTrailingCommas": true,
   "definitions": {
     "severity": {
-      "description": "How serious an issue is. off turns the rule off.",
+      "description": "How serious an issue is. \"off\" turns the rule off.",
       "enum": [
         "error",
         "warn",
@@ -15,7 +15,7 @@
       "type": "string"
     },
     "fix": {
-      "description": "What applies the fixes of the rule: safe means --write, unsafe means --write --unsafe, and none means nothing.",
+      "description": "What applies the fixes of the rule: \"safe\" means --write, \"unsafe\" means --write --unsafe, and \"none\" means nothing.",
       "enum": [
         "none",
         "safe",
@@ -409,7 +409,7 @@
         },
         "preset": {
           "default": "recommended",
-          "description": "The rules to start from. recommended has those that most projects want, strict has all of them as errors, and none is empty.",
+          "description": "The rules to start from. \"recommended\" has those that most projects want, \"strict\" has every one but no-restricted-imports as an error, and \"none\" is empty.",
           "enum": [
             "recommended",
             "strict",
@@ -441,7 +441,7 @@
               },
               "rules": {
                 "$ref": "#/definitions/rules",
-                "description": "The rules to change. One that is here is on, unless it says off.",
+                "description": "The rules to change. One that is here is on, unless it says \"off\".",
                 "minProperties": 1
               }
             },

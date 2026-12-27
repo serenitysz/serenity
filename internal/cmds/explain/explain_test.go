@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/rules"
@@ -98,6 +99,10 @@ func TestRunListsEveryRule(t *testing.T) {
 	for _, rule := range all.Rules {
 		names[rule.Name] = true
 
+		if meta, ok := rules.GetMetadata(rule.ID); !ok || meta.Name != rule.Name {
+			t.Errorf("%s does not have the ID %d", rule.Name, rule.ID)
+		}
+
 		if !strings.Contains(list, "\n  "+rule.Name) || !strings.Contains(list, "\n\n  "+rule.Group+"\n") {
 			t.Errorf("the list does not have %s, in %s", rule.Name, rule.Group)
 		}
@@ -127,7 +132,12 @@ func TestRunListsEveryRule(t *testing.T) {
 // What explain says to write in a config is right.
 func TestExamples(t *testing.T) {
 	for _, name := range rules.LintRules() {
-		r := newRule(rules.RuleNamed(name))
+		id, err := check.FindRule(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		r := newRule(id)
 		path := filepath.Join(t.TempDir(), "serenity.json")
 
 		if err := os.WriteFile(path, []byte(`{"linter":{"preset":"none","rules":{`+r.example()+`}}}`), 0o644); err != nil {

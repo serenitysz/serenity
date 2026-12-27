@@ -26,6 +26,7 @@ type answer struct {
 }
 
 type rule struct {
+	ID      uint16 `json:"id"`
 	Name    string `json:"name"`
 	Group   string `json:"group"`
 	Summary string `json:"summary"`
@@ -56,18 +57,18 @@ func Run(w io.Writer, names []string, format string) error {
 		doc := &answer{Version: schemaVersion, Serenity: version.Version, all: len(names) == 0}
 
 		for _, name := range names {
-			meta, err := check.FindRule(name)
+			id, err := check.FindRule(name)
 			if err != nil {
 				return nil, err
 			}
 
-			doc.Rules = append(doc.Rules, newRule(meta))
+			doc.Rules = append(doc.Rules, newRule(id))
 		}
 
 		if doc.all {
 			for id := range uint16(rules.RuleIDLimit()) {
-				if meta, ok := rules.GetMetadata(id); ok {
-					doc.Rules = append(doc.Rules, newRule(meta))
+				if _, ok := rules.GetMetadata(id); ok {
+					doc.Rules = append(doc.Rules, newRule(id))
 				}
 			}
 		}
@@ -76,9 +77,10 @@ func Run(w io.Writer, names []string, format string) error {
 	})
 }
 
-func newRule(meta *rules.RuleMetadata) rule {
+func newRule(id uint16) rule {
+	meta, _ := rules.GetMetadata(id)
 	r := rule{
-		Name: meta.Name, Group: meta.Group, Summary: meta.Summary, Docs: version.RuleDocsURL(meta.Name),
+		ID: id, Name: meta.Name, Group: meta.Group, Summary: meta.Summary, Docs: version.RuleDocsURL(meta.Name),
 		Presets: map[string]settings{}, Fixes: []string{}, Unsafe: meta.Unsafe,
 	}
 

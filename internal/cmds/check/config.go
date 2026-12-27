@@ -43,12 +43,12 @@ func FindConfig(path string) (string, error) {
 	return path, nil
 }
 
-// FindRule returns what is known of the rule with a name, or an error with the one that it most
-// likely stands for.
-func FindRule(name string) (*rules.RuleMetadata, error) {
+// FindRule returns the ID of the rule with a name, or an error with the one that it most likely
+// stands for.
+func FindRule(name string) (uint16, error) {
 	for id := range uint16(rules.RuleIDLimit()) {
 		if rule, ok := rules.GetMetadata(id); ok && rule.Name == name {
-			return rule, nil
+			return id, nil
 		}
 	}
 
@@ -57,5 +57,5 @@ func FindRule(name string) (*rules.RuleMetadata, error) {
 		hint = "did you mean " + closest + "?"
 	}
 
-	return nil, exception.WithHint(exception.CommandError("unknown rule %q", name), hint)
+	return 0, exception.WithHint(exception.CommandError("unknown rule %q", name), hint)
 }

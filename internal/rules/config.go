@@ -21,7 +21,7 @@ type Config struct {
 	Linter LinterConfig `json:"linter" doc:"The rules that run, and where."`
 	Files  FilesConfig  `json:"files" doc:"The files that are checked."`
 	Issues IssuesConfig `json:"issues" doc:"What a run does with the issues that it finds."`
-	Cache  CacheConfig  `json:"cache" doc:"The results that Serenity keeps between runs."`
+	Cache  CacheConfig  `json:"cache,omitzero" doc:"The results that Serenity keeps between runs."`
 
 	// Root is the directory of the config file, which the globs are relative to. It is empty
 	// without a file.
@@ -31,7 +31,7 @@ type Config struct {
 // LinterConfig says which rules run. Once a config is read, Rules has those of the preset too.
 type LinterConfig struct {
 	Off       Off        `json:"use,omitempty" doc:"Set it to false to check nothing."`
-	Preset    string     `json:"preset,omitempty" enum:"recommended,strict,none" doc:"The rules to start from. recommended has those that most projects want, strict has all of them as errors, and none is empty."`
+	Preset    string     `json:"preset,omitempty" enum:"recommended,strict,none" doc:"The rules to start from. \"recommended\" has those that most projects want, \"strict\" has every one but no-restricted-imports as an error, and \"none\" is empty."`
 	Rules     RuleSet    `json:"rules,omitempty" doc:"Rules on top of the preset, by name. Each one is a severity, a number for its limit, or an object."`
 	Overrides []Override `json:"overrides,omitempty" doc:"Other rules for some files. All that match a file apply, in order."`
 }
@@ -41,7 +41,7 @@ type LinterConfig struct {
 type Override struct {
 	Off   Off      `json:"use,omitempty" doc:"Set it to false to ignore this override."`
 	Files []string `json:"files" check:"glob" required:"true" doc:"The files that it is for: patterns as in .gitignore, relative to the folder of the config."`
-	Rules RuleSet  `json:"rules" required:"true" doc:"The rules to change. One that is here is on, unless it says off."`
+	Rules RuleSet  `json:"rules" required:"true" doc:"The rules to change. One that is here is on, unless it says \"off\"."`
 }
 
 // FilesConfig says which files are linted.
@@ -82,8 +82,8 @@ func (Off) MarshalJSON() ([]byte, error) { return []byte("false"), nil }
 // rule says. A rule that has no fix takes it too, and it changes nothing.
 type RuleConfig struct {
 	Off      Off      `json:"use,omitempty" doc:"Set it to false to turn the rule off and keep its settings."`
-	Severity string   `json:"severity,omitempty" enum:"error,warn,info,off" doc:"How serious an issue is. off turns the rule off."`
-	Fix      string   `json:"fix,omitempty" enum:"none,safe,unsafe" doc:"What applies the fixes of the rule: safe means --write, unsafe means --write --unsafe, and none means nothing."`
+	Severity string   `json:"severity,omitempty" enum:"error,warn,info,off" doc:"How serious an issue is. \"off\" turns the rule off."`
+	Fix      string   `json:"fix,omitempty" enum:"none,safe,unsafe" doc:"What applies the fixes of the rule: \"safe\" means --write, \"unsafe\" means --write --unsafe, and \"none\" means nothing."`
 	Max      *uint16  `json:"max,omitempty" min:"1"`
 	Pattern  string   `json:"pattern,omitempty" check:"regexp"`
 	Packages []string `json:"packages,omitempty"`
