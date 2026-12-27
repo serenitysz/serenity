@@ -35,7 +35,7 @@ func TestReadReportsProblems(t *testing.T) {
 		"moved rule":         {inGroup("style", `"maxLineLength":"warn"`), `"maxLineLength" goes in linter.rules.complexity`, "linter.rules.complexity.maxLineLength"},
 		"too high":           {`{"failOn":"warn"}`, `"failOn" goes in linter`, "linter.failOn"},
 		"too low":            {`{"linter":{"performance":{}}}`, `"performance" goes in the top level`, "performance"},
-		"rule option":        {inGroup("bestPractices", `"noMagicNumbers":{"max":3}`), `unknown key "max"; the keys here are "severity", "exclude"`, ""},
+		"rule option":        {inGroup("bestPractices", `"noMagicNumbers":{"max":3}`), `unknown key "max"; the keys here are "severity", "exclude", "fix"`, ""},
 		"misspelled option":  {inGroup("bestPractices", `"noMagicNumbers":{"sevrity":"warn"}`), `did you mean "severity"?`, "severity"},
 		"nothing close":      {`{"plugins":[1,{"a":"}"}]}`, `unknown key "plugins"; the keys here are "linter", "go", "$schema"`, ""},
 		"ambiguous":          {`{"use":true}`, `unknown key "use"; the keys here are`, ""},
@@ -43,6 +43,9 @@ func TestReadReportsProblems(t *testing.T) {
 		"not implemented":    {inGroup("correctness", `"unusedParams":"warn"`), `"unusedParams" is not implemented yet; remove it`, ""},
 		"old misspelling":    {inGroup("correctness", `"ununsedParams":{"severity":"warn"}`), `unknown key "ununsedParams"; "unusedParams" is not implemented yet, so remove it`, ""},
 		"extends":            {`{"extends":["a"]}`, `"extends" is not implemented yet`, ""},
+		"assistance":         {`{"assistance":{"use":true,"autofix":true}}`, `"assistance" was removed: delete it, and apply fixes with "serenity check --write"`, ""},
+		"fix":                {inGroup("style", `"preferIncDec":{"fix":"off"}`), `unknown value "off" for linter.rules.style.preferIncDec.fix; use "none", "safe" or "unsafe"`, ""},
+		"misspelled fix":     {inGroup("style", `"preferIncDec":{"fix":"Safe"}`), `did you mean "safe"?`, "safe"},
 		"git":                {`{"git":{"use":true}}`, `"git" is not implemented yet`, ""},
 		"severity":           {inGroup("bestPractices", `"noMagicNumbers":{"severity":"warning"}`), `unknown value "warning" for linter.rules.bestPractices.noMagicNumbers.severity; did you mean "warn"?`, "warn"},
 		"short severity":     {inGroup("bestPractices", `"noMagicNumbers":"WARN"`), `did you mean "warn"?`, "warn"},
@@ -164,18 +167,21 @@ func TestReadKeepsDefaults(t *testing.T) {
 		}
 	}
 
-	cfg := read(`{"assistance":{"autofix":true},"linter":{"issues":{"max":5},"rules":{
-		"bestPractices":{"noMagicNumbers":"off","noDeferInLoop":{"exclude":["a"]},"maxParams":{"max":9},"noBareReturns":"info"},
+	cfg := read(`{"performance":{"threads":3},"linter":{"issues":{"max":5},"rules":{
+		"bestPractices":{"noMagicNumbers":"off","noDeferInLoop":{"exclude":["a"]},"maxParams":{"max":9},"noBareReturns":"info",
+			"useSliceCapacity":{"fix":"none"}},
 		"style":{"preferIncDec":"info"},"errors":{"use":false,"errorNotWrapped":"warn"}}}}`)
 	bp := cfg.Linter.Rules.BestPractices
 
 	switch {
-	case !cfg.ShouldAutofix(), cfg.GetMaxIssues() != 5:
+	case !*cfg.Performance.Caching, cfg.GetMaxIssues() != 5:
 		t.Error("a key next to one left out was not read")
 	case bp.NoMagicNumbers.On(), !bp.UseSliceCapacity.On():
 		t.Error("off must turn off one rule of the preset")
 	case bp.NoDeferInLoop.Severity != "error", len(*bp.NoDeferInLoop.Exclude) != 1:
 		t.Errorf("a rule without a severity takes the one of the preset: %+v", bp.NoDeferInLoop)
+	case bp.UseSliceCapacity.Severity != "warn", bp.UseSliceCapacity.Fix != "none":
+		t.Errorf("a rule that only sets its fix takes the severity of the preset: %+v", bp.UseSliceCapacity)
 	case bp.MaxParams.Severity != "warn", *bp.MaxParams.Max != 9, bp.NoBareReturns.Severity != "info":
 		t.Error("the preset replaced settings of the config")
 	case !cfg.Linter.Rules.Style.Use, cfg.Linter.Rules.Errors.Use:
@@ -219,6 +225,27 @@ func TestSchemaNamesEveryRule(t *testing.T) {
 	}
 }
 
+func TestEveryRuleTakesAFixSetting(t *testing.T) {
+	t.Parallel()
+
+	for _, s := range settings(reflect.TypeFor[rules.LinterOptions](), "", true) {
+		if s.rule == "" {
+			continue
+		}
+
+		for _, fix := range []string{"none", "safe", "unsafe"} {
+			src := `{"severity":"off","fix":"` + fix + `"}`
+			for _, key := range slices.Backward(strings.Split(s.parent+"."+s.key, ".")) {
+				src = `{"` + key + `":` + src + `}`
+			}
+
+			if problems := decode("a", []byte(src), Default()); len(problems) != 0 {
+				t.Errorf("%s: %v", src, problems)
+			}
+		}
+	}
+}
+
 // Reading must end and never panic, whatever the file holds.
 func FuzzDecode(f *testing.F) {
 	for _, src := range []string{
@@ -239,7 +266,7 @@ func FuzzDecode(f *testing.F) {
 
 func BenchmarkRead(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "serenity.json")
-	if err := os.WriteFile(path, []byte(Strict.file(true)), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(Strict.file()), 0o600); err != nil {
 		b.Fatal(err)
 	}
 

@@ -50,7 +50,7 @@ func createSerenity() error {
 		return exception.CommandError("config file %q already exists", existing)
 	}
 
-	return createConfig(path, config.Recommended, false)
+	return createConfig(path, config.Recommended)
 }
 
 func createSerenityInteractive(noColor bool) error {
@@ -73,18 +73,12 @@ func createSerenityInteractive(noColor bool) error {
 		return exception.InternalError("could not read the strict preset option: %w", err)
 	}
 
-	autofix, err := prompts.Confirm("Enable autofix when possible?", noColor)
-
-	if err != nil {
-		return exception.InternalError("could not read the autofix option: %w", err)
-	}
-
 	preset := config.Recommended
 	if strict {
 		preset = config.Strict
 	}
 
-	return createConfig(path, preset, autofix)
+	return createConfig(path, preset)
 }
 
 // confirmPath reports whether to write the config to path, asking before it overwrites one. A
@@ -112,10 +106,10 @@ func confirmPath(path string, noColor bool) (bool, error) {
 	return overwrite, nil
 }
 
-func createConfig(path string, preset config.Preset, autofix bool) error {
+func createConfig(path string, preset config.Preset) error {
 	render.Infof("creating config file at %s", path)
 
-	if err := config.Create(path, preset, autofix); err != nil {
+	if err := config.Create(path, preset); err != nil {
 		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
 

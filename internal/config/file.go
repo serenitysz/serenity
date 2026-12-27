@@ -141,13 +141,13 @@ const (
 	Strict
 )
 
-// Create writes a config file with a preset. autofix makes every check apply safe fixes.
-func Create(path string, preset Preset, autofix bool) error {
+// Create writes a config file with a preset.
+func Create(path string, preset Preset) error {
 	if err := CheckFormat(path); err != nil {
 		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
 
-	if err := os.WriteFile(path, []byte(preset.file(autofix)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(preset.file()), 0o644); err != nil {
 		return exception.InternalError("could not write config file %q: %w", path, err)
 	}
 
@@ -155,17 +155,12 @@ func Create(path string, preset Preset, autofix bool) error {
 }
 
 // file returns the config file of the preset.
-func (p Preset) file(autofix bool) string {
-	text, assistance := recommendedFile, ""
+func (p Preset) file() string {
 	if p == Strict {
-		text = strictFile
+		return strictFile
 	}
 
-	if autofix {
-		assistance = autofixOn
-	}
-
-	return strings.Replace(text, autofixMark, assistance, 1)
+	return recommendedFile
 }
 
 func getFromEnv() (string, error) {

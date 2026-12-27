@@ -25,9 +25,11 @@ type ActiveRules struct {
 	AssignStmt []rules.Rule
 	DeferStmt  []rules.Rule
 
-	NeedsConstAnalysis    bool
-	HasAutofixRules       bool
-	HasUnsafeAutofixRules bool
+	NeedsConstAnalysis bool
+	// fixFlags has, by rule id, the flag that the config gives to the fixes of a rule. anyFix has
+	// the flags that a fix can have, of any rule.
+	fixFlags map[uint16]uint8
+	anyFix   uint8
 
 	// root and excludes hold the rules' exclude patterns, matched against paths relative to
 	// root. byMask caches the rule set for each combination of excluded rules.
@@ -66,6 +68,22 @@ func (a *ActiveRules) excludeFor(rule rules.Rule, exclude *[]string) {
 	if a.byMask == nil {
 		a.byMask = new(sync.Map)
 	}
+}
+
+// The flags of a fix, as a rule reports it.
+const (
+	safeFix   = rules.IssueFixableFlag
+	unsafeFix = rules.IssueUnsafeFixableFlag
+)
+
+// fixFor records that a rule reports fixes with those flags, unless the config sets another.
+func (a *ActiveRules) fixFor(id uint16, flags uint8, setting string) {
+	if setting != "" {
+		flags = rules.FixFlag(setting)
+		a.fixFlags[id] = flags
+	}
+
+	a.anyFix |= flags
 }
 
 // ForFile returns the rules that apply to path: all of them, unless some exclude it.
@@ -138,8 +156,6 @@ func (a *ActiveRules) without(mask uint64) *ActiveRules {
 		AssignStmt: keep(a.AssignStmt),
 		DeferStmt:  keep(a.DeferStmt),
 
-		NeedsConstAnalysis:    a.NeedsConstAnalysis,
-		HasAutofixRules:       a.HasAutofixRules,
-		HasUnsafeAutofixRules: a.HasUnsafeAutofixRules,
+		NeedsConstAnalysis: a.NeedsConstAnalysis,
 	}
 }

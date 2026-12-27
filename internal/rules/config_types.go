@@ -15,7 +15,6 @@ type LinterOptions struct {
 	Linter      LinterRules         `json:"linter"`
 	File        *GoFileOptions      `json:"go,omitempty"`
 	Schema      string              `json:"$schema"`
-	Assistance  *AssistanceOptions  `json:"assistance,omitempty"`
 	Performance *PerformanceOptions `json:"performance,omitempty"`
 
 	// Root is the directory that rule exclude patterns are relative to: the config file's
@@ -39,12 +38,6 @@ func (l *LinterOptions) GetMaxFileSize() int64 {
 	}
 
 	return 0
-}
-
-func (l *LinterOptions) ShouldAutofix() bool {
-	return l.Assistance != nil &&
-		l.Assistance.Use &&
-		l.Assistance.AutoFix != nil && *l.Assistance.AutoFix
 }
 
 // LintsGenerated reports whether generated files are linted instead of skipped.
@@ -73,11 +66,6 @@ type PerformanceOptions struct {
 	Caching *bool `json:"caching,omitempty"`
 }
 
-type AssistanceOptions struct {
-	Use     bool  `json:"use,omitempty"`
-	AutoFix *bool `json:"autofix,omitempty"`
-}
-
 type LinterRules struct {
 	Use    bool                 `json:"use"`
 	Rules  LinterRulesGroup     `json:"rules"`
@@ -91,20 +79,28 @@ type LinterIssuesOptions struct {
 	Max uint16 `json:"max"`
 }
 
+// LinterBaseRule has the settings that every rule takes.
+//
+// Fix is what the config makes of the fixes of the rule: with safe, --write applies them; with
+// unsafe, only --write --unsafe does; with none, nothing does. Without it, each fix is what the
+// rule says. A rule that has no fix takes it too, and it changes nothing.
 type LinterBaseRule struct {
 	Severity string    `json:"severity" enum:"error,warn,info,off"`
 	Exclude  *[]string `json:"exclude,omitempty" check:"glob"`
+	Fix      string    `json:"fix,omitempty" enum:"none,safe,unsafe"`
 }
 
 type AnyMaxValueBasedRule struct {
 	Severity string    `json:"severity" enum:"error,warn,info,off"`
 	Exclude  *[]string `json:"exclude,omitempty" check:"glob"`
+	Fix      string    `json:"fix,omitempty" enum:"none,safe,unsafe"`
 	Max      *uint16   `json:"max,omitempty"`
 }
 
 type AnyPatternBasedRule struct {
 	Severity string    `json:"severity" enum:"error,warn,info,off"`
 	Exclude  *[]string `json:"exclude,omitempty" check:"glob"`
+	Fix      string    `json:"fix,omitempty" enum:"none,safe,unsafe"`
 	Pattern  *string   `json:"pattern,omitempty" check:"regexp"`
 }
 
@@ -173,18 +169,21 @@ type StyleRulesGroup struct {
 type AmbiguousReturnsRule struct {
 	Severity           string    `json:"severity" enum:"error,warn,info,off"`
 	Exclude            *[]string `json:"exclude,omitempty" check:"glob"`
+	Fix                string    `json:"fix,omitempty" enum:"none,safe,unsafe"`
 	MaxUnnamedSameType *int      `json:"maxUnnamedSameType,omitempty" min:"1"`
 }
 
 type DisallowedPackagesRule struct {
 	Severity string    `json:"severity" enum:"error,warn,info,off"`
 	Exclude  *[]string `json:"exclude,omitempty" check:"glob"`
+	Fix      string    `json:"fix,omitempty" enum:"none,safe,unsafe"`
 	Packages []string  `json:"packages"`
 }
 
 type ReceiverNamesRule struct {
 	Severity string    `json:"severity" enum:"error,warn,info,off"`
 	Exclude  *[]string `json:"exclude,omitempty" check:"glob"`
+	Fix      string    `json:"fix,omitempty" enum:"none,safe,unsafe"`
 	MaxSize  *int      `json:"maxSize,omitempty" min:"1"`
 }
 

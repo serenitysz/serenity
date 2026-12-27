@@ -55,8 +55,7 @@ func New(config *rules.LinterOptions, opts Options) *Linter {
 	write, unsafe, maxIssues, maxFileSize := opts.Write, opts.Unsafe, opts.MaxIssues, opts.MaxFileSize
 	workers := runtime.GOMAXPROCS(0)
 	activeRules := BuildActiveRules(config)
-	autofix := write || config.ShouldAutofix()
-	mutating := (activeRules.HasAutofixRules && autofix) || (activeRules.HasUnsafeAutofixRules && write && unsafe)
+	mutating := write && (activeRules.anyFix&safeFix != 0 || unsafe && activeRules.anyFix != 0)
 	effectiveMaxIssues := maxIssues
 	// No rule needs the parser's object resolution: always-prefer-const resolves the few
 	// names it cares about itself.

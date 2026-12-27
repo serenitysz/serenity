@@ -6,8 +6,10 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -290,6 +292,88 @@ func TestWrite_UsesTheFixesOfTheCache(t *testing.T) {
 			t.Errorf("after a check %v: got %v, %d, %d and\n%s\nwant\n%s", check, issues, suppressed, passes, got, want)
 		}
 	}
+}
+
+// The fix setting says which runs apply the fixes of a rule, whatever the rule says of each one.
+func TestFixSetting(t *testing.T) {
+	t.Parallel()
+
+	configs := singleRuleConfigs(t)
+	safe, unsafe := Options{Write: true}, Options{Write: true, Unsafe: true}
+	withFix := 0
+
+	for _, dir := range subdirs(t, goldenRules) {
+		name := filepath.Base(dir)
+		src, cfg := readSources(t, dir), configs[name]
+
+		plain, _ := lintSources(t, src, cfg, Options{})
+		_, fixed := lintSources(t, src, cfg, unsafe)
+
+		if slices.ContainsFunc(plain, rules.Issue.IsFixable) {
+			withFix++
+		}
+
+		for _, tt := range []struct {
+			setting      string
+			flag         uint8
+			safe, unsafe map[string]string // the files after a run
+		}{
+			{"none", 0, src, src},
+			{"safe", rules.IssueFixableFlag, fixed, fixed},
+			{"unsafe", rules.IssueUnsafeFixableFlag, src, fixed},
+		} {
+			setFix(t, cfg, tt.setting)
+
+			issues, _ := lintSources(t, src, cfg, Options{})
+			compareLines(t, issueLines(issues), issueLines(plain))
+
+			for i, issue := range issues {
+				want := tt.flag
+				if !plain[i].IsFixable() {
+					want = 0
+				}
+
+				if issue.Flags != want || (issue.Fix != nil) != (want != 0) {
+					t.Errorf("%s with %q: flags %d, want %d: %s", name, tt.setting, issue.Flags, want, issueLines(issues[i:i+1]))
+				}
+			}
+
+			if _, got := lintSources(t, src, cfg, safe); !maps.Equal(got, tt.safe) {
+				t.Errorf("%s with %q: --write gives\n%s\nwant\n%s", name, tt.setting, got, tt.safe)
+			}
+
+			if _, got := lintSources(t, src, cfg, unsafe); !maps.Equal(got, tt.unsafe) {
+				t.Errorf("%s with %q: --write --unsafe gives\n%s\nwant\n%s", name, tt.setting, got, tt.unsafe)
+			}
+		}
+	}
+
+	if withFix != 7 {
+		t.Errorf("%d rules have a fix, want 7", withFix)
+	}
+}
+
+// setFix sets the fix setting of the only rule in cfg.
+func setFix(t *testing.T, cfg *rules.LinterOptions, setting string) {
+	t.Helper()
+
+	groups := reflect.ValueOf(&cfg.Linter.Rules).Elem()
+
+	for i := range groups.NumField() {
+		group := groups.Field(i)
+		if group.Elem().Kind() != reflect.Struct {
+			continue
+		}
+
+		for k := range group.Elem().NumField() {
+			if rule := group.Elem().Field(k); rule.Kind() == reflect.Pointer && !rule.IsNil() {
+				rule.Elem().FieldByName("Fix").SetString(setting)
+				return
+			}
+		}
+	}
+
+	t.Fatal("the config has no rule")
 }
 
 func TestWrite_LeavesAFileThatChangedMeanwhile(t *testing.T) {
