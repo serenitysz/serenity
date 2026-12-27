@@ -34,6 +34,8 @@ type Runner struct {
 	ConstDepth int
 	// Memo lets rules keep per-file facts they compute lazily, so each is computed once.
 	Memo map[string]any
+	// FixFlags has, by rule id, the flag of every fix of a rule whose fix the config sets.
+	FixFlags map[uint16]uint8
 }
 
 // TokenFile returns File's entry in Fset. It is looked up once per file, since every lookup
@@ -209,6 +211,18 @@ func (r *Runner) locate(pos token.Pos) (path string, line, column int) {
 	return file.Name(), r.line + 1, offset - r.lines[r.line] + 1
 }
 
+// FixFlag returns the flag of the issues of a rule with the fix setting s, 0 for none.
+func FixFlag(s string) uint8 {
+	switch s {
+	case "safe":
+		return IssueFixableFlag
+	case "unsafe":
+		return IssueUnsafeFixableFlag
+	default:
+		return 0
+	}
+}
+
 // ReportFixable reports an issue with a fix that keeps what the program does. Without the edits
 // it is one without a fix.
 func (r *Runner) ReportFixable(pos token.Pos, issue Issue, fix *Edit) bool {
@@ -221,7 +235,11 @@ func (r *Runner) ReportUnsafeFixable(pos token.Pos, issue Issue, fix *Edit) bool
 }
 
 func (r *Runner) reportFix(pos token.Pos, issue Issue, fix *Edit, flag uint8) bool {
-	if fix != nil {
+	if set, ok := r.FixFlags[issue.ID]; ok {
+		flag = set
+	}
+
+	if fix != nil && flag != 0 {
 		issue.Fix = fix
 		issue.Flags |= flag
 	}

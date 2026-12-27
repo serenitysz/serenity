@@ -117,8 +117,7 @@ serenity check --write --unsafe ./...
 <div align="center">
 
 <p>
-  For an interactive setup that can choose the path, strict mode and
-  autofix defaults, run:
+  For an interactive setup that can choose the path and the strict preset, run:
 </p>
 
 </div>
@@ -146,7 +145,7 @@ serenity init --interactive
   </tr>
   <tr>
     <td><code>serenity init -i</code></td>
-    <td>Interactively choose the config path, strict preset and autofix.</td>
+    <td>Interactively choose the config path and the strict preset.</td>
   </tr>
   <tr>
     <td><code>serenity status</code></td>
@@ -419,9 +418,9 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   Rules are grouped by domain. A rule is a severity (<code>"error"</code>,
   <code>"warn"</code>, <code>"info"</code> or <code>"off"</code>), or an object
   when it has more settings, such as <code>max</code>, <code>pattern</code>,
-  <code>packages</code>, <code>maxSize</code>, <code>maxUnnamedSameType</code>
-  or <code>exclude</code>. <code>"off"</code> also turns off one rule of the
-  recommended preset.
+  <code>packages</code>, <code>maxSize</code>, <code>maxUnnamedSameType</code>,
+  <code>exclude</code> or <a href="#autofix"><code>fix</code></a>.
+  <code>"off"</code> also turns off one rule of the recommended preset.
 </p>
 
 </div>
@@ -551,13 +550,6 @@ config error: 3 problems in the config file
 ```
 
 <div align="center">
-
-<h3>Assistance config</h3>
-
-<p>
-  <code>assistance.autofix</code> allows safe fixes to run without passing
-  <code>--write</code>. Unsafe fixes still require <code>--write --unsafe</code>.
-</p>
 
 <h2 id="rules">Rules</h2>
 
@@ -716,10 +708,9 @@ config error: 3 problems in the config file
 <h2 id="autofix">Autofix</h2>
 
 <p>
-  Serenity separates safe and unsafe rewrites. Safe rewrites are applied with
-  <code>--write</code> or by setting <code>assistance.autofix</code> to
-  <code>true</code>. Unsafe rewrites require both <code>--write</code> and
-  <code>--unsafe</code>.
+  A check changes files only with <code>--write</code>. Serenity separates safe
+  and unsafe rewrites: <code>--write</code> applies the safe ones, and
+  <code>--write --unsafe</code> applies both.
 </p>
 
 <p>
@@ -751,6 +742,34 @@ config error: 3 problems in the config file
     <td>Also applies fixes that can change public signatures or call contracts.</td>
   </tr>
 </table>
+
+<p>
+  <code>fix</code> changes that for one rule. With <code>"safe"</code>,
+  <code>--write</code> applies all its fixes. With <code>"unsafe"</code>, all of
+  them need <code>--unsafe</code> too. With <code>"none"</code>, its issues are
+  only reported. The labels, the counts and the <code>fix</code> field of the
+  JSON output follow the config.
+</p>
+
+</div>
+
+```json
+{
+	"linter": {
+		"rules": {
+			"errors": {
+				"errorStringFormat": { "severity": "warn", "fix": "unsafe" },
+				"errorNotWrapped": { "severity": "warn", "fix": "none" }
+			},
+			"bestPractices": {
+				"useSliceCapacity": { "fix": "safe" }
+			}
+		}
+	}
+}
+```
+
+<div align="center">
 
 <h2 id="suppression">Suppression</h2>
 

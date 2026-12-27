@@ -64,6 +64,7 @@ func (l *Linter) lintTree(p *pkg, i int, fset *token.FileSet, tree *ast.File) {
 		Cfg:          l.Config,
 		Issues:       &issues,
 		Suppressions: f.suppressions,
+		FixFlags:     l.ActiveRules.fixFlags,
 	}
 
 	var waiting []packageCandidate

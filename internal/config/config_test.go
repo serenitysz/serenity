@@ -56,11 +56,6 @@ func TestApplyRecommendedPersistsMutations(t *testing.T) {
 
 	ApplyRecommended(cfg)
 
-	// The preset picks rules only: a plain check must never edit files because of it.
-	if cfg.ShouldAutofix() {
-		t.Fatal("the recommended preset turned on autofix")
-	}
-
 	if cfg.Linter.Rules.Imports == nil || !cfg.Linter.Rules.Imports.Use {
 		t.Fatal("expected imports recommendations to be enabled")
 	}

@@ -30,7 +30,7 @@ const (
 		"rules": {
 			"recommended": true
 		}
-	}` + autofixMark + `
+	}
 }
 `
 
@@ -71,20 +71,14 @@ const (
 				"importedIdentifiers": { "severity": "error", "pattern": "^[a-z][a-z0-9]*$" }
 			}
 		}
-	}` + autofixMark + `
+	}
 }
 `
 
 	schemaURL = version.DocsURL + "schema.json"
-
-	// autofixMark is where a file turns autofix on.
-	autofixMark = "\x00"
-	autofixOn   = `,
-	"assistance": { "autofix": true }`
 )
 
-// ApplyRecommended adds the rules of the recommended preset, unless the config turns it off.
-// The preset only picks rules: files change with --write or an explicit assistance.autofix. A
+// ApplyRecommended adds the rules of the recommended preset, unless the config turns it off. A
 // rule the config sets keeps its settings, and takes from the preset those it leaves out.
 func ApplyRecommended(cfg *rules.LinterOptions) {
 	if cfg.Linter.Rules.UseRecommended == nil || !*cfg.Linter.Rules.UseRecommended {

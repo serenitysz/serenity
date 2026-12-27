@@ -14,7 +14,7 @@ import (
 // BuildActiveRules turns the config's enabled rules into the per-node rule lists the walk
 // runs, with each rule's exclude patterns.
 func BuildActiveRules(cfg *rules.LinterOptions) *ActiveRules {
-	active := &ActiveRules{root: cfg.Root}
+	active := &ActiveRules{root: cfg.Root, fixFlags: map[uint16]uint8{}}
 	r := cfg.Linter.Rules
 
 	if g := r.Imports; g != nil && g.Use {
@@ -71,7 +71,8 @@ func (a *ActiveRules) addImportRules(imp *rules.ImportRulesGroup) {
 		a.add(&a.ImportSpec, &imports.RedundantImportAliasRule{
 			Severity: rules.ParseSeverity(imp.RedundantImportAlias.Severity),
 		}, imp.RedundantImportAlias.Exclude)
-		a.HasAutofixRules = true
+		// Outside the standard library, a package may have another name than its path.
+		a.fixFor(rules.RedundantImportAliasID, safeFix|unsafeFix, imp.RedundantImportAlias.Fix)
 	}
 }
 
@@ -80,15 +81,15 @@ func (a *ActiveRules) addErrorRules(errCfg *rules.ErrorHandlingRulesGroup) {
 		a.add(&a.ReturnStmt, &errs.ErrorStringFormatRule{
 			Severity: rules.ParseSeverity(errCfg.ErrorStringFormat.Severity),
 		}, errCfg.ErrorStringFormat.Exclude)
-		a.HasAutofixRules = true
+		a.fixFor(rules.ErrorStringFormatID, safeFix, errCfg.ErrorStringFormat.Fix)
 	}
 
 	if errCfg.ErrorNotWrapped.On() {
 		a.add(&a.ReturnStmt, &errs.ErrorNotWrappedRule{
 			Severity: rules.ParseSeverity(errCfg.ErrorNotWrapped.Severity),
 		}, errCfg.ErrorNotWrapped.Exclude)
-		// Wrapping changes the error's identity, so its fix needs --unsafe.
-		a.HasUnsafeAutofixRules = true
+		// Wrapping changes the error's identity.
+		a.fixFor(rules.ErrorNotWrappedID, unsafeFix, errCfg.ErrorNotWrapped.Fix)
 	}
 }
 
@@ -111,7 +112,8 @@ func (a *ActiveRules) addBestPracticeRules(bp *rules.BestPracticesRulesGroup) {
 		a.add(&a.FuncDecl, &bestpractices.ContextFirstRule{
 			Severity: rules.ParseSeverity(bp.UseContextInFirstParam.Severity),
 		}, bp.UseContextInFirstParam.Exclude)
-		a.HasUnsafeAutofixRules = true
+		// Nothing updates the callers.
+		a.fixFor(rules.UseContextInFirstParamID, unsafeFix, bp.UseContextInFirstParam.Fix)
 	}
 
 	if bp.AvoidEmptyStructs.On() {
@@ -154,9 +156,8 @@ func (a *ActiveRules) addBodyPracticeRules(bp *rules.BestPracticesRulesGroup) {
 		a.add(&a.BlockStmt, &bestpractices.UseSliceCapacityRule{
 			Severity: rules.ParseSeverity(bp.UseSliceCapacity.Severity),
 		}, bp.UseSliceCapacity.Exclude)
-		a.HasAutofixRules = true
-		// Preallocating a slice declared with var makes it non-nil, so that fix needs --unsafe.
-		a.HasUnsafeAutofixRules = true
+		// Preallocating a slice declared with var makes it non-nil.
+		a.fixFor(rules.UseSliceCapacityID, safeFix|unsafeFix, bp.UseSliceCapacity.Fix)
 	}
 
 	if bp.NoBareReturns.On() {
@@ -171,7 +172,7 @@ func (a *ActiveRules) addStyleRules(stl *rules.StyleRulesGroup) {
 		a.add(&a.AssignStmt, &style.PreferIncDecRule{
 			Severity: rules.ParseSeverity(stl.PreferIncDec.Severity),
 		}, stl.PreferIncDec.Exclude)
-		a.HasAutofixRules = true
+		a.fixFor(rules.PreferIncDecID, safeFix, stl.PreferIncDec.Fix)
 	}
 }
 
@@ -224,9 +225,8 @@ func (a *ActiveRules) addCorrectnessRules(crr *rules.CorrectnessRulesGroup) {
 		a.add(&a.BinaryExpr, &correctness.BooleanLiteralExpressionsRule{
 			Severity: rules.ParseSeverity(crr.BoolLiteralExpressions.Severity),
 		}, crr.BoolLiteralExpressions.Exclude)
-		a.HasAutofixRules = true
-		// Operands not provably bool need --unsafe.
-		a.HasUnsafeAutofixRules = true
+		// An operand may not be a plain bool.
+		a.fixFor(rules.BoolLiteralExpressionsID, safeFix|unsafeFix, crr.BoolLiteralExpressions.Fix)
 	}
 }
 

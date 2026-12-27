@@ -99,6 +99,11 @@ func settings(t reflect.Type, parent string, nested bool) []setting {
 // unknown reports a key that the object of type t does not have, with the setting it most
 // likely stands for: a key of the object, one that is not implemented, or one of another object.
 func (d *decoder) unknown(offset int, t reflect.Type, key string) {
+	if key == "assistance" {
+		d.report(offset, "", `%q was removed: delete it, and apply fixes with "serenity check --write"`, key)
+		return
+	}
+
 	parent := strings.Join(d.key[:len(d.key)-1], ".")
 	here := settings(t, parent, false)
 	found, distance := closest(key, here)

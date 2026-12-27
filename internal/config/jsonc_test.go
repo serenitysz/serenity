@@ -154,24 +154,22 @@ func TestCreateRoundTrips(t *testing.T) {
 	t.Parallel()
 
 	for _, preset := range []Preset{Recommended, Strict} {
-		for _, autofix := range []bool{false, true} {
-			path := filepath.Join(t.TempDir(), "serenity.jsonc")
-			if err := Create(path, preset, autofix); err != nil {
-				t.Fatal(err)
-			}
+		path := filepath.Join(t.TempDir(), "serenity.jsonc")
+		if err := Create(path, preset); err != nil {
+			t.Fatal(err)
+		}
 
-			cfg, err := Read(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+		cfg, err := Read(path)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-			if cfg.Schema == "" || cfg.ShouldAutofix() != autofix || *cfg.Linter.Rules.UseRecommended != (preset == Recommended) {
-				t.Errorf("preset %d, autofix %t: got %+v", preset, autofix, cfg)
-			}
+		if cfg.Schema == "" || *cfg.Linter.Rules.UseRecommended != (preset == Recommended) {
+			t.Errorf("preset %d: got %+v", preset, cfg)
 		}
 	}
 
-	if err := Create(filepath.Join(t.TempDir(), "serenity.toml"), Strict, false); err == nil {
+	if err := Create(filepath.Join(t.TempDir(), "serenity.toml"), Strict); err == nil {
 		t.Fatal("wrote a config in a format that is not read")
 	}
 }

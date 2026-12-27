@@ -263,8 +263,59 @@ func TestFooterComesAfterIssuesWhenTheRunPasses(t *testing.T) {
 	}
 }
 
-// A config that picks the recommended preset and says nothing about assistance used to turn
-// on autofix, so a plain check rewrote files.
+// The fix setting of a rule decides what applies its fix, and every output says so. The runs share
+// a cache, which must not give one setting the fixes of another.
+func TestFixSettingInEveryOutput(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
+
+	const (
+		src   = "package sample\n\nfunc F(n int) int {\n\tn += 1\n\n\treturn n\n}\n"
+		fixed = "package sample\n\nfunc F(n int) int {\n\tn++\n\n\treturn n\n}\n"
+	)
+
+	path := filepath.Join(dir, "a.go")
+
+	for _, tt := range []struct {
+		setting, state, counts, label string
+		write, unsafe                 string // the file after each run
+	}{
+		{`"warn"`, "safe", `"fixable":1,"unsafeFixable":0`, " [fixable]", fixed, fixed},
+		{`{"fix":"none"}`, "none", `"fixable":0,"unsafeFixable":0`, "", src, src},
+		{`{"fix":"safe"}`, "safe", `"fixable":1,"unsafeFixable":0`, " [fixable]", fixed, fixed},
+		{`{"fix":"unsafe"}`, "unsafe", `"fixable":0,"unsafeFixable":1`, " [unsafe fix]", src, fixed},
+	} {
+		writeFile(t, filepath.Join(dir, "serenity.json"),
+			`{"linter":{"rules":{"recommended":false,"style":{"preferIncDec":`+tt.setting+`}}}}`)
+
+		check := func(opts CheckOptions, format, after string) string {
+			t.Helper()
+			writeFile(t, path, src)
+
+			opts.Formats = []string{format}
+			stdout, _, _ := runCheck(t, dir, &opts, ".")
+
+			if got, err := os.ReadFile(path); err != nil || string(got) != after {
+				t.Errorf("%s with %+v leaves\n%s\nwant\n%s (%v)", tt.setting, opts, got, after, err)
+			}
+
+			return stdout
+		}
+
+		if got := check(CheckOptions{}, "json", src); !strings.Contains(got, `"fix":"`+tt.state+`"`) || !strings.Contains(got, tt.counts) {
+			t.Errorf("%s: want the fix %q and the counts %s:\n%s", tt.setting, tt.state, tt.counts, got)
+		}
+
+		if got := check(CheckOptions{}, "concise", src); !strings.HasSuffix(got, `for "n" in function "F"`+tt.label+"\n") {
+			t.Errorf("%s: want the label %q:\n%s", tt.setting, tt.label, got)
+		}
+
+		check(CheckOptions{Write: true}, "json", tt.write)
+		check(CheckOptions{Write: true, Unsafe: true}, "json", tt.unsafe)
+	}
+}
+
+// Nothing in a config makes a plain check edit files.
 func TestCheckWithoutWriteNeverEditsFiles(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
