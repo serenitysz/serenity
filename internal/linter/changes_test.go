@@ -26,11 +26,12 @@ func newIssues(r gittest.Repository, workers int, opts Options, targets ...strin
 		targets = []string{r.Dir}
 	}
 
-	set, err := changes.Find(targets, "HEAD")
+	find := func(targets []string) (*changes.Set, error) { return changes.Find(targets, "HEAD") }
 	if opts.Changes != nil { // staged asks for the other kind
-		set, err = changes.FindStaged(targets)
+		find = changes.FindStaged
 	}
 
+	set, err := find(targets)
 	if err != nil {
 		r.Fatal(err)
 	}
