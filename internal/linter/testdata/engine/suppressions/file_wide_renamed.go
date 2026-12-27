@@ -1,4 +1,4 @@
-// @serenity-ignore-all prefer-inc-dec: the old name // want `"@serenity-ignore-all" is now "@serenity-ignore-file"`
+// @serenity-ignore-all use-inc-dec: the old name // want `"@serenity-ignore-all" is now "@serenity-ignore-file"`
 
 package sample
 

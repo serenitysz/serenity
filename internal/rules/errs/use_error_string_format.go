@@ -13,19 +13,19 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type ErrorStringFormatRule struct {
+type UseErrorStringFormatRule struct {
 	Severity rules.Severity
 }
 
-func (r *ErrorStringFormatRule) Name() string {
-	return "error-string-format"
+func (r *UseErrorStringFormatRule) Name() string {
+	return "use-error-string-format"
 }
 
-func (r *ErrorStringFormatRule) Targets() []ast.Node {
+func (r *UseErrorStringFormatRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.ReturnStmt)(nil)}
 }
 
-func (r *ErrorStringFormatRule) Run(runner *rules.Runner, node ast.Node) {
+func (r *UseErrorStringFormatRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -58,7 +58,7 @@ func errorMessageLiteral(res ast.Expr) (*ast.BasicLit, string, bool) {
 	return lit, msg, true
 }
 
-func (r *ErrorStringFormatRule) check(runner *rules.Runner, lit *ast.BasicLit, msg string) {
+func (r *UseErrorStringFormatRule) check(runner *rules.Runner, lit *ast.BasicLit, msg string) {
 	capitalized := startsCapitalized(runner, msg)
 	punctuated := endsWithPunctuation(msg)
 
@@ -77,7 +77,7 @@ func (r *ErrorStringFormatRule) check(runner *rules.Runner, lit *ast.BasicLit, m
 	issue := rules.Issue{
 		ArgStr1:  rules.PackContext2(msg, rules.CurrentFunctionName(runner)),
 		ArgInt1:  problems,
-		ID:       rules.ErrorStringFormatID,
+		ID:       rules.UseErrorStringFormatID,
 		Severity: r.Severity,
 	}
 

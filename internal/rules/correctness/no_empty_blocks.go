@@ -8,19 +8,19 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type EmptyBlockRule struct {
+type NoEmptyBlocksRule struct {
 	Severity rules.Severity
 }
 
-func (r *EmptyBlockRule) Name() string {
-	return "empty-block"
+func (r *NoEmptyBlocksRule) Name() string {
+	return "no-empty-blocks"
 }
 
-func (r *EmptyBlockRule) Targets() []ast.Node {
+func (r *NoEmptyBlocksRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.BlockStmt)(nil)}
 }
 
-func (r *EmptyBlockRule) Run(runner *rules.Runner, node ast.Node) {
+func (r *NoEmptyBlocksRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -30,7 +30,7 @@ func (r *EmptyBlockRule) Run(runner *rules.Runner, node ast.Node) {
 	if len(spec.List) == 0 && !isMeantEmpty(runner) && !holdsComment(runner, spec) {
 		runner.Report(spec.Pos(), rules.Issue{
 			ArgStr1:  rules.CurrentFunctionName(runner),
-			ID:       rules.EmptyBlockID,
+			ID:       rules.NoEmptyBlocksID,
 			Severity: r.Severity,
 		})
 	}

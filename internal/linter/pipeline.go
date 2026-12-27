@@ -81,7 +81,7 @@ func (l *Linter) closePackage(p *pkg) error {
 
 	if l.mutating {
 		if err := l.applyFixes(p); err != nil {
-			return err // @serenity-ignore error-not-wrapped: they are CLI errors already
+			return err // @serenity-ignore no-unwrapped-errors: they are CLI errors already
 		}
 	}
 

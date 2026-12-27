@@ -61,35 +61,35 @@ func (a *ActiveRules) addImportRules(imp *rules.ImportRulesGroup) {
 			packages[pkg] = struct{}{}
 		}
 
-		a.add(&a.ImportSpec, &imports.DisallowedPackagesRule{
+		a.add(&a.ImportSpec, &imports.NoRestrictedImportsRule{
 			Severity: rules.ParseSeverity(imp.DisallowedPackages.Severity),
 			Packages: packages,
 		}, imp.DisallowedPackages.Exclude)
 	}
 
 	if imp.RedundantImportAlias.On() {
-		a.add(&a.ImportSpec, &imports.RedundantImportAliasRule{
+		a.add(&a.ImportSpec, &imports.NoRedundantImportAliasRule{
 			Severity: rules.ParseSeverity(imp.RedundantImportAlias.Severity),
 		}, imp.RedundantImportAlias.Exclude)
 		// Outside the standard library, a package may have another name than its path.
-		a.fixFor(rules.RedundantImportAliasID, safeFix|unsafeFix, imp.RedundantImportAlias.Fix)
+		a.fixFor(rules.NoRedundantImportAliasID, safeFix|unsafeFix, imp.RedundantImportAlias.Fix)
 	}
 }
 
 func (a *ActiveRules) addErrorRules(errCfg *rules.ErrorHandlingRulesGroup) {
 	if errCfg.ErrorStringFormat.On() {
-		a.add(&a.ReturnStmt, &errs.ErrorStringFormatRule{
+		a.add(&a.ReturnStmt, &errs.UseErrorStringFormatRule{
 			Severity: rules.ParseSeverity(errCfg.ErrorStringFormat.Severity),
 		}, errCfg.ErrorStringFormat.Exclude)
-		a.fixFor(rules.ErrorStringFormatID, safeFix, errCfg.ErrorStringFormat.Fix)
+		a.fixFor(rules.UseErrorStringFormatID, safeFix, errCfg.ErrorStringFormat.Fix)
 	}
 
 	if errCfg.ErrorNotWrapped.On() {
-		a.add(&a.ReturnStmt, &errs.ErrorNotWrappedRule{
+		a.add(&a.ReturnStmt, &errs.NoUnwrappedErrorsRule{
 			Severity: rules.ParseSeverity(errCfg.ErrorNotWrapped.Severity),
 		}, errCfg.ErrorNotWrapped.Exclude)
 		// Wrapping changes the error's identity.
-		a.fixFor(rules.ErrorNotWrappedID, unsafeFix, errCfg.ErrorNotWrapped.Fix)
+		a.fixFor(rules.NoUnwrappedErrorsID, unsafeFix, errCfg.ErrorNotWrapped.Fix)
 	}
 }
 
@@ -109,21 +109,21 @@ func (a *ActiveRules) addBestPracticeRules(bp *rules.BestPracticesRulesGroup) {
 	}
 
 	if bp.UseContextInFirstParam.On() {
-		a.add(&a.FuncDecl, &bestpractices.ContextFirstRule{
+		a.add(&a.FuncDecl, &bestpractices.UseContextFirstRule{
 			Severity: rules.ParseSeverity(bp.UseContextInFirstParam.Severity),
 		}, bp.UseContextInFirstParam.Exclude)
 		// Nothing updates the callers.
-		a.fixFor(rules.UseContextInFirstParamID, unsafeFix, bp.UseContextInFirstParam.Fix)
+		a.fixFor(rules.UseContextFirstID, unsafeFix, bp.UseContextInFirstParam.Fix)
 	}
 
 	if bp.AvoidEmptyStructs.On() {
-		a.add(&a.TypeSpec, &bestpractices.AvoidEmptyStructsRule{
+		a.add(&a.TypeSpec, &bestpractices.NoEmptyStructsRule{
 			Severity: rules.ParseSeverity(bp.AvoidEmptyStructs.Severity),
 		}, bp.AvoidEmptyStructs.Exclude)
 	}
 
 	if bp.GetMustReturnValue.On() {
-		a.add(&a.FuncDecl, &bestpractices.GetMustReturnValueRule{
+		a.add(&a.FuncDecl, &bestpractices.UseGetterReturnRule{
 			Severity: rules.ParseSeverity(bp.GetMustReturnValue.Severity),
 		}, bp.GetMustReturnValue.Exclude)
 	}
@@ -140,7 +140,7 @@ func (a *ActiveRules) addBodyPracticeRules(bp *rules.BestPracticesRulesGroup) {
 	}
 
 	if bp.AlwaysPreferConst.On() {
-		a.add(&a.ValueSpec, &bestpractices.AlwaysPreferConstRule{
+		a.add(&a.ValueSpec, &bestpractices.UseConstRule{
 			Severity: rules.ParseSeverity(bp.AlwaysPreferConst.Severity),
 		}, bp.AlwaysPreferConst.Exclude)
 		a.NeedsConstAnalysis = true
@@ -169,10 +169,10 @@ func (a *ActiveRules) addBodyPracticeRules(bp *rules.BestPracticesRulesGroup) {
 
 func (a *ActiveRules) addStyleRules(stl *rules.StyleRulesGroup) {
 	if stl.PreferIncDec.On() {
-		a.add(&a.AssignStmt, &style.PreferIncDecRule{
+		a.add(&a.AssignStmt, &style.UseIncDecRule{
 			Severity: rules.ParseSeverity(stl.PreferIncDec.Severity),
 		}, stl.PreferIncDec.Exclude)
-		a.fixFor(rules.PreferIncDecID, safeFix, stl.PreferIncDec.Fix)
+		a.fixFor(rules.UseIncDecID, safeFix, stl.PreferIncDec.Fix)
 	}
 }
 
@@ -204,7 +204,7 @@ func (a *ActiveRules) addComplexityRules(cp *rules.ComplexityRulesGroup) {
 
 func (a *ActiveRules) addCorrectnessRules(crr *rules.CorrectnessRulesGroup) {
 	if crr.EmptyBlock.On() {
-		a.add(&a.BlockStmt, &correctness.EmptyBlockRule{
+		a.add(&a.BlockStmt, &correctness.NoEmptyBlocksRule{
 			Severity: rules.ParseSeverity(crr.EmptyBlock.Severity),
 		}, crr.EmptyBlock.Exclude)
 	}
@@ -215,18 +215,18 @@ func (a *ActiveRules) addCorrectnessRules(crr *rules.CorrectnessRulesGroup) {
 			maxAllowed = *crr.AmbiguousReturns.MaxUnnamedSameType
 		}
 
-		a.add(&a.FuncDecl, &correctness.AmbiguousReturnRule{
+		a.add(&a.FuncDecl, &correctness.NoAmbiguousReturnsRule{
 			Severity:   rules.ParseSeverity(crr.AmbiguousReturns.Severity),
 			MaxAllowed: maxAllowed,
 		}, crr.AmbiguousReturns.Exclude)
 	}
 
 	if crr.BoolLiteralExpressions.On() {
-		a.add(&a.BinaryExpr, &correctness.BooleanLiteralExpressionsRule{
+		a.add(&a.BinaryExpr, &correctness.NoBoolLiteralCompareRule{
 			Severity: rules.ParseSeverity(crr.BoolLiteralExpressions.Severity),
 		}, crr.BoolLiteralExpressions.Exclude)
 		// An operand may not be a plain bool.
-		a.fixFor(rules.BoolLiteralExpressionsID, safeFix|unsafeFix, crr.BoolLiteralExpressions.Fix)
+		a.fixFor(rules.NoBoolLiteralCompareID, safeFix|unsafeFix, crr.BoolLiteralExpressions.Fix)
 	}
 }
 
@@ -237,18 +237,18 @@ func (a *ActiveRules) addNamingRules(n *rules.NamingRulesGroup) {
 			maxSize = *n.ReceiverNames.MaxSize
 		}
 
-		a.add(&a.FuncDecl, &naming.ReceiverNamesRule{
+		a.add(&a.FuncDecl, &naming.MaxReceiverNameLengthRule{
 			Severity: rules.ParseSeverity(n.ReceiverNames.Severity),
 			MaxSize:  maxSize,
 		}, n.ReceiverNames.Exclude)
 	}
 
 	if n.ImportedIdentifiers.On() {
-		rule := naming.NewImportedIdentifiersRule(n.ImportedIdentifiers)
+		rule := naming.NewUseImportAliasPatternRule(n.ImportedIdentifiers)
 		a.add(&a.ImportSpec, rule, n.ImportedIdentifiers.Exclude)
 	}
 
-	if rule := naming.NewExportedIdentifiersRule(n.ExportedIdentifiers); rule != nil {
+	if rule := naming.NewUseExportedNamePatternRule(n.ExportedIdentifiers); rule != nil {
 		a.FuncDecl = append(a.FuncDecl, rule)
 		a.TypeSpec = append(a.TypeSpec, rule)
 		a.ValueSpec = append(a.ValueSpec, rule)

@@ -36,7 +36,7 @@ func parseBlock(tb testing.TB, src string) (*rules.Runner, *ast.BlockStmt) {
 	return &rules.Runner{File: file, Src: []byte(src), Fset: fset, Issues: new([]rules.Issue)}, block
 }
 
-func TestEmptyBlock(t *testing.T) {
+func TestNoEmptyBlocks(t *testing.T) {
 	tests := []struct {
 		name string
 		src  string
@@ -62,7 +62,7 @@ func TestEmptyBlock(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			runner, block := parseBlock(t, tt.src)
-			(&EmptyBlockRule{}).Run(runner, block)
+			(&NoEmptyBlocksRule{}).Run(runner, block)
 
 			if got := len(*runner.Issues); got != tt.want {
 				t.Fatalf("got %d issues, want %d", got, tt.want)
@@ -72,7 +72,7 @@ func TestEmptyBlock(t *testing.T) {
 }
 
 // A block whose positions do not match the source is reported, never a crash.
-func TestEmptyBlock_PositionsOutsideTheSource(t *testing.T) {
+func TestNoEmptyBlocks_PositionsOutsideTheSource(t *testing.T) {
 	const src = "package p\nfunc f() { /* why */ }\n"
 
 	runner, parsed := parseBlock(t, src)
@@ -89,7 +89,7 @@ func TestEmptyBlock_PositionsOutsideTheSource(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			*runner.Issues = nil
-			(&EmptyBlockRule{}).Run(runner, block)
+			(&NoEmptyBlocksRule{}).Run(runner, block)
 
 			if got := len(*runner.Issues); got != 1 {
 				t.Fatalf("got %d issues, want 1", got)
@@ -99,7 +99,7 @@ func TestEmptyBlock_PositionsOutsideTheSource(t *testing.T) {
 
 	t.Run("no source", func(t *testing.T) {
 		*runner.Issues, runner.Src = nil, nil
-		(&EmptyBlockRule{}).Run(runner, parsed)
+		(&NoEmptyBlocksRule{}).Run(runner, parsed)
 
 		if got := len(*runner.Issues); got != 1 {
 			t.Fatalf("got %d issues, want 1", got)
@@ -107,7 +107,7 @@ func TestEmptyBlock_PositionsOutsideTheSource(t *testing.T) {
 	})
 }
 
-func BenchmarkEmptyBlock(b *testing.B) {
+func BenchmarkNoEmptyBlocks(b *testing.B) {
 	for name, src := range map[string]string{
 		"empty":     "package p\nfunc f() {}\n",
 		"comment":   "package p\nfunc f() {\n\t// nothing to do\n}\n",
@@ -117,7 +117,7 @@ func BenchmarkEmptyBlock(b *testing.B) {
 			runner, block := parseBlock(b, src)
 			issues := make([]rules.Issue, 0, 1)
 			runner.Issues = &issues
-			rule := &EmptyBlockRule{}
+			rule := &NoEmptyBlocksRule{}
 
 			b.ReportAllocs()
 

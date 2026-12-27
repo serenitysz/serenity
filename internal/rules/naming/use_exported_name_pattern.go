@@ -10,15 +10,15 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type ExportedIdentifiersRule struct {
+type UseExportedNamePatternRule struct {
 	Severity rules.Severity
 	Pattern  *namePattern
 }
 
-// NewExportedIdentifiersRule returns nil when cfg is off or has no valid pattern: the rule checks names
+// NewUseExportedNamePatternRule returns nil when cfg is off or has no valid pattern: the rule checks names
 // against the pattern, so without one it has nothing to check. Config loading rejects a
 // pattern that does not compile.
-func NewExportedIdentifiersRule(cfg *rules.AnyPatternBasedRule) *ExportedIdentifiersRule {
+func NewUseExportedNamePatternRule(cfg *rules.AnyPatternBasedRule) *UseExportedNamePatternRule {
 	if !cfg.On() || cfg.Pattern == nil {
 		return nil
 	}
@@ -28,14 +28,14 @@ func NewExportedIdentifiersRule(cfg *rules.AnyPatternBasedRule) *ExportedIdentif
 		return nil
 	}
 
-	return &ExportedIdentifiersRule{Severity: rules.ParseSeverity(cfg.Severity), Pattern: pattern}
+	return &UseExportedNamePatternRule{Severity: rules.ParseSeverity(cfg.Severity), Pattern: pattern}
 }
 
-func (r *ExportedIdentifiersRule) Name() string {
-	return "exported-identifiers"
+func (r *UseExportedNamePatternRule) Name() string {
+	return "use-exported-name-pattern"
 }
 
-func (r *ExportedIdentifiersRule) Targets() []ast.Node {
+func (r *UseExportedNamePatternRule) Targets() []ast.Node {
 	return []ast.Node{
 		(*ast.FuncDecl)(nil),
 		(*ast.TypeSpec)(nil),
@@ -47,7 +47,7 @@ func (r *ExportedIdentifiersRule) Targets() []ast.Node {
 // Run checks package-level exported names: functions, methods, types, constants, variables,
 // struct fields and interface methods. Declarations inside functions, parameters and type
 // parameters are not exported, so they are skipped.
-func (r *ExportedIdentifiersRule) Run(runner *rules.Runner, node ast.Node) {
+func (r *UseExportedNamePatternRule) Run(runner *rules.Runner, node ast.Node) {
 	if r.Pattern == nil {
 		return
 	}
@@ -110,7 +110,7 @@ func valueKind(tok token.Token) string {
 	return "var"
 }
 
-func (r *ExportedIdentifiersRule) check(runner *rules.Runner, kind string, id *ast.Ident) {
+func (r *UseExportedNamePatternRule) check(runner *rules.Runner, kind string, id *ast.Ident) {
 	if id == nil || !ast.IsExported(id.Name) || r.Pattern.match(id.Name) {
 		return
 	}
@@ -121,7 +121,7 @@ func (r *ExportedIdentifiersRule) check(runner *rules.Runner, kind string, id *a
 
 	runner.Report(id.NamePos, rules.Issue{
 		ArgStr1:  rules.PackContext2(kind, id.Name),
-		ID:       rules.ExportedIdentifiersID,
+		ID:       rules.UseExportedNamePatternID,
 		Severity: r.Severity,
 	})
 }

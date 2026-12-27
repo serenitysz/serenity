@@ -68,7 +68,7 @@ func Run(w io.Writer, args []string, opts Options) error {
 			_ = check.WriteJSONError(w, err)
 		}
 
-		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	if opts.Format == formatJSON {
@@ -165,7 +165,7 @@ func newDocument(files []linter.FileSuppressions, only []string) *document {
 func (d *document) write(w io.Writer) error {
 	if d.Summary.Total == 0 {
 		_, err := io.WriteString(w, "No suppressions found\n")
-		return err // @serenity-ignore error-not-wrapped: the caller says what failed
+		return err // @serenity-ignore no-unwrapped-errors: the caller says what failed
 	}
 
 	var b strings.Builder
@@ -202,7 +202,7 @@ func (d *document) write(w io.Writer) error {
 
 	_, err := io.WriteString(w, b.String())
 
-	return err // @serenity-ignore error-not-wrapped: the caller says what failed
+	return err // @serenity-ignore no-unwrapped-errors: the caller says what failed
 }
 
 func count(n int, name string) string {

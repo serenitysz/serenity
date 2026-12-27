@@ -83,7 +83,7 @@ func direct() {
 func TestProcessPath_ContextRichMessages(t *testing.T) {
 	t.Parallel()
 
-	// Widget does not match, so exported-identifiers reports it.
+	// Widget does not match, so use-exported-name-pattern reports it.
 	exportedPattern := "^X"
 
 	dir := t.TempDir()
@@ -156,20 +156,20 @@ func Handle(name string, ctx context.Context) {
 		got[issue.ID] = rules.FormatMessage(issue)
 	}
 
-	if got[rules.UseContextInFirstParamID] != `parameter "ctx" in function "Handle" has type context.Context and must be the first parameter` {
-		t.Fatalf("unexpected context-first-param message: %q", got[rules.UseContextInFirstParamID])
+	if got[rules.UseContextFirstID] != `parameter "ctx" in function "Handle" has type context.Context and must be the first parameter` {
+		t.Fatalf("unexpected use-context-first message: %q", got[rules.UseContextFirstID])
 	}
 
 	if got[rules.UseSliceCapacityID] != `provide slice capacity when initializing "buf" in function "Handle"` {
 		t.Fatalf("unexpected use-slice-capacity message: %q", got[rules.UseSliceCapacityID])
 	}
 
-	if got[rules.PreferIncDecID] != `use ++ or -- instead of += 1 or -= 1 for "count" in function "Handle"` {
-		t.Fatalf("unexpected prefer-inc-dec message: %q", got[rules.PreferIncDecID])
+	if got[rules.UseIncDecID] != `use ++ or -- instead of += 1 or -= 1 for "count" in function "Handle"` {
+		t.Fatalf("unexpected use-inc-dec message: %q", got[rules.UseIncDecID])
 	}
 
-	if got[rules.ExportedIdentifiersID] != `exported type "Widget" does not match the configured naming pattern` {
-		t.Fatalf("unexpected exported-identifiers message: %q", got[rules.ExportedIdentifiersID])
+	if got[rules.UseExportedNamePatternID] != `exported type "Widget" does not match the configured naming pattern` {
+		t.Fatalf("unexpected use-exported-name-pattern message: %q", got[rules.UseExportedNamePatternID])
 	}
 }
 
@@ -223,7 +223,7 @@ func touch() {
 	var reported []string
 
 	for _, issue := range issues {
-		if issue.ID == rules.AlwaysPreferConstID {
+		if issue.ID == rules.UseConstID {
 			name, _ := rules.SplitContext2(issue.ArgStr1)
 			reported = append(reported, name)
 		}
@@ -289,8 +289,8 @@ func keep() { report++   }
 		t.Fatalf("first ProcessPath failed: %v", err)
 	}
 
-	if got := countIssuesByID(firstIssues, rules.AlwaysPreferConstID); got != 1 {
-		t.Fatalf("expected 1 always-prefer-const issue before mutation, got %d", got)
+	if got := countIssuesByID(firstIssues, rules.UseConstID); got != 1 {
+		t.Fatalf("expected 1 use-const issue before mutation, got %d", got)
 	}
 
 	info, err := os.Stat(path)
@@ -311,7 +311,7 @@ func keep() { report++   }
 		t.Fatalf("second ProcessPath failed: %v", err)
 	}
 
-	if got := countIssuesByID(secondIssues, rules.AlwaysPreferConstID); got != 0 {
+	if got := countIssuesByID(secondIssues, rules.UseConstID); got != 0 {
 		t.Fatalf("expected cache invalidation after content change, got %d issues", got)
 	}
 }
@@ -411,8 +411,8 @@ var report = 7
 		t.Fatalf("first ProcessPath failed: %v", err)
 	}
 
-	if got := countIssuesByID(firstIssues, rules.AlwaysPreferConstID); got != 1 {
-		t.Fatalf("expected 1 always-prefer-const issue, got %d", got)
+	if got := countIssuesByID(firstIssues, rules.UseConstID); got != 1 {
+		t.Fatalf("expected 1 use-const issue, got %d", got)
 	}
 
 	before, err := os.Stat(l.Cache.path)
@@ -432,7 +432,7 @@ var report = 7
 		t.Fatalf("second ProcessPath failed: %v", err)
 	}
 
-	if got := countIssuesByID(secondIssues, rules.AlwaysPreferConstID); got != 1 {
+	if got := countIssuesByID(secondIssues, rules.UseConstID); got != 1 {
 		t.Fatalf("expected cache hit after metadata-only change, got %d issues", got)
 	}
 
@@ -647,7 +647,7 @@ func Handle(flag bool, items []int) bool {
 		t.Fatalf("expected slice capacity autofix, got:\n%s", got)
 	}
 	if !strings.Contains(got, "count++") {
-		t.Fatalf("expected prefer-inc-dec autofix, got:\n%s", got)
+		t.Fatalf("expected use-inc-dec autofix, got:\n%s", got)
 	}
 	if !strings.Contains(got, "if flag {") {
 		t.Fatalf("expected bool literal simplification in if, got:\n%s", got)

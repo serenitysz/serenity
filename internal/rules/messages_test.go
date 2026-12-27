@@ -22,7 +22,7 @@ func TestFormatMessageUsesReadableTemplates(t *testing.T) {
 		},
 		{
 			name:  "context first param",
-			issue: Issue{ID: UseContextInFirstParamID, ArgStr1: PackContext2("ctx", "Handle"), ArgInt1: 2},
+			issue: Issue{ID: UseContextFirstID, ArgStr1: PackContext2("ctx", "Handle"), ArgInt1: 2},
 			want:  "parameter \"ctx\" in function \"Handle\" has type context.Context and must be the first parameter",
 		},
 		{
@@ -32,27 +32,27 @@ func TestFormatMessageUsesReadableTemplates(t *testing.T) {
 		},
 		{
 			name:  "ambiguous return",
-			issue: Issue{ID: AmbiguousReturnID, ArgStr1: PackContext2("Read", "string"), ArgInt1: 3, ArgInt2: 1},
+			issue: Issue{ID: NoAmbiguousReturnsID, ArgStr1: PackContext2("Read", "string"), ArgInt1: 3, ArgInt2: 1},
 			want:  "function \"Read\" returns 3 unnamed values of type \"string\"; limit is 1",
 		},
 		{
 			name:  "exported identifier rule",
-			issue: Issue{ID: ExportedIdentifiersID, ArgStr1: PackContext2("type", "Widget")},
+			issue: Issue{ID: UseExportedNamePatternID, ArgStr1: PackContext2("type", "Widget")},
 			want:  "exported type \"Widget\" does not match the configured naming pattern",
 		},
 		{
 			name:  "backward compatible exported identifier rule",
-			issue: Issue{ID: ExportedIdentifiersID, ArgStr1: "Widget"},
+			issue: Issue{ID: UseExportedNamePatternID, ArgStr1: "Widget"},
 			want:  "exported identifier \"Widget\" does not match the configured naming pattern",
 		},
 		{
-			name:  "error string format",
-			issue: Issue{ID: ErrorStringFormatID, ArgStr1: PackContext2("Bad.", "Create")},
+			name:  "use error string format",
+			issue: Issue{ID: UseErrorStringFormatID, ArgStr1: PackContext2("Bad.", "Create")},
 			want:  "error message \"Bad.\" in function \"Create\" should start with a lowercase letter and should not end with punctuation",
 		},
 		{
-			name:  "prefer inc dec",
-			issue: Issue{ID: PreferIncDecID, ArgStr1: PackContext2("count", "Handle")},
+			name:  "use inc dec",
+			issue: Issue{ID: UseIncDecID, ArgStr1: PackContext2("count", "Handle")},
 			want:  "use ++ or -- instead of += 1 or -= 1 for \"count\" in function \"Handle\"",
 		},
 		{

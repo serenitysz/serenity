@@ -336,7 +336,7 @@ func TestGeneratedFilesAreNeverFixed(t *testing.T) {
 }
 
 // A skipped file can still change a variable of its package.
-func TestAlwaysPreferConst_SeesUsesInGeneratedFiles(t *testing.T) {
+func TestUseConst_SeesUsesInGeneratedFiles(t *testing.T) {
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
 
 	group := incDecRules()
@@ -358,7 +358,7 @@ func TestAlwaysPreferConst_SeesUsesInGeneratedFiles(t *testing.T) {
 				var names []string
 
 				for _, issue := range c.run(t, "", opts) {
-					if issue.ID == rules.AlwaysPreferConstID {
+					if issue.ID == rules.UseConstID {
 						name, _ := rules.SplitContext2(issue.ArgStr1)
 						names = append(names, name)
 					}

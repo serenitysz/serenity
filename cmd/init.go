@@ -43,7 +43,7 @@ func createSerenity() error {
 
 	existing, err := config.InDir(".")
 	if err != nil {
-		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	if existing != "" {
@@ -60,11 +60,11 @@ func createSerenityInteractive(noColor bool) error {
 	}
 
 	if err := config.CheckFormat(path); err != nil {
-		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	if ok, err := confirmPath(path, noColor); err != nil || !ok {
-		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	strict, err := prompts.Confirm("Enable strict preset?", noColor)
@@ -110,7 +110,7 @@ func createConfig(path string, preset config.Preset) error {
 	render.Infof("creating config file at %s", path)
 
 	if err := config.Create(path, preset); err != nil {
-		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	render.Successf("config file created at %s", path)

@@ -80,9 +80,9 @@ func errorRules(notWrapped, stringFormat bool) rules.LinterRulesGroup {
 	return rules.LinterRulesGroup{Errors: group}
 }
 
-// error-not-wrapped used to flag any `return x`, rewrite `return true` into code that does not
+// no-unwrapped-errors used to flag any `return x`, rewrite `return true` into code that does not
 // compile, and turn a nil error into a non-nil one.
-func TestErrorNotWrapped_OnlyErrorResultsAndNilSafeFixes(t *testing.T) {
+func TestNoUnwrappedErrors_OnlyErrorResultsAndNilSafeFixes(t *testing.T) {
 	src := `package sample
 
 import (
@@ -125,7 +125,7 @@ func reassigned(p string) error {
 
 	var flagged []string
 	for _, issue := range report.issues {
-		if issue.ID != rules.ErrorNotWrappedID {
+		if issue.ID != rules.NoUnwrappedErrorsID {
 			continue
 		}
 
@@ -163,7 +163,7 @@ func reassigned(p string) error {
 	}
 }
 
-func TestErrorNotWrapped_FixReferencesFmtSafely(t *testing.T) {
+func TestNoUnwrappedErrors_FixReferencesFmtSafely(t *testing.T) {
 	guarded := "\nfunc F(err error) error {\n\tif err != nil {\n\t\treturn err\n\t}\n\treturn nil\n}\n"
 
 	cases := []struct {
@@ -191,7 +191,7 @@ func TestErrorNotWrapped_FixReferencesFmtSafely(t *testing.T) {
 			wrapped := lintFile(t, src, errorRules(true, false), Options{Write: true, Unsafe: true})
 
 			for _, issue := range report.issues {
-				if issue.ID == rules.ErrorNotWrappedID && issue.RequiresUnsafeFix() != (tc.want != "") {
+				if issue.ID == rules.NoUnwrappedErrorsID && issue.RequiresUnsafeFix() != (tc.want != "") {
 					t.Fatalf("issue %q marked unsafe fix = %v", rules.FormatMessage(issue), issue.RequiresUnsafeFix())
 				}
 			}
@@ -217,9 +217,9 @@ func TestSuppressionsCoverTheNextLineAndStopFixes(t *testing.T) {
 	src := `package sample
 
 func F(x int) int {
-	// @serenity-ignore prefer-inc-dec
+	// @serenity-ignore use-inc-dec
 	x += 1
-	x -= 1 // @serenity-ignore prefer-inc-dec
+	x -= 1 // @serenity-ignore use-inc-dec
 	_ = x
 	x += 1
 	return x
@@ -234,7 +234,7 @@ func F(x int) int {
 			t.Fatalf("write=%v: suppressions reported as unused: %q", write, unused)
 		}
 
-		if got := messages(run.issues, rules.PreferIncDecID); len(got) != 1 {
+		if got := messages(run.issues, rules.UseIncDecID); len(got) != 1 {
 			t.Fatalf("write=%v: expected only the unsuppressed line, got %q", write, got)
 		}
 
@@ -247,8 +247,8 @@ func F(x int) int {
 	}
 }
 
-// error-string-format used to lowercase acronyms and escape backslashes twice.
-func TestErrorStringFormat_KeepsAcronymsAndEscapes(t *testing.T) {
+// use-error-string-format used to lowercase acronyms and escape backslashes twice.
+func TestUseErrorStringFormat_KeepsAcronymsAndEscapes(t *testing.T) {
 	src := "package sample\n\nimport \"errors\"\n\n" +
 		"func A() error { return errors.New(\"HTTP request failed.\") }\n" +
 		"func B() error { return errors.New(\"Line one\\nline two.\") }\n" +
@@ -269,7 +269,7 @@ func TestErrorStringFormat_KeepsAcronymsAndEscapes(t *testing.T) {
 		`error message "Bad thing" in function "G" should start with a lowercase letter`,
 	}
 
-	if got := messages(report.issues, rules.ErrorStringFormatID); strings.Join(got, "\n") != strings.Join(want, "\n") {
+	if got := messages(report.issues, rules.UseErrorStringFormatID); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("messages:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
@@ -290,9 +290,9 @@ func TestErrorStringFormat_KeepsAcronymsAndEscapes(t *testing.T) {
 	}
 }
 
-// exported-identifiers used to ask for a doc comment, flag everything without a pattern and
+// use-exported-name-pattern used to ask for a doc comment, flag everything without a pattern and
 // check parameters and local declarations.
-func TestExportedIdentifiers_ChecksOnlyExportedNamesAgainstPattern(t *testing.T) {
+func TestUseExportedNamePattern_ChecksOnlyExportedNamesAgainstPattern(t *testing.T) {
 	src := `package sample
 
 type Bad_Type struct {
@@ -316,11 +316,11 @@ func Good_Func(Bad_Param int) {
 		}}
 	}
 
-	if got := messages(lintFile(t, src, rule(nil), Options{}).issues, rules.ExportedIdentifiersID); len(got) != 0 {
+	if got := messages(lintFile(t, src, rule(nil), Options{}).issues, rules.UseExportedNamePatternID); len(got) != 0 {
 		t.Fatalf("without a pattern nothing should be flagged, got %q", got)
 	}
 
-	got := messages(lintFile(t, src, rule(utils.Ptr("^[A-Z][A-Za-z0-9]*$")), Options{}).issues, rules.ExportedIdentifiersID)
+	got := messages(lintFile(t, src, rule(utils.Ptr("^[A-Z][A-Za-z0-9]*$")), Options{}).issues, rules.UseExportedNamePatternID)
 	want := []string{
 		`exported type "Bad_Type" does not match the configured naming pattern`,
 		`exported field "Bad_Field" does not match the configured naming pattern`,
@@ -333,9 +333,9 @@ func Good_Func(Bad_Param int) {
 	}
 }
 
-// prefer-inc-dec used to flag x := 1 and x = 1 as fixable; no-magic-numbers flagged the
+// use-inc-dec used to flag x := 1 and x = 1 as fixable; no-magic-numbers flagged the
 // constant that names the number.
-func TestPreferIncDecAndMagicNumbersFalsePositives(t *testing.T) {
+func TestUseIncDecAndMagicNumbersFalsePositives(t *testing.T) {
 	src := `package sample
 
 const maxAttempts = 5
@@ -360,7 +360,7 @@ func F() int {
 
 	run := lintFile(t, src, group, Options{})
 
-	if got := messages(run.issues, rules.PreferIncDecID); len(got) != 1 {
+	if got := messages(run.issues, rules.UseIncDecID); len(got) != 1 {
 		t.Fatalf("expected only x += 1, got %q", got)
 	}
 
@@ -371,7 +371,7 @@ func F() int {
 
 // bool-literal-expressions rewrote m["b"] != true into !m["b"], which does not compile when
 // m holds interface values. Operands not provably bool now need --unsafe.
-func TestBoolLiteralExpressions_RewritesOnlyProvablyBoolOperandsSafely(t *testing.T) {
+func TestNoBoolLiteralCompare_RewritesOnlyProvablyBoolOperandsSafely(t *testing.T) {
 	src := `package sample
 
 type set bool
@@ -393,7 +393,7 @@ func F(m map[string]set, a, b int) bool {
 
 	var states []string
 	for _, issue := range report.issues {
-		if issue.ID == rules.BoolLiteralExpressionsID {
+		if issue.ID == rules.NoBoolLiteralCompareID {
 			states = append(states, fixStateName(issue))
 		}
 	}
@@ -419,10 +419,10 @@ func fixStateName(issue rules.Issue) string {
 	}
 }
 
-// always-prefer-const resolved names across files with ast.NewPackage, which walks a map: when
+// use-const resolved names across files with ast.NewPackage, which walks a map: when
 // files for different platforms declare the same variable, the object that won changed from
 // run to run, and so did the issues.
-func TestAlwaysPreferConst_IsDeterministicWithPlatformDuplicates(t *testing.T) {
+func TestUseConst_IsDeterministicWithPlatformDuplicates(t *testing.T) {
 	dir := t.TempDir()
 
 	files := map[string]string{
@@ -453,7 +453,7 @@ func TestAlwaysPreferConst_IsDeterministicWithPlatformDuplicates(t *testing.T) {
 
 		var got []string
 		for _, issue := range issues {
-			if issue.ID == rules.AlwaysPreferConstID {
+			if issue.ID == rules.UseConstID {
 				got = append(got, filepath.Base(issue.Path)+":"+rules.FormatMessage(issue))
 			}
 		}
@@ -493,7 +493,7 @@ func sortedCopy(in []string) []string {
 }
 
 // Which operands of == true / == false the safe fix may rewrite, decided from syntax alone.
-func TestBoolLiteralExpressions_ResolvesBoolIdentsLexically(t *testing.T) {
+func TestNoBoolLiteralCompare_ResolvesBoolIdentsLexically(t *testing.T) {
 	src := `package sample
 
 var enabled bool
@@ -533,7 +533,7 @@ func F(flag bool, v any, m map[string]int, xs []bool, s struct{ on bool }) {
 
 	var states []string
 	for _, issue := range lintFile(t, src, group, Options{}).issues {
-		if issue.ID == rules.BoolLiteralExpressionsID {
+		if issue.ID == rules.NoBoolLiteralCompareID {
 			states = append(states, fixStateName(issue))
 		}
 	}
@@ -562,7 +562,7 @@ func typeCheck(t *testing.T, src string) {
 // A safe fix must never break the build. !x, && and || have the type of their operands,
 // which may be a named bool type, and a variable is in scope only after the statement that
 // declares it: flag := flag == true reads the outer flag.
-func TestBoolLiteralExpressions_SafeFixesAlwaysCompile(t *testing.T) {
+func TestNoBoolLiteralCompare_SafeFixesAlwaysCompile(t *testing.T) {
 	src := `package sample
 
 type B bool
@@ -608,7 +608,7 @@ func Plain(p bool, q int) bool {
 }
 
 // The pronoun I is always capitalized: lowercasing it is wrong.
-func TestErrorStringFormat_KeepsThePronounI(t *testing.T) {
+func TestUseErrorStringFormat_KeepsThePronounI(t *testing.T) {
 	src := `package sample
 
 import "errors"
@@ -618,7 +618,7 @@ func B() error { return errors.New("I failed") }
 func C() error { return errors.New("I’m stuck") }
 func D() error { return errors.New("Invalid input") }
 `
-	got := messages(lintFile(t, src, errorRules(false, true), Options{}).issues, rules.ErrorStringFormatID)
+	got := messages(lintFile(t, src, errorRules(false, true), Options{}).issues, rules.UseErrorStringFormatID)
 	if len(got) != 1 || !strings.Contains(got[0], "Invalid input") {
 		t.Fatalf("only \"Invalid input\" should be reported, got %q", got)
 	}
@@ -626,7 +626,7 @@ func D() error { return errors.New("Invalid input") }
 
 // A method with a pointer receiver takes the variable's address implicitly, so it cannot
 // become a constant.
-func TestAlwaysPreferConst_MethodCallsMayMutate(t *testing.T) {
+func TestUseConst_MethodCallsMayMutate(t *testing.T) {
 	src := `package sample
 
 type C int
@@ -652,7 +652,7 @@ func Bump() int {
 		AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
 	}}
 
-	got := messages(lintFile(t, src, group, Options{}).issues, rules.AlwaysPreferConstID)
+	got := messages(lintFile(t, src, group, Options{}).issues, rules.UseConstID)
 	if len(got) != 1 || !strings.Contains(got[0], `"untouched"`) {
 		t.Fatalf("only untouched should be reported, got %q", got)
 	}
@@ -685,7 +685,7 @@ func Count(n int) int {
 
 // Files for different platforms may each declare a package-level variable. A change to the
 // windows one says nothing about the linux one, which no build ever changes.
-func TestAlwaysPreferConst_ChangesResolveToTheirOwnFile(t *testing.T) {
+func TestUseConst_ChangesResolveToTheirOwnFile(t *testing.T) {
 	dir := t.TempDir()
 
 	files := map[string]string{
@@ -710,16 +710,16 @@ func TestAlwaysPreferConst_ChangesResolveToTheirOwnFile(t *testing.T) {
 		t.Fatalf("ProcessPath: %v", err)
 	}
 
-	got := messages(issues, rules.AlwaysPreferConstID)
+	got := messages(issues, rules.UseConstID)
 	if len(got) != 1 || !strings.Contains(got[0], `"mode"`) {
 		t.Fatalf("the linux mode should be reported, got %q", got)
 	}
 }
 
-// redundant-import-alias removed `foo1 ".../foo1"` as a safe fix, but that package declares
+// no-redundant-import-alias removed `foo1 ".../foo1"` as a safe fix, but that package declares
 // `package foo`, so every foo1.X stopped compiling (found by the CI corpus in go-cmp). The
 // fix is safe only for standard library packages known to be named after their path.
-func TestRedundantImportAliasFixesOnlyKnownPackageNamesSafely(t *testing.T) {
+func TestNoRedundantImportAliasFixesOnlyKnownPackageNamesSafely(t *testing.T) {
 	src := "package sample\n\nimport (\n\thttp \"net/http\"\n\tv2 \"math/rand/v2\"\n" +
 		"\tfoo1 \"example.com/teststructs/foo1\"\n)\n\nvar _, _, _ = http.MethodGet, v2.Int, foo1.X\n"
 
@@ -751,7 +751,7 @@ func TestRedundantImportAliasFixesOnlyKnownPackageNamesSafely(t *testing.T) {
 }
 
 // Moving a parameter used to pull others onto its line and leave blank lines behind.
-func TestContextFirstParam_KeepsOneParameterPerLine(t *testing.T) {
+func TestUseContextFirstParam_KeepsOneParameterPerLine(t *testing.T) {
 	group := rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
 		Use:                    true,
 		UseContextInFirstParam: &rules.LinterBaseRule{Severity: "warn"},

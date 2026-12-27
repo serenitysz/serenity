@@ -6,13 +6,13 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type DisallowedPackagesRule struct {
+type NoRestrictedImportsRule struct {
 	Severity rules.Severity
 	Packages map[string]struct{}
 }
 
-func NewDisallowedPackagesRule(cfg *rules.DisallowedPackagesRule) *DisallowedPackagesRule {
-	rule := &DisallowedPackagesRule{
+func NewNoRestrictedImportsRule(cfg *rules.DisallowedPackagesRule) *NoRestrictedImportsRule {
+	rule := &NoRestrictedImportsRule{
 		Packages: make(map[string]struct{}),
 	}
 
@@ -27,15 +27,15 @@ func NewDisallowedPackagesRule(cfg *rules.DisallowedPackagesRule) *DisallowedPac
 	return rule
 }
 
-func (r *DisallowedPackagesRule) Name() string {
-	return "disallowed-packages"
+func (r *NoRestrictedImportsRule) Name() string {
+	return "no-restricted-imports"
 }
 
-func (r *DisallowedPackagesRule) Targets() []ast.Node {
+func (r *NoRestrictedImportsRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.ImportSpec)(nil)}
 }
 
-func (r *DisallowedPackagesRule) Run(runner *rules.Runner, node ast.Node) {
+func (r *NoRestrictedImportsRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -46,7 +46,7 @@ func (r *DisallowedPackagesRule) Run(runner *rules.Runner, node ast.Node) {
 	if _, blocked := r.Packages[path]; blocked {
 		runner.Report(spec.Path.ValuePos, rules.Issue{
 			ArgStr1:  path,
-			ID:       rules.DisallowedPackagesID,
+			ID:       rules.NoRestrictedImportsID,
 			Severity: r.Severity,
 		})
 	}

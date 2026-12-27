@@ -9,19 +9,19 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type GetMustReturnValueRule struct {
+type UseGetterReturnRule struct {
 	Severity rules.Severity
 }
 
-func (r *GetMustReturnValueRule) Name() string {
-	return "get-must-return-value"
+func (r *UseGetterReturnRule) Name() string {
+	return "use-getter-return"
 }
 
-func (r *GetMustReturnValueRule) Targets() []ast.Node {
+func (r *UseGetterReturnRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.FuncDecl)(nil)}
 }
 
-func (r *GetMustReturnValueRule) Run(runner *rules.Runner, node ast.Node) {
+func (r *UseGetterReturnRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -121,10 +121,10 @@ func givesThroughParam(params *ast.FieldList) bool {
 	return false
 }
 
-func (r *GetMustReturnValueRule) report(runner *rules.Runner, fn *ast.FuncDecl) {
+func (r *UseGetterReturnRule) report(runner *rules.Runner, fn *ast.FuncDecl) {
 	runner.Report(fn.Name.Pos(), rules.Issue{
 		ArgStr1:  fn.Name.Name,
-		ID:       rules.GetMustReturnValueID,
+		ID:       rules.UseGetterReturnID,
 		Severity: r.Severity,
 	})
 }

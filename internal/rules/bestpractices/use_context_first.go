@@ -6,19 +6,19 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type ContextFirstRule struct {
+type UseContextFirstRule struct {
 	Severity rules.Severity
 }
 
-func (c *ContextFirstRule) Name() string {
-	return "context-first-param"
+func (c *UseContextFirstRule) Name() string {
+	return "use-context-first"
 }
 
-func (c *ContextFirstRule) Targets() []ast.Node {
+func (c *UseContextFirstRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.FuncDecl)(nil)}
 }
 
-func (c *ContextFirstRule) Run(runner *rules.Runner, node ast.Node) {
+func (c *UseContextFirstRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -52,7 +52,7 @@ func (c *ContextFirstRule) Run(runner *rules.Runner, node ast.Node) {
 
 // report reports every context parameter from the first misplaced one on. The issues do not
 // pass through a slice: most functions have none.
-func (c *ContextFirstRule) report(runner *rules.Runner, fn *ast.FuncDecl, first int) {
+func (c *UseContextFirstRule) report(runner *rules.Runner, fn *ast.FuncDecl, first int) {
 	params := fn.Type.Params.List
 
 	var fix *rules.Edit
@@ -79,7 +79,7 @@ func (c *ContextFirstRule) report(runner *rules.Runner, fn *ast.FuncDecl, first 
 		runner.ReportUnsafeFixable(p.Pos(), rules.Issue{
 			ArgStr1:  rules.PackContext2(paramName, fn.Name.Name),
 			ArgInt1:  uint32(i + 1),
-			ID:       rules.UseContextInFirstParamID,
+			ID:       rules.UseContextFirstID,
 			Severity: c.Severity,
 		}, fix)
 	}
@@ -154,7 +154,7 @@ func isContextType(expr ast.Expr) bool {
 // anySuppressed reports whether a suppression covers one of the context parameters in params.
 func anySuppressed(runner *rules.Runner, params []*ast.Field) bool {
 	for _, p := range params {
-		if isContextType(p.Type) && runner.Suppressed(rules.UseContextInFirstParamID, p.Pos()) {
+		if isContextType(p.Type) && runner.Suppressed(rules.UseContextFirstID, p.Pos()) {
 			return true
 		}
 	}

@@ -7,20 +7,20 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type AmbiguousReturnRule struct {
+type NoAmbiguousReturnsRule struct {
 	Severity   rules.Severity
 	MaxAllowed int
 }
 
-func (r *AmbiguousReturnRule) Name() string {
-	return "ambiguous-return"
+func (r *NoAmbiguousReturnsRule) Name() string {
+	return "no-ambiguous-returns"
 }
 
-func (r *AmbiguousReturnRule) Targets() []ast.Node {
+func (r *NoAmbiguousReturnsRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.FuncDecl)(nil)}
 }
 
-func (r *AmbiguousReturnRule) Run(runner *rules.Runner, node ast.Node) {
+func (r *NoAmbiguousReturnsRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -71,7 +71,7 @@ func (r *AmbiguousReturnRule) Run(runner *rules.Runner, node ast.Node) {
 				ArgStr1:  rules.PackContext2(fn.Name.Name, typ),
 				ArgInt1:  uint32(counts[i]),
 				ArgInt2:  uint32(r.MaxAllowed),
-				ID:       rules.AmbiguousReturnID,
+				ID:       rules.NoAmbiguousReturnsID,
 				Severity: r.Severity,
 			})
 

@@ -49,7 +49,7 @@ func cacheHit(t *testing.T, l *Linter, path string) bool {
 }
 
 // What changes a package-level variable may be in a file that the run does not lint.
-func TestAlwaysPreferConst_ReadsTheFilesTheRunLeavesOut(t *testing.T) {
+func TestUseConst_ReadsTheFilesTheRunLeavesOut(t *testing.T) {
 	const declares = "package p\n\nvar level = 3\n\nfunc get() int { return level }\n"
 
 	for name, files := range map[string]map[string]string{
@@ -110,7 +110,7 @@ func TestAlwaysPreferConst_ReadsTheFilesTheRunLeavesOut(t *testing.T) {
 	}
 }
 
-func TestAlwaysPreferConst_ReadsFilesOverTheSizeLimit(t *testing.T) {
+func TestUseConst_ReadsFilesOverTheSizeLimit(t *testing.T) {
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
 
 	dir := writeFiles(t, map[string]string{
@@ -130,7 +130,7 @@ func TestLineDirectivesDoNotMoveIssues(t *testing.T) {
 func f(n int) int {
 //line gram.y:900
 	n += 1
-	n += 1 // @serenity-ignore prefer-inc-dec: kept
+	n += 1 // @serenity-ignore use-inc-dec: kept
 //line gram.y:2000
 	return n
 }

@@ -9,37 +9,37 @@ type RuleMetadata struct {
 
 var registry = map[uint16]RuleMetadata{
 	// --- ERRORS ---
-	ErrorStringFormatID: {
-		ID:       ErrorStringFormatID,
-		Name:     "error-string-format",
+	UseErrorStringFormatID: {
+		ID:       UseErrorStringFormatID,
+		Name:     "use-error-string-format",
 		Template: "error message should start with a lowercase letter and should not end with punctuation",
 		Fixable:  true,
 	},
-	ErrorNotWrappedID: {
-		ID:       ErrorNotWrappedID,
-		Name:     "error-not-wrapped",
+	NoUnwrappedErrorsID: {
+		ID:       NoUnwrappedErrorsID,
+		Name:     "no-unwrapped-errors",
 		Template: "error should be wrapped before it is returned",
 	},
 
 	// --- IMPORTS ---
 	NoDotImportsID: {ID: NoDotImportsID, Name: "no-dot-imports", Template: "dot import is not allowed"},
-	DisallowedPackagesID: {
-		ID:       DisallowedPackagesID,
-		Name:     "disallowed-packages",
+	NoRestrictedImportsID: {
+		ID:       NoRestrictedImportsID,
+		Name:     "no-restricted-imports",
 		Template: "package %q is disallowed by configuration",
 	},
-	RedundantImportAliasID: {
-		ID:       RedundantImportAliasID,
-		Name:     "redundant-import-alias",
+	NoRedundantImportAliasID: {
+		ID:       NoRedundantImportAliasID,
+		Name:     "no-redundant-import-alias",
 		Template: "import alias is redundant",
 		Fixable:  true,
 	},
 
 	// --- BEST PRACTICES ---
 	NoDeferInLoopID: {ID: NoDeferInLoopID, Name: "no-defer-in-loop", Template: "avoid defer inside loops"},
-	UseContextInFirstParamID: {
-		ID:       UseContextInFirstParamID,
-		Name:     "context-first-param",
+	UseContextFirstID: {
+		ID:       UseContextFirstID,
+		Name:     "use-context-first",
 		Template: "context.Context should be the first parameter",
 	},
 	NoBareReturnsID: {ID: NoBareReturnsID, Name: "no-bare-returns", Template: "avoid bare returns"},
@@ -54,36 +54,36 @@ var registry = map[uint16]RuleMetadata{
 		Template: "provide slice capacity when the length is known upfront",
 	},
 	MaxParamsID: {ID: MaxParamsID, Name: "max-params", Template: "function exceeds the parameter limit"},
-	AvoidEmptyStructsID: {
-		ID:       AvoidEmptyStructsID,
-		Name:     "avoid-empty-structs",
+	NoEmptyStructsID: {
+		ID:       NoEmptyStructsID,
+		Name:     "no-empty-structs",
 		Template: "empty struct declarations are not allowed",
 	},
-	AlwaysPreferConstID: {
-		ID:       AlwaysPreferConstID,
-		Name:     "always-prefer-const",
+	UseConstID: {
+		ID:       UseConstID,
+		Name:     "use-const",
 		Template: "replace variable with a constant",
 	},
-	GetMustReturnValueID: {
-		ID:       GetMustReturnValueID,
-		Name:     "get-must-return-value",
+	UseGetterReturnID: {
+		ID:       UseGetterReturnID,
+		Name:     "use-getter-return",
 		Template: `functions whose names start with "Get" should return at least one non-error value`,
 	},
 
 	// --- CORRECTNESS ---
-	EmptyBlockID: {
-		ID:       EmptyBlockID,
-		Name:     "empty-block",
+	NoEmptyBlocksID: {
+		ID:       NoEmptyBlocksID,
+		Name:     "no-empty-blocks",
 		Template: "empty block; remove it or add a clarifying comment",
 	},
-	AmbiguousReturnID: {
-		ID:       AmbiguousReturnID,
-		Name:     "ambiguous-return",
+	NoAmbiguousReturnsID: {
+		ID:       NoAmbiguousReturnsID,
+		Name:     "no-ambiguous-returns",
 		Template: "function returns too many unnamed values of the same type",
 	},
-	BoolLiteralExpressionsID: {
-		ID:       BoolLiteralExpressionsID,
-		Name:     "boolean-literal-expressions",
+	NoBoolLiteralCompareID: {
+		ID:       NoBoolLiteralCompareID,
+		Name:     "no-bool-literal-compare",
 		Template: "simplify boolean literal expressions",
 	},
 
@@ -96,24 +96,24 @@ var registry = map[uint16]RuleMetadata{
 	},
 
 	// --- NAMING ---
-	ReceiverNameID: {
-		ID:       ReceiverNameID,
-		Name:     "receiver-name",
+	MaxReceiverNameLengthID: {
+		ID:       MaxReceiverNameLengthID,
+		Name:     "max-receiver-name-length",
 		Template: "receiver name does not follow the configured convention",
 	},
-	ExportedIdentifiersID: {
-		ID:       ExportedIdentifiersID,
-		Name:     "exported-identifiers",
+	UseExportedNamePatternID: {
+		ID:       UseExportedNamePatternID,
+		Name:     "use-exported-name-pattern",
 		Template: "exported identifier does not match the configured naming pattern",
 	},
-	ImportedIdentifiersID: {
-		ID:       ImportedIdentifiersID,
-		Name:     "imported-identifiers",
+	UseImportAliasPatternID: {
+		ID:       UseImportAliasPatternID,
+		Name:     "use-import-alias-pattern",
 		Template: "import alias does not match the configured naming rule",
 	},
 
 	// ---- STYLE ---
-	PreferIncDecID: {ID: PreferIncDecID, Name: "prefer-inc-dec", Template: "use ++ or -- instead of += 1 or -= 1"},
+	UseIncDecID: {ID: UseIncDecID, Name: "use-inc-dec", Template: "use ++ or -- instead of += 1 or -= 1"},
 
 	// ---- SUPPRESSION ----
 	UnusedSuppressionID: {

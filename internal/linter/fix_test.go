@@ -237,7 +237,7 @@ func G(in []int, ok bool) []int {
 // A check followed by --write applies the fixes that the cache has, with the same result.
 func TestWrite_UsesTheFixesOfTheCache(t *testing.T) {
 	const src = "package p\n\nimport \"os\"\n\nfunc F(g func() error, n int, ok bool) error {\n\tif err := g(); err != nil {\n\t\treturn err\n\t}\n\n" +
-		"\tif err := os.Remove(\"a\"); err != nil {\n\t\treturn err\n\t}\n\n\tn += 1\n\t_ = ok == true == false\n\t// @serenity-ignore prefer-inc-dec: test\n\tn += 1\n\n\treturn nil\n}\n"
+		"\tif err := os.Remove(\"a\"); err != nil {\n\t\treturn err\n\t}\n\n\tn += 1\n\t_ = ok == true == false\n\t// @serenity-ignore use-inc-dec: test\n\tn += 1\n\n\treturn nil\n}\n"
 
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
 
@@ -477,5 +477,5 @@ func (flipFlop) Targets() []ast.Node { return []ast.Node{(*ast.File)(nil)} }
 func (flipFlop) Run(runner *rules.Runner, node ast.Node) {
 	name := node.(*ast.File).Name
 	other := map[string]string{"p": "q", "q": "p"}[name.Name]
-	runner.ReportFixable(name.Pos(), rules.Issue{ID: rules.PreferIncDecID}, runner.Replace(name.Pos(), name.End(), other))
+	runner.ReportFixable(name.Pos(), rules.Issue{ID: rules.UseIncDecID}, runner.Replace(name.Pos(), name.End(), other))
 }

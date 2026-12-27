@@ -13,11 +13,11 @@ func refFormatMessage(issue Issue) string {
 	}
 
 	switch issue.ID {
-	case ErrorStringFormatID:
+	case UseErrorStringFormatID:
 		return refFormatErrorStringMessage(issue)
 
-	case ErrorNotWrappedID:
-		return refFormatErrorNotWrappedMessage(issue)
+	case NoUnwrappedErrorsID:
+		return refFormatNoUnwrappedErrorsMessage(issue)
 
 	case NoDotImportsID:
 		if issue.ArgStr1 != "" {
@@ -26,7 +26,7 @@ func refFormatMessage(issue Issue) string {
 
 		return meta.Template
 
-	case RedundantImportAliasID:
+	case NoRedundantImportAliasID:
 		alias, path := SplitContext2(issue.ArgStr1)
 		if alias != "" && path != "" {
 			return fmt.Sprintf("import alias %q is redundant for package %q", alias, path)
@@ -40,8 +40,8 @@ func refFormatMessage(issue Issue) string {
 	case NoDeferInLoopID:
 		return refWithFunction(issue.ArgStr1, "avoid defer inside loops")
 
-	case UseContextInFirstParamID:
-		return refFormatContextFirstParamMessage(issue)
+	case UseContextFirstID:
+		return refFormatUseContextFirstParamMessage(issue)
 
 	case NoBareReturnsID:
 		return refWithFunction(issue.ArgStr1, "avoid bare returns")
@@ -55,17 +55,17 @@ func refFormatMessage(issue Issue) string {
 	case MaxParamsID, MaxFuncLinesID, MaxLineLengthID:
 		return refFormatCountLimitMessage(issue)
 
-	case AmbiguousReturnID:
-		return refFormatAmbiguousReturnMessage(issue)
+	case NoAmbiguousReturnsID:
+		return refFormatNoAmbiguousReturnsMessage(issue)
 
-	case AvoidEmptyStructsID:
+	case NoEmptyStructsID:
 		if issue.ArgStr1 != "" {
 			return fmt.Sprintf("struct %q is empty; add fields or use an explicit marker type", issue.ArgStr1)
 		}
 
 		return meta.Template
 
-	case AlwaysPreferConstID:
+	case UseConstID:
 		name, fn := SplitContext2(issue.ArgStr1)
 		if name != "" && fn != "" {
 			return fmt.Sprintf("replace variable %q with a constant in function %q", name, fn)
@@ -76,21 +76,21 @@ func refFormatMessage(issue Issue) string {
 
 		return meta.Template
 
-	case GetMustReturnValueID:
+	case UseGetterReturnID:
 		if issue.ArgStr1 != "" {
 			return fmt.Sprintf("function %q starts with %q and should return at least one non-error value", issue.ArgStr1, "Get")
 		}
 
 		return meta.Template
 
-	case EmptyBlockID:
+	case NoEmptyBlocksID:
 		if issue.ArgStr1 != "" {
 			return fmt.Sprintf("empty block in function %q; remove it or add a clarifying comment", issue.ArgStr1)
 		}
 
 		return meta.Template
 
-	case BoolLiteralExpressionsID:
+	case NoBoolLiteralCompareID:
 		return refWithFunction(issue.ArgStr1, "simplify boolean literal expressions")
 
 	case ParseErrorID:
@@ -100,7 +100,7 @@ func refFormatMessage(issue Issue) string {
 
 		return meta.Template
 
-	case DisallowedPackagesID,
+	case NoRestrictedImportsID,
 		UnusedSuppressionID:
 		return fmt.Sprintf(meta.Template, issue.ArgStr1)
 
@@ -111,13 +111,13 @@ func refFormatMessage(issue Issue) string {
 
 		return meta.Template
 
-	case ReceiverNameID:
-		return refFormatReceiverNameMessage(issue)
+	case MaxReceiverNameLengthID:
+		return refFormatMaxReceiverNameLengthMessage(issue)
 
-	case ExportedIdentifiersID:
+	case UseExportedNamePatternID:
 		return refFormatExportedIdentifierMessage(issue)
 
-	case ImportedIdentifiersID:
+	case UseImportAliasPatternID:
 		alias, path := SplitContext2(issue.ArgStr1)
 		if alias != "" && path != "" {
 			return fmt.Sprintf("import alias %q for package %q does not match the configured naming rule", alias, path)
@@ -128,7 +128,7 @@ func refFormatMessage(issue Issue) string {
 
 		return meta.Template
 
-	case PreferIncDecID:
+	case UseIncDecID:
 		name, fn := SplitContext2(issue.ArgStr1)
 		if name != "" && fn != "" {
 			return fmt.Sprintf("use ++ or -- instead of += 1 or -= 1 for %q in function %q", name, fn)
@@ -155,7 +155,7 @@ func refWithFunction(functionName, message string) string {
 func refFormatErrorStringMessage(issue Issue) string {
 	msg, fn := SplitContext2(issue.ArgStr1)
 	if msg == "" {
-		return registry[ErrorStringFormatID].Template
+		return registry[UseErrorStringFormatID].Template
 	}
 	problem := "should start with a lowercase letter and should not end with punctuation"
 
@@ -173,10 +173,10 @@ func refFormatErrorStringMessage(issue Issue) string {
 	return fmt.Sprintf("error message %q %s", msg, problem)
 }
 
-func refFormatErrorNotWrappedMessage(issue Issue) string {
+func refFormatNoUnwrappedErrorsMessage(issue Issue) string {
 	name, fn := SplitContext2(issue.ArgStr1)
 	if name == "" {
-		return registry[ErrorNotWrappedID].Template
+		return registry[NoUnwrappedErrorsID].Template
 	}
 	if fn != "" {
 		return fmt.Sprintf("error value %q in function %q should be wrapped before it is returned", name, fn)
@@ -185,7 +185,7 @@ func refFormatErrorNotWrappedMessage(issue Issue) string {
 	return fmt.Sprintf("error value %q should be wrapped before it is returned", name)
 }
 
-func refFormatContextFirstParamMessage(issue Issue) string {
+func refFormatUseContextFirstParamMessage(issue Issue) string {
 	paramName, fn := SplitContext2(issue.ArgStr1)
 	position := issue.ArgInt1
 
@@ -202,7 +202,7 @@ func refFormatContextFirstParamMessage(issue Issue) string {
 		return fmt.Sprintf("context.Context should be the first parameter in function %q", fn)
 	}
 
-	return registry[UseContextInFirstParamID].Template
+	return registry[UseContextFirstID].Template
 }
 
 func refFormatMagicNumberMessage(issue Issue) string {
@@ -253,7 +253,7 @@ func refFormatCountLimitMessage(issue Issue) string {
 	}
 }
 
-func refFormatAmbiguousReturnMessage(issue Issue) string {
+func refFormatNoAmbiguousReturnsMessage(issue Issue) string {
 	fn, typ := SplitContext2(issue.ArgStr1)
 	if fn != "" && typ != "" {
 		return fmt.Sprintf("function %q returns %d unnamed values of type %q; limit is %d", fn, issue.ArgInt1, typ, issue.ArgInt2)
@@ -265,10 +265,10 @@ func refFormatAmbiguousReturnMessage(issue Issue) string {
 	return fmt.Sprintf("function returns %d unnamed values of the same type; limit is %d", issue.ArgInt1, issue.ArgInt2)
 }
 
-func refFormatReceiverNameMessage(issue Issue) string {
+func refFormatMaxReceiverNameLengthMessage(issue Issue) string {
 	name, method := SplitContext2(issue.ArgStr1)
 	if name == "" {
-		return registry[ReceiverNameID].Template
+		return registry[MaxReceiverNameLengthID].Template
 	}
 	if method != "" && issue.ArgInt1 > 0 {
 		return fmt.Sprintf("receiver name %q in method %q exceeds the configured limit of %d characters", name, method, issue.ArgInt1)
@@ -294,5 +294,5 @@ func refFormatExportedIdentifierMessage(issue Issue) string {
 		return fmt.Sprintf("exported identifier %q does not match the configured naming pattern", name)
 	}
 
-	return registry[ExportedIdentifiersID].Template
+	return registry[UseExportedNamePatternID].Template
 }

@@ -8,15 +8,15 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type ErrorNotWrappedRule struct {
+type NoUnwrappedErrorsRule struct {
 	Severity rules.Severity
 }
 
-func (r *ErrorNotWrappedRule) Name() string {
-	return "error-not-wrapped"
+func (r *NoUnwrappedErrorsRule) Name() string {
+	return "no-unwrapped-errors"
 }
 
-func (r *ErrorNotWrappedRule) Targets() []ast.Node {
+func (r *NoUnwrappedErrorsRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.ReturnStmt)(nil)}
 }
 
@@ -28,7 +28,7 @@ func (r *ErrorNotWrappedRule) Targets() []ast.Node {
 // with == (io.EOF is the classic case) behaves differently. It is offered only where the
 // value is known not to be nil, directly inside `if err != nil { ... }`, since
 // fmt.Errorf("%w", nil) is not nil.
-func (r *ErrorNotWrappedRule) Run(runner *rules.Runner, node ast.Node) {
+func (r *NoUnwrappedErrorsRule) Run(runner *rules.Runner, node ast.Node) {
 	fn := runner.CurrentFunc
 	if fn == nil || !fn.ReturnsOnlyError {
 		return
@@ -50,7 +50,7 @@ func (r *ErrorNotWrappedRule) Run(runner *rules.Runner, node ast.Node) {
 
 	issue := rules.Issue{
 		ArgStr1:  rules.PackContext2(ident.Name, rules.CurrentFunctionName(runner)),
-		ID:       rules.ErrorNotWrappedID,
+		ID:       rules.NoUnwrappedErrorsID,
 		Severity: r.Severity,
 	}
 

@@ -108,12 +108,12 @@ func startCheck(path, latest string) {
 func Refresh(ctx context.Context) error {
 	path, err := statePath()
 	if err != nil {
-		return err // @serenity-ignore error-not-wrapped: nobody sees the errors of this process
+		return err // @serenity-ignore no-unwrapped-errors: nobody sees the errors of this process
 	}
 
 	latest, err := latestRelease(ctx)
 	if err != nil || latest == "" {
-		return err // @serenity-ignore error-not-wrapped: see above
+		return err // @serenity-ignore no-unwrapped-errors: see above
 	}
 
 	return os.WriteFile(path, []byte(latest), fileMode)

@@ -9,19 +9,19 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type BooleanLiteralExpressionsRule struct {
+type NoBoolLiteralCompareRule struct {
 	Severity rules.Severity
 }
 
-func (r *BooleanLiteralExpressionsRule) Name() string {
-	return "boolean-literal-expressions"
+func (r *NoBoolLiteralCompareRule) Name() string {
+	return "no-bool-literal-compare"
 }
 
-func (r *BooleanLiteralExpressionsRule) Targets() []ast.Node {
+func (r *NoBoolLiteralCompareRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.BinaryExpr)(nil)}
 }
 
-func (r *BooleanLiteralExpressionsRule) Run(runner *rules.Runner, node ast.Node) {
+func (r *NoBoolLiteralCompareRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -43,7 +43,7 @@ func (r *BooleanLiteralExpressionsRule) Run(runner *rules.Runner, node ast.Node)
 
 	issue := rules.Issue{
 		ArgStr1:  rules.CurrentFunctionName(runner),
-		ID:       rules.BoolLiteralExpressionsID,
+		ID:       rules.NoBoolLiteralCompareID,
 		Severity: r.Severity,
 	}
 

@@ -6,13 +6,13 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type ImportedIdentifiersRule struct {
+type UseImportAliasPatternRule struct {
 	Severity rules.Severity
 	Pattern  *namePattern
 }
 
-func NewImportedIdentifiersRule(cfg *rules.AnyPatternBasedRule) *ImportedIdentifiersRule {
-	rule := &ImportedIdentifiersRule{}
+func NewUseImportAliasPatternRule(cfg *rules.AnyPatternBasedRule) *UseImportAliasPatternRule {
+	rule := &UseImportAliasPatternRule{}
 
 	if cfg != nil {
 		rule.Severity = rules.ParseSeverity(cfg.Severity)
@@ -27,15 +27,15 @@ func NewImportedIdentifiersRule(cfg *rules.AnyPatternBasedRule) *ImportedIdentif
 	return rule
 }
 
-func (r *ImportedIdentifiersRule) Name() string {
-	return "imported-identifiers"
+func (r *UseImportAliasPatternRule) Name() string {
+	return "use-import-alias-pattern"
 }
 
-func (r *ImportedIdentifiersRule) Targets() []ast.Node {
+func (r *UseImportAliasPatternRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.ImportSpec)(nil)}
 }
 
-func (r *ImportedIdentifiersRule) Run(runner *rules.Runner, node ast.Node) {
+func (r *UseImportAliasPatternRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -51,7 +51,7 @@ func (r *ImportedIdentifiersRule) Run(runner *rules.Runner, node ast.Node) {
 	if r.Pattern == nil || !r.Pattern.match(name.Name) {
 		runner.Report(spec.Pos(), rules.Issue{
 			ArgStr1:  rules.PackContext2(name.Name, rules.ImportPath(spec)),
-			ID:       rules.ImportedIdentifiersID,
+			ID:       rules.UseImportAliasPatternID,
 			Severity: r.Severity,
 		})
 	}

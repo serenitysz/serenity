@@ -7,20 +7,20 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type ReceiverNamesRule struct {
+type MaxReceiverNameLengthRule struct {
 	Severity rules.Severity
 	MaxSize  int
 }
 
-func (r *ReceiverNamesRule) Name() string {
-	return "receiver-name"
+func (r *MaxReceiverNameLengthRule) Name() string {
+	return "max-receiver-name-length"
 }
 
-func (r *ReceiverNamesRule) Targets() []ast.Node {
+func (r *MaxReceiverNameLengthRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.FuncDecl)(nil)}
 }
 
-func (r *ReceiverNamesRule) Run(runner *rules.Runner, node ast.Node) {
+func (r *MaxReceiverNameLengthRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -37,7 +37,7 @@ func (r *ReceiverNamesRule) Run(runner *rules.Runner, node ast.Node) {
 		runner.Report(recv.Pos(), rules.Issue{
 			ArgStr1:  rules.PackContext2(recv.Names[0].Name, fn.Name.Name),
 			ArgInt1:  uint32(r.MaxSize),
-			ID:       rules.ReceiverNameID,
+			ID:       rules.MaxReceiverNameLengthID,
 			Severity: r.Severity,
 		})
 	}

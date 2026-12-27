@@ -62,7 +62,7 @@ type cleanDocument struct {
 func Dir(w io.Writer) error {
 	dir, err := findDir()
 	if err != nil {
-		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	return write(w, dir+"\n")
@@ -131,7 +131,7 @@ func run(w io.Writer, format string, command func() (document, error)) error {
 			_ = check.WriteJSONError(w, err)
 		}
 
-		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	if format == formatPretty {

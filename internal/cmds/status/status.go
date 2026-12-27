@@ -19,7 +19,7 @@ func Print(path string, noColor bool) error {
 	if path == "" {
 		found, err := config.SearchConfigPath()
 		if err != nil {
-			return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+			return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 		}
 
 		path = found
@@ -56,5 +56,5 @@ Serenity Configuration:
 		return exception.InternalError("could not write the status output: %w", err)
 	}
 
-	return invalid // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+	return invalid // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 }

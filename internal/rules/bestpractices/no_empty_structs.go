@@ -6,19 +6,19 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type AvoidEmptyStructsRule struct {
+type NoEmptyStructsRule struct {
 	Severity rules.Severity
 }
 
-func (a *AvoidEmptyStructsRule) Name() string {
-	return "avoid-empty-structs"
+func (a *NoEmptyStructsRule) Name() string {
+	return "no-empty-structs"
 }
 
-func (a *AvoidEmptyStructsRule) Targets() []ast.Node {
+func (a *NoEmptyStructsRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.TypeSpec)(nil)}
 }
 
-func (a *AvoidEmptyStructsRule) Run(runner *rules.Runner, node ast.Node) {
+func (a *NoEmptyStructsRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -32,7 +32,7 @@ func (a *AvoidEmptyStructsRule) Run(runner *rules.Runner, node ast.Node) {
 
 	if st.Fields == nil || len(st.Fields.List) == 0 {
 		runner.Report(st.Pos(), rules.Issue{
-			ID:       rules.AvoidEmptyStructsID,
+			ID:       rules.NoEmptyStructsID,
 			Severity: a.Severity,
 			ArgStr1:  t.Name.Name,
 		})

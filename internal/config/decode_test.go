@@ -28,7 +28,7 @@ func TestReadReportsProblems(t *testing.T) {
 		"typo":               {inGroup("complexity", `"maxFuncLine":"warn"`), `unknown key "maxFuncLine"; did you mean "maxFuncLines"?`, "maxFuncLines"},
 		"letter case":        {inGroup("bestPractices", `"nomagicnumbers":"warn"`), `did you mean "noMagicNumbers"?`, "noMagicNumbers"},
 		"CLI name":           {inGroup("bestPractices", `"no-magic-numbers":"warn"`), `did you mean "noMagicNumbers"?`, "noMagicNumbers"},
-		"other CLI name":     {inGroup("bestPractices", `"context-first-param":"warn"`), `did you mean "useContextInFirstParam"?`, "useContextInFirstParam"},
+		"other CLI name":     {inGroup("bestPractices", `"use-context-first":"warn"`), `did you mean "useContextInFirstParam"?`, "useContextInFirstParam"},
 		"other group":        {inGroup("complexity", `"maxParams":"warn"`), `"maxParams" goes in linter.rules.bestPractices`, "linter.rules.bestPractices.maxParams"},
 		"typo, other group":  {inGroup("complexity", `"max-param":"warn"`), `did you mean "maxParams", in linter.rules.bestPractices?`, "linter.rules.bestPractices.maxParams"},
 		"no group":           {`{"linter":{"rules":{"noMagicNumbers":"warn"}}}`, `"noMagicNumbers" goes in linter.rules.bestPractices`, "linter.rules.bestPractices.noMagicNumbers"},

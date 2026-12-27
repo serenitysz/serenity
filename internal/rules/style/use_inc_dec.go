@@ -7,19 +7,19 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type PreferIncDecRule struct {
+type UseIncDecRule struct {
 	Severity rules.Severity
 }
 
-func (r *PreferIncDecRule) Name() string {
-	return "prefer-inc-dec"
+func (r *UseIncDecRule) Name() string {
+	return "use-inc-dec"
 }
 
-func (r *PreferIncDecRule) Targets() []ast.Node {
+func (r *UseIncDecRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.AssignStmt)(nil)}
 }
 
-func (r *PreferIncDecRule) Run(runner *rules.Runner, node ast.Node) {
+func (r *UseIncDecRule) Run(runner *rules.Runner, node ast.Node) {
 	stmt := node.(*ast.AssignStmt)
 
 	// Only x += 1 and x -= 1 have an ++ or -- form; x = 1 and x := 1 set a value.
@@ -49,7 +49,7 @@ func (r *PreferIncDecRule) Run(runner *rules.Runner, node ast.Node) {
 
 	issue := rules.Issue{
 		ArgStr1:  rules.PackContext2(rules.ExprName(stmt.Lhs[0]), rules.CurrentFunctionName(runner)),
-		ID:       rules.PreferIncDecID,
+		ID:       rules.UseIncDecID,
 		Severity: r.Severity,
 	}
 

@@ -1,4 +1,4 @@
-// @serenity-ignore-file error-not-wrapped: its errors come from the exception constructors
+// @serenity-ignore-file no-unwrapped-errors: its errors come from the exception constructors
 //
 // This file wires the command together. Every error it passes on was built by the exception
 // constructors, with its kind, context and hint, so wrapping it again would only repeat them.

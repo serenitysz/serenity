@@ -44,7 +44,7 @@ func resolveLinks(outs []*output) error {
 
 	style, err := resolveLinkStyle(os.Getenv)
 	if err != nil || override == "0" {
-		return err // @serenity-ignore error-not-wrapped: built by the exception constructors
+		return err // @serenity-ignore no-unwrapped-errors: built by the exception constructors
 	}
 
 	if style.hostname && runtime.GOOS != "windows" {

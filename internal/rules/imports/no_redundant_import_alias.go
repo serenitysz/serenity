@@ -9,19 +9,19 @@ import (
 
 //go:generate go run gen_std.go
 
-type RedundantImportAliasRule struct {
+type NoRedundantImportAliasRule struct {
 	Severity rules.Severity
 }
 
-func (r *RedundantImportAliasRule) Name() string {
-	return "redundant-import-alias"
+func (r *NoRedundantImportAliasRule) Name() string {
+	return "no-redundant-import-alias"
 }
 
-func (r *RedundantImportAliasRule) Targets() []ast.Node {
+func (r *NoRedundantImportAliasRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.ImportSpec)(nil)}
 }
 
-func (r *RedundantImportAliasRule) Run(runner *rules.Runner, node ast.Node) {
+func (r *NoRedundantImportAliasRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -47,7 +47,7 @@ func (r *RedundantImportAliasRule) Run(runner *rules.Runner, node ast.Node) {
 		pos := spec.Name.Pos()
 		issue := rules.Issue{
 			ArgStr1:  rules.PackContext2(spec.Name.Name, path),
-			ID:       rules.RedundantImportAliasID,
+			ID:       rules.NoRedundantImportAliasID,
 			Severity: r.Severity,
 		}
 

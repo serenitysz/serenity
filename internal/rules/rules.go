@@ -285,34 +285,34 @@ const (
 	// ERRORS
 
 	_ uint16 = iota
-	ErrorStringFormatID
-	ErrorNotWrappedID
+	UseErrorStringFormatID
+	NoUnwrappedErrorsID
 
 	// IMPORTS
 
 	NoDotImportsID
-	DisallowedPackagesID
-	RedundantImportAliasID
+	NoRestrictedImportsID
+	NoRedundantImportAliasID
 
 	// BEST PRACTICES
 
 	NoDeferInLoopID
-	UseContextInFirstParamID
+	UseContextFirstID
 	NoBareReturnsID
 	NoMagicNumbersID
 	UseSliceCapacityID
 	MaxParamsID
-	AvoidEmptyStructsID
-	AlwaysPreferConstID
-	GetMustReturnValueID
+	NoEmptyStructsID
+	UseConstID
+	UseGetterReturnID
 
 	// CORRECTNESS
 
 	_
 	_
-	EmptyBlockID
-	AmbiguousReturnID
-	BoolLiteralExpressionsID
+	NoEmptyBlocksID
+	NoAmbiguousReturnsID
+	NoBoolLiteralCompareID
 
 	// COMPLEXITY
 
@@ -323,13 +323,13 @@ const (
 
 	// NAMING
 
-	ReceiverNameID
-	ExportedIdentifiersID
-	ImportedIdentifiersID
+	MaxReceiverNameLengthID
+	UseExportedNamePatternID
+	UseImportAliasPatternID
 
 	// STYLE
 
-	PreferIncDecID
+	UseIncDecID
 
 	// SUPPRESSION
 
