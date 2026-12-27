@@ -6,12 +6,12 @@
       "golangci-lint": 65
     },
     "gin": {
-      "serenity": 783,
+      "serenity": 741,
       "golangci-lint": 63,
       "revive": 167
     },
     "caddy": {
-      "serenity": 2889,
+      "serenity": 2861,
       "revive": 539,
       "golangci-lint": 423
     }
@@ -25,11 +25,11 @@
     "gin": {
       "revive": 667,
       "golangci-lint": 592,
-      "serenity": 752
+      "serenity": 711
     },
     "caddy": {
       "golangci-lint": 2540,
-      "serenity": 2851,
+      "serenity": 2824,
       "revive": 2791
     }
   }
