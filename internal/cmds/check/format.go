@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/suggest"
 )
 
 type outputFormat uint8
@@ -113,7 +114,7 @@ func parseOutputSpec(item, source string) (outputSpec, error) {
 	if !ok {
 		return outputSpec{}, exception.WithHint(
 			exception.CommandError("unknown output format %q in %s", name, source),
-			didYouMean(name, formatNames[:]...)+"; add =<file> to write a format to a file",
+			suggest.Hint(name, formatNames[:]...)+"; add =<file> to write a format to a file",
 		)
 	}
 

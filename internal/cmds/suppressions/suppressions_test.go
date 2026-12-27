@@ -74,7 +74,7 @@ func TestRunJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var doc document
+	var doc answer
 	if err := json.Unmarshal([]byte(out.String()), &doc); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestRunErrors(t *testing.T) {
 	}{
 		{nil, Options{Format: "yaml"}, `unknown output format "yaml"`, "use pretty or json"},
 		{nil, Options{Format: "json", Rules: []string{"noMagicNumbers"}}, `unknown rule "noMagicNumbers"`, "did you mean no-magic-numbers?"},
-		{nil, Options{Format: "json", Rules: []string{"zzz"}}, `unknown rule "zzz"`, "the rules are in https://"},
+		{nil, Options{Format: "json", Rules: []string{"zzz"}}, `unknown rule "zzz"`, "serenity explain lists the rules"},
 		{[]string{"nope"}, Options{Format: "json"}, `path "nope" does not exist`, "pass a Go file"},
 		{nil, Options{Format: "json", ConfigPath: "x.json"}, `config file "x.json" does not exist`, "run serenity init"},
 	} {

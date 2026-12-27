@@ -1,147 +1,205 @@
 package config
 
 import (
+	"bytes"
+	"encoding/json"
+	"math"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
-	"github.com/serenitysz/serenity/internal/suggest"
 	"github.com/serenitysz/serenity/internal/version"
 )
 
-// fieldByKey returns the field of the struct type t that a key sets. When t has the settings of a
-// rule, it must be one that the rule takes.
-func fieldByKey(t reflect.Type, rule *rules.RuleMetadata, key string) (reflect.StructField, bool) {
-	for field := range t.Fields() {
-		if keyOf(field) == key {
-			return field, key != "-" && (rule == nil || rule.Takes(key))
+// schema is a JSON Schema: its keywords and their values.
+type schema map[string]any
+
+// properties are the schemas of the keys of an object, in the order to write them.
+type properties []property
+
+type property struct {
+	key   string
+	value schema
+}
+
+func (p properties) MarshalJSON() ([]byte, error) {
+	out := []byte{'{'}
+
+	for i, property := range p {
+		if i > 0 {
+			out = append(out, ',')
+		}
+
+		value, err := json.Marshal(property.value)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(strconv.AppendQuote(out, property.key), ':')
+		out = append(out, value...)
+	}
+
+	return append(out, '}'), nil
+}
+
+// Schema returns the JSON Schema of a config, which editors complete and check it with.
+func Schema() []byte {
+	root := objectSchema(reflect.ValueOf(base()).Elem(), nil)
+	root["$schema"] = "http://json-schema.org/draft-07/schema#"
+	root["title"] = "The config of Serenity, a Go linter"
+	root["definitions"] = definitions()
+	// What VS Code goes by in a .json file.
+	root["allowComments"], root["allowTrailingCommas"] = true, true
+
+	var b bytes.Buffer
+
+	out := json.NewEncoder(&b)
+	out.SetIndent("", "  ")
+	_ = out.Encode(root) // it only has values that JSON can have
+
+	return b.Bytes()
+}
+
+// definitions returns the schemas that others refer to: those of the settings that every rule has,
+// of a rule without other ones, and of all rules.
+func definitions() properties {
+	setting := func(key string) property {
+		field, _ := fieldByKey(reflect.TypeFor[rules.RuleConfig](), nil, key)
+		return property{key, valueSchema(reflect.Zero(field.Type), field.Tag)}
+	}
+
+	var all properties
+
+	for _, name := range rules.LintRules() {
+		rule := rules.RuleNamed(name)
+		value := schema{"description": rule.Summary + "\n" + version.RuleDocsURL(name)}
+
+		if rule.Option == "" {
+			value["$ref"] = "#/definitions/rule"
+		} else {
+			value["anyOf"] = ruleForms(rule)
+		}
+
+		all = append(all, property{name, value})
+	}
+
+	return properties{
+		setting("severity"),
+		setting("fix"),
+		{"rule", schema{"anyOf": ruleForms(&rules.RuleMetadata{})}},
+		{"rules", schema{"type": "object", "properties": all, "additionalProperties": false}},
+	}
+}
+
+// ruleForms returns the schemas of what a rule can be in the config: a severity, an object or, for
+// one with a limit, a number.
+func ruleForms(rule *rules.RuleMetadata) []schema {
+	object := objectSchema(reflect.ValueOf(rule.Defaults), rule)
+	forms := []schema{{"$ref": "#/definitions/severity"}, object}
+
+	for _, setting := range object["properties"].(properties) {
+		if setting.key == "max" {
+			forms = append(forms, setting.value)
 		}
 	}
 
-	return reflect.StructField{}, false
+	return forms
 }
 
-func keyOf(field reflect.StructField) string {
-	key, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-	return key
-}
+// objectSchema returns the schema of an object that sets the fields of v, which has their defaults.
+// With a rule, they are its settings.
+func objectSchema(v reflect.Value, rule *rules.RuleMetadata) schema {
+	var (
+		keys     properties
+		required []string
+	)
 
-// setting is a key of the config and the object it goes in.
-type setting struct {
-	parent string // such as linter.rules
-	key    string
-}
-
-// settings returns the keys of t, which is at parent, and of the objects in it. Those of a rule and
-// of an override are not among them.
-func settings(t reflect.Type, parent string) []setting {
-	var all []setting
-
-	for field := range t.Fields() {
+	for field := range v.Type().Fields() {
 		key := keyOf(field)
-		if key == "-" {
+		if key == "-" || rule != nil && !rule.Takes(key) {
 			continue
 		}
 
-		all = append(all, setting{parent, key})
-		path := strings.TrimPrefix(parent+"."+key, ".")
+		value := valueSchema(v.FieldByIndex(field.Index), field.Tag)
 
-		switch field.Type.Kind() {
-		case reflect.Struct:
-			all = append(all, settings(field.Type, path)...)
-		case reflect.Map:
-			for _, name := range rules.LintRules() {
-				all = append(all, setting{path, name})
-			}
+		switch {
+		case rule != nil && (key == "severity" || key == "fix"):
+			value = schema{"$ref": "#/definitions/" + key}
+		case value["description"] == nil:
+			value["description"] = rule.Option
+		}
+
+		keys = append(keys, property{key, value})
+
+		if field.Tag.Get("required") != "" {
+			required = append(required, key)
 		}
 	}
 
-	return all
+	object := schema{"type": "object", "properties": keys, "additionalProperties": false}
+	if required != nil {
+		object["required"] = required
+	}
+
+	return object
 }
 
-// unknownKey reports a key that an object of type t does not have. When it has the settings of a
-// rule, rule is not nil.
-func (d *decoder) unknownKey(offset int, key string, t reflect.Type, rule *rules.RuleMetadata) {
-	var here []string
+// valueSchema returns the schema of a field with tag, whose default is v.
+func valueSchema(v reflect.Value, tag reflect.StructTag) schema {
+	value, required := schema{}, tag.Get("required") != ""
 
-	for field := range t.Fields() {
-		if name := keyOf(field); name != "-" && (rule == nil || rule.Takes(name)) {
-			here = append(here, name)
+	switch v.Kind() {
+	case reflect.Struct:
+		value = objectSchema(v, nil)
+	case reflect.Map:
+		value["$ref"] = "#/definitions/rules"
+
+		if required {
+			value["minProperties"] = 1
 		}
-	}
+	case reflect.Slice:
+		items := valueSchema(reflect.Zero(v.Type().Elem()), tag)
+		delete(items, "description")
 
-	switch {
-	case rule == nil && d.belongsElsewhere(offset, "key", key, here):
-	case d.misspelled(offset, "key", key, here):
-	case rule != nil && key == "exclude":
-		d.report(offset, "", "unknown key %q; to change a rule for some files, use linter.overrides", key)
+		value["type"], value["items"] = "array", items
+
+		if required {
+			value["minItems"] = 1
+		}
+	case reflect.Bool:
+		value["const"] = false
+	case reflect.String:
+		value = stringSchema(v.String(), tag)
+	case reflect.Pointer:
+		value = valueSchema(v.Elem(), tag)
 	default:
-		for i, name := range here {
-			here[i] = strconv.Quote(name)
-		}
+		value["type"], value["minimum"], value["default"] = "integer", lowest(tag), v.Interface()
 
-		d.report(offset, "", "unknown key %q; the keys here are %s", key, strings.Join(here, ", "))
-	}
-}
-
-func (d *decoder) unknownRule(offset int, name string) {
-	names := rules.LintRules()
-
-	if !d.belongsElsewhere(offset, "rule", name, names) && !d.misspelled(offset, "rule", name, names) {
-		d.report(offset, "", "unknown rule %q; the rules are in %s", name, version.DocsURL+"docs/rules")
-	}
-}
-
-// misspelled reports a key that is close to one of those that the object has.
-func (d *decoder) misspelled(offset int, what, key string, here []string) bool {
-	closest := suggest.Closest(key, here)
-	if closest != "" {
-		d.report(offset, closest, "unknown %s %q; did you mean %q?", what, key, closest)
-	}
-
-	return closest != ""
-}
-
-// belongsElsewhere reports a key that is closer to one of another object than to those of its own,
-// which are here.
-func (d *decoder) belongsElsewhere(offset int, what, key string, here []string) bool {
-	all := settings(reflect.TypeFor[rules.Config](), "")
-	distance := suggest.Distance(key, suggest.Closest(key, here))
-
-	var found setting
-
-	for _, s := range all {
-		if n := suggest.Distance(key, s.key); n >= 0 && (distance < 0 || n < distance) {
-			found, distance = s, n
+		if v.Kind() == reflect.Uint16 {
+			value["maximum"] = math.MaxUint16
 		}
 	}
 
-	// A name that several objects have, such as use, says nothing about where this one goes.
-	repeated := func(s setting) bool { return s.key == found.key && s != found }
-
-	if found.key == "" || slices.ContainsFunc(all, repeated) {
-		return false
+	if doc := tag.Get("doc"); doc != "" {
+		value["description"] = doc
 	}
 
-	// An override has rules of its own.
-	if found.parent == "linter.rules" && slices.Contains(here, "rules") {
-		found.parent = strings.Join(d.key[:len(d.key)-1], ".") + ".rules"
+	return value
+}
+
+func stringSchema(def string, tag reflect.StructTag) schema {
+	value := schema{"type": "string"}
+
+	if enum := tag.Get("enum"); enum != "" {
+		value["enum"] = strings.Split(enum, ",")
+	} else if tag.Get("check") != "" {
+		value["minLength"] = 1
 	}
 
-	where := found.parent
-	if where == "" {
-		where = "the top level"
+	if def != "" {
+		value["default"] = def
 	}
 
-	suggestion := strings.TrimPrefix(found.parent+"."+found.key, ".")
-
-	if key == found.key {
-		d.report(offset, suggestion, "%q goes in %s", key, where)
-	} else {
-		d.report(offset, suggestion, "unknown %s %q; did you mean %q, in %s?", what, key, found.key, where)
-	}
-
-	return true
+	return value
 }

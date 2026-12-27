@@ -54,6 +54,8 @@ func TestOverrides(t *testing.T) {
 		"two":      {[]rules.Override{in(rules.RuleSet{"max-params": {Off: true}}, "/a.go", "gen/b.go")}, []string{"", "warn", "", "warn"}},
 		"limit":    {[]rules.Override{in(max(3), "gen/**")}, []string{"warn", "warn", "", ""}},
 		"severity": {[]rules.Override{in(rules.RuleSet{"max-params": {Severity: "error"}}, "gen")}, []string{"warn", "warn", "error", "error"}},
+		"unused": {[]rules.Override{{Off: true, Files: []string{"gen"}, Rules: rules.RuleSet{"max-params": {Off: true}}}, in(max(3), "/a.go")},
+			[]string{"", "warn", "warn", "warn"}},
 		"another rule": {
 			[]rules.Override{in(warn("use-inc-dec"), "gen/b.go")}, []string{"warn", "warn", "warn inc", "warn"},
 		},

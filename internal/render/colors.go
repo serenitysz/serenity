@@ -56,7 +56,7 @@ func NoColor(noColor bool) bool {
 }
 
 func Paint(content, code string, noColor bool) string {
-	if NoColor(noColor) || code == "" {
+	if NoColor(noColor) || code == "" || content == "" {
 		return content
 	}
 

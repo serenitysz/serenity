@@ -81,6 +81,10 @@ func New(config *rules.Config, opts Options) *Linter {
 	fixes := set.Fixes()
 
 	for _, over := range config.Linter.Overrides {
+		if over.Off {
+			over = rules.Override{} // it covers no file, and the others keep their places
+		}
+
 		l.overrides = append(l.overrides, override{files: rules.CompileGlobs(over.Files), rules: over.Rules})
 		l.anyConst = l.anyConst || over.Rules.On(constRule)
 		fixes |= over.Rules.Fixes()

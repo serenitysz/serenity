@@ -1,119 +1,124 @@
 package cmd
 
 import (
+	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/prompts"
 	"github.com/serenitysz/serenity/internal/render"
+	"github.com/serenitysz/serenity/internal/suggest"
 	"github.com/spf13/cobra"
 )
 
-var (
-	interactive bool
-)
+// initOptions are the flags of serenity init.
+type initOptions struct {
+	preset, output     string
+	force, interactive bool
+}
 
-var initCmd = &cobra.Command{
-	Use:   "init",
-	Short: "Create a new Serenity project by creating a serenity config file",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if interactive {
-			noColor, err := cmd.Flags().GetBool("no-color")
+func newInitCmd() *cobra.Command {
+	var opts initOptions
 
-			if err != nil {
-				return exception.InternalError("could not read --no-color: %w", err)
+	cmd := &cobra.Command{
+		Use:   "init",
+		Short: "Create a config file",
+		Long: `Create a config file, with the rules of a preset:
+
+  recommended  what most projects want
+  strict       every rule, as an error
+  none         no rule, to turn on one by one`,
+		Example: `  serenity init
+  serenity init --preset strict
+  serenity init -o services/api/serenity.jsonc`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if opts.interactive {
+				noColor, _ := cmd.Flags().GetBool("no-color")
+				if ok, err := opts.ask(noColor); err != nil || !ok {
+					return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+				}
 			}
 
-			return createSerenityInteractive(noColor)
-		}
+			return opts.create()
+		},
+	}
 
-		return createSerenity()
-	},
+	cmd.Flags().StringVar(&opts.preset, "preset", config.Recommended, "Rules to start from: recommended, strict or none")
+	cmd.Flags().StringVarP(&opts.output, "output", "o", "serenity.json", "File to create")
+	cmd.Flags().BoolVar(&opts.force, "force", false, "Overwrite the file if there is one")
+	cmd.Flags().BoolVarP(&opts.interactive, "interactive", "i", false, "Ask for the file and the preset")
+
+	return cmd
 }
 
 func init() {
-	initCmd.Flags().BoolVarP(&interactive, "interactive", "i", false, "Use an interactive mode to init Serenity project")
-
-	rootCmd.AddCommand(initCmd)
+	rootCmd.AddCommand(newInitCmd())
 }
 
-func createSerenity() error {
-	path := "serenity.json"
+// ask sets the options to what the user answers, and reports whether to go on.
+func (o *initOptions) ask(noColor bool) (bool, error) {
+	var err error
 
-	existing, err := config.InDir(".")
-	if err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+	if o.output, err = prompts.Input("Which file?", o.output, noColor); err != nil {
+		return false, exception.InternalError("could not read the config path: %w", err)
 	}
 
-	if existing != "" {
-		return exception.CommandError("config file %q already exists", existing)
+	if o.preset, err = prompts.Input("Which preset: recommended, strict or none?", o.preset, noColor); err != nil {
+		return false, exception.InternalError("could not read the preset: %w", err)
 	}
 
-	return createConfig(path, config.Recommended)
-}
-
-func createSerenityInteractive(noColor bool) error {
-	path, err := prompts.Input("Config file path (.json or .jsonc)", "serenity.json", noColor)
-	if err != nil {
-		return exception.InternalError("could not read the config path: %w", err)
-	}
-
-	if err := config.CheckFormat(path); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
-	}
-
-	if ok, err := confirmPath(path, noColor); err != nil || !ok {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
-	}
-
-	strict, err := prompts.Confirm("Enable strict preset?", noColor)
-
-	if err != nil {
-		return exception.InternalError("could not read the strict preset option: %w", err)
-	}
-
-	preset := config.Recommended
-	if strict {
-		preset = config.Strict
-	}
-
-	return createConfig(path, preset)
-}
-
-// confirmPath reports whether to write the config to path, asking before it overwrites one. A
-// second config next to another would leave the folder with two, which no command accepts.
-func confirmPath(path string, noColor bool) (bool, error) {
-	existing, err := config.InDir(filepath.Dir(path))
-	if err != nil {
-		return false, err
-	}
-
-	if existing != "" && filepath.Base(existing) != filepath.Base(path) {
-		return false, exception.CommandError("config file %q already exists", existing)
-	}
-
-	ok, err := config.Exists(path)
-	if err != nil || !ok {
+	if exists, err := config.Exists(o.output); err != nil || !exists || o.force {
 		return err == nil, err
 	}
 
-	overwrite, err := prompts.Confirm("Config already exists. Overwrite?", noColor)
-	if err != nil {
-		return false, exception.InternalError("could not confirm whether to overwrite %q: %w", path, err)
+	if o.force, err = prompts.Confirm("Overwrite "+o.output+"?", noColor); err != nil {
+		return false, exception.InternalError("could not confirm whether to overwrite %q: %w", o.output, err)
 	}
 
-	return overwrite, nil
+	return o.force, nil
 }
 
-func createConfig(path, preset string) error {
-	render.Infof("creating config file at %s", path)
+func (o *initOptions) create() error {
+	if presets := []string{config.Recommended, config.Strict, "none"}; !slices.Contains(presets, o.preset) {
+		return exception.WithHint(exception.CommandError("unknown preset %q", o.preset), suggest.Hint(o.preset, presets...))
+	}
 
-	if err := config.Create(path, preset); err != nil {
+	if err := config.CheckFormat(o.output); err != nil {
 		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
-	render.Successf("config file created at %s", path)
+	if exists, err := config.Exists(o.output); err != nil {
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+	} else if exists && !o.force {
+		return exception.WithHint(exception.CommandError("%s already exists", o.output), "add --force to overwrite it")
+	}
+
+	if other, err := config.OtherInDir(o.output); err != nil {
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+	} else if other != "" {
+		return exception.WithHint(
+			exception.CommandError("there is already a config, %s, and a folder can only have one", other), "delete it first",
+		)
+	}
+
+	if err := config.Create(o.output, o.preset); err != nil {
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+	}
+
+	flag := ""
+	if filepath.Dir(o.output) != "." || !config.IsConfigFile(o.output) {
+		flag = " -c " + o.output // no search from here finds it
+	}
+
+	s := render.Stdout
+	s.Done("created %s with the preset %s", o.output, s.Paint(o.preset, render.Bold))
+	fmt.Fprintln(s)
+	s.Command("check", "serenity check"+flag+" ./...")
+	s.Command("config", "serenity config"+flag)
+	s.Command("rules", "serenity explain")
 
 	return nil
 }

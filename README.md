@@ -117,13 +117,20 @@ serenity check --write --unsafe ./...
 <div align="center">
 
 <p>
-  For an interactive setup that can choose the path and the strict preset, run:
+  To know why something is an issue, and what makes it one here:
 </p>
 
 </div>
 
 ```sh
-serenity init --interactive
+# What a rule does, what its fix needs, how to set it and how to ignore it.
+serenity explain max-params
+
+# Every setting and rule that applies, and the line of the config that sets it.
+serenity config
+
+# The same for one file, with the overrides that cover it.
+serenity config internal/api/handler.go
 ```
 
 <div align="center">
@@ -141,15 +148,23 @@ serenity init --interactive
   </tr>
   <tr>
     <td><code>serenity init</code></td>
-    <td>Create a default <code>serenity.json</code> configuration.</td>
+    <td>Create <code>serenity.json</code>. <code>--preset</code> picks <code>recommended</code> (the default), <code>strict</code> or <code>none</code>, <code>-o</code> another file, <code>--force</code> overwrites it, and <code>-i</code> asks for each.</td>
   </tr>
   <tr>
-    <td><code>serenity init -i</code></td>
-    <td>Interactively choose the config path and the strict preset.</td>
+    <td><code>serenity config [file]</code></td>
+    <td>Show every setting and rule that applies, and where it comes from: for the project, or for one file. <code>-f json</code> prints a <code>serenity.json</code> that says the same.</td>
+  </tr>
+  <tr>
+    <td><code>serenity explain [rule...]</code></td>
+    <td>Say what a rule does, how to set it and how to ignore it. Without a rule it lists all of them. Add <code>-f json</code> for scripts and agents.</td>
+  </tr>
+  <tr>
+    <td><code>serenity schema</code></td>
+    <td>Print the JSON Schema of the config.</td>
   </tr>
   <tr>
     <td><code>serenity status</code></td>
-    <td>Print version, commit and platform, and check that the config is valid.</td>
+    <td>Print version, commit and platform, whether the config is valid, and whether its <code>$schema</code> is of another version.</td>
   </tr>
   <tr>
     <td><code>serenity suppressions [path...]</code></td>
@@ -366,7 +381,8 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   the exit code, apply safe fixes with <code>serenity check --write ./...</code>,
   and edit the rest using <code>path</code>, <code>line</code> and
   <code>source</code>. Each diagnostic links its rule's documentation in
-  <code>docs</code>.
+  <code>docs</code>, and <code>serenity explain -f json &lt;rule&gt;</code> has what
+  they need to know of it without the network.
 </p>
 
 <h2 id="configuration">Configuration</h2>
@@ -479,6 +495,17 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 <p>
   What a config has is on, so no key turns it on. <code>"use": false</code> turns
   a block, an override or a rule off without deleting it.
+</p>
+
+<h3>Schema</h3>
+
+<p>
+  Editors complete the config and check it with the JSON Schema that
+  <code>$schema</code> names. Each version of Serenity has its own, at
+  <code>https://serenity-website-amber.vercel.app/v1.9.3/schema.json</code>, and
+  <code>/schema.json</code> is the newest one. <code>serenity init</code> writes the
+  one of its version. After an update, <code>serenity status</code> and
+  <code>serenity update</code> say which line to change.
 </p>
 
 <h3>Rules in the config</h3>

@@ -166,7 +166,7 @@ func TestEveryRuleHasSettings(t *testing.T) {
 			src := `{"linter":{"rules":{"` + name + `":` + value + `},"overrides":[{"files":["a"],"rules":{
 				"no-restricted-imports":{"packages":["log"]}}}]}}`
 
-			if problems := decode("a", []byte(src), base()); len(problems) != 0 {
+			if problems := decode("a", []byte(src), base(), nil); len(problems) != 0 {
 				t.Errorf("%s: %v", src, problems)
 			}
 		}
@@ -186,7 +186,7 @@ func FuzzDecode(f *testing.F) {
 	f.Fuzz(func(t *testing.T, src []byte) {
 		cfg := base()
 
-		problems := decode("a", slices.Clone(src), cfg)
+		problems := decode("a", slices.Clone(src), cfg, nil)
 		for _, p := range problems {
 			if p.Line < 1 || p.Column < 1 || p.Message == "" {
 				t.Fatalf("%q: bad problem %+v", src, p)

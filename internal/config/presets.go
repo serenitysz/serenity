@@ -1,8 +1,6 @@
 package config
 
 import (
-	"slices"
-
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
@@ -41,15 +39,14 @@ func resolve(cfg *rules.Config) *rules.Config {
 		cfg.Issues = base().Issues
 	}
 
-	cfg.Linter.Rules = presetRules(cfg.Linter.Preset).With(cfg.Linter.Rules)
-	cfg.Linter.Overrides = slices.DeleteFunc(cfg.Linter.Overrides, func(o rules.Override) bool { return bool(o.Off) })
+	cfg.Linter.Rules = PresetRules(cfg.Linter.Preset).With(cfg.Linter.Rules)
 
 	return cfg
 }
 
-// presetRules returns the rules of a preset. strict has all of them, as errors, but the one that
+// PresetRules returns the rules of a preset. strict has all of them, as errors, but the one that
 // needs to know which packages it is about.
-func presetRules(preset string) rules.RuleSet {
+func PresetRules(preset string) rules.RuleSet {
 	set := rules.RuleSet{}
 
 	for _, name := range rules.LintRules() {

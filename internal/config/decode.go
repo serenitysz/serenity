@@ -17,12 +17,17 @@ import (
 	"github.com/serenitysz/serenity/internal/suggest"
 )
 
+// Lines has the line of each key of a config file, such as linter.rules.max-params, and of each
+// item of its lists, such as files.exclude[0].
+type Lines map[string]int
+
 // decode reads a config file into cfg, over the values it already has, and returns everything
-// wrong with it. The types of cfg say what is valid: see internal/rules/config.go.
-func decode(path string, data []byte, cfg *rules.Config) []exception.Problem {
+// wrong with it. The types of cfg say what is valid: see internal/rules/config.go. lines gets those
+// of the file, unless it is nil.
+func decode(path string, data []byte, cfg *rules.Config, lines Lines) []exception.Problem {
 	blankComments(data)
 
-	d := decoder{path: path, data: data}
+	d := decoder{path: path, data: data, lines: lines}
 
 	if !json.Valid(data) {
 		var (
@@ -60,6 +65,7 @@ type decoder struct {
 	data     []byte
 	pos      int
 	key      []string // of the value being read, from the root
+	lines    Lines
 	problems []exception.Problem
 
 	// idle is the problem of the first rule that is on without the packages it needs. It is none
@@ -71,15 +77,22 @@ type decoder struct {
 // problem returns one at an offset, about the value being read. suggestion is what to write
 // instead, or "".
 func (d *decoder) problem(offset int, suggestion, format string, args ...any) exception.Problem {
-	before := d.data[:offset]
-
 	return exception.Problem{
 		Path:       d.path,
-		Line:       bytes.Count(before, []byte("\n")) + 1,
-		Column:     len(before) - bytes.LastIndexByte(before, '\n'),
+		Line:       d.line(offset),
+		Column:     offset - bytes.LastIndexByte(d.data[:offset], '\n'),
 		Key:        strings.Join(d.key, "."),
 		Message:    fmt.Sprintf(format, args...),
 		Suggestion: suggestion,
+	}
+}
+
+func (d *decoder) line(offset int) int { return bytes.Count(d.data[:offset], []byte("\n")) + 1 }
+
+// mark keeps the line of the value being read, which has its key or itself at offset.
+func (d *decoder) mark(offset int) {
+	if d.lines != nil {
+		d.lines[strings.Join(d.key, ".")] = d.line(offset)
 	}
 }
 
@@ -145,6 +158,7 @@ func (d *decoder) keys(yield func(start int, key string) bool) {
 		d.space()
 
 		d.key = append(d.key, key)
+		d.mark(start)
 
 		if slices.Contains(seen, key) {
 			d.report(start, "", "duplicate key %q; keep one of them", key)
@@ -257,6 +271,7 @@ func (d *decoder) list(v reflect.Value, tag reflect.StructTag) {
 		}
 
 		d.key[last] = name + "[" + strconv.Itoa(list.Len()) + "]"
+		d.mark(d.pos)
 
 		item := reflect.New(v.Type().Elem()).Elem()
 		d.value(item, tag)

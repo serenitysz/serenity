@@ -37,7 +37,7 @@ Scopes:
 		},
 	}
 
-	cmd.Flags().StringVarP(&opts.Format, "format", "f", "pretty", cacheFormatUsage)
+	cmd.Flags().StringVarP(&opts.Format, "format", "f", "pretty", formatUsage)
 	cmd.Flags().StringSliceVar(&opts.Rules, "rule", nil, "Show only this rule. Can be repeated")
 
 	return cmd
