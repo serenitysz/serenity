@@ -195,6 +195,43 @@ func TestLimitReachedFollowsTheEffectiveLimit(t *testing.T) {
 	}
 }
 
+// A list that ended at the limit looks complete, so the summary says that it may not be.
+func TestSummarySaysThatTheRunStoppedAtItsLimit(t *testing.T) {
+	const notice = "Stopped at the limit of 2. Use --max-issues 0 to see all."
+
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.go"), manyIssues(3))
+
+	for limit, stopped := range map[string]bool{"0": false, "2": true, "4": false} {
+		writeFile(t, filepath.Join(dir, "serenity.json"),
+			strings.TrimSuffix(magicConfig, "}")+`,"issues":{"max":`+limit+`}}`)
+
+		page, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{"pretty", "markdown"}})
+		if err == nil {
+			t.Fatalf("limit %s: no issues", limit)
+		}
+
+		if strings.HasSuffix(err.Error(), "\n"+notice) != stopped || strings.Contains(page, "\n\n"+notice+"\n\n") != stopped {
+			t.Errorf("limit %s: got the summary\n%v\nand the page\n%s", limit, err, page)
+		}
+
+		// concise has no summary, and only issues in stdout.
+		want := ""
+		if stopped {
+			want = notice + "\n"
+		}
+
+		lines, stderr, _ := runCheck(t, dir, &CheckOptions{Formats: []string{"concise"}})
+		if stderr != want || strings.Count(lines, "\n") != strings.Count(lines, "a.go:") {
+			t.Errorf("limit %s: concise wrote %q to stderr, and to stdout\n%s", limit, stderr, lines)
+		}
+
+		if _, stderr, _ = runCheck(t, dir, &CheckOptions{Formats: []string{"concise", "pretty"}}); strings.Contains(stderr, notice) {
+			t.Errorf("limit %s: the summary and concise both have the notice", limit)
+		}
+	}
+}
+
 // GitHub resolves annotation and code scanning paths from the repository root, which is not
 // the working directory when a job runs in a subdirectory.
 func TestGitHubPathsAreRelativeToTheWorkspace(t *testing.T) {

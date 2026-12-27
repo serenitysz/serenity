@@ -3,26 +3,42 @@ package check
 import (
 	"fmt"
 	"io"
+	"os"
+	"slices"
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/render"
 )
 
-// footer is the one-line summary the pretty format prints after the issues.
+// footer is the summary the pretty format prints after the issues.
 func (r *report) footer() string {
 	details := r.describe()
 	if n, ok := r.suppressedTotal(); ok && n > 0 {
 		details += fmt.Sprintf("; %d suppressed", n)
 	}
 
-	base := fmt.Sprintf("%s found (%s)", pluralize(r.total, "issue"), details)
+	text := fmt.Sprintf("%s found (%s)", pluralize(r.total, "issue"), details)
 
 	if fixes := r.fixes(); fixes != "" {
-		return base + ", " + fixes
+		text += ", " + fixes
 	}
 
-	return base
+	if limit := r.limit(); limit != "" {
+		text += "\n" + limit
+	}
+
+	return text
+}
+
+// limit says that the run stopped at its limit, or nothing. Only a run without a limit can tell how
+// many issues are left.
+func (r *report) limit() string {
+	if !r.limitReached {
+		return ""
+	}
+
+	return fmt.Sprintf("Stopped at the limit of %d. Use --max-issues 0 to see all.", r.total)
 }
 
 // fixes says what the automatic fixes did and what they can do, or nothing.
@@ -68,6 +84,23 @@ func (r *report) describe() string {
 	}
 
 	return joinSummaryParts(parts)
+}
+
+// finish writes what comes after the issues on stderr, and returns the error that ends the run. The
+// footer of a run that fails is in that error.
+func (r *report) finish(outs []*output) error {
+	onStderr := prettyOnStderr(outs)
+	isConcise := func(o *output) bool { return o.spec.format == formatConcise }
+
+	switch {
+	case onStderr && !r.failed() && r.total > 0:
+		writeFooter(os.Stderr, r.footer(), false)
+	case !onStderr && r.limitReached && slices.ContainsFunc(outs, isConcise):
+		// concise has only issues, so nothing else tells that there can be more.
+		writeFooter(os.Stderr, r.limit(), false)
+	}
+
+	return r.result(!onStderr)
 }
 
 // result returns the error that ends the run: a summaryError when the issues reach the
