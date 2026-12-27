@@ -116,7 +116,10 @@ func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
-	l.Cache.open()
+	if l.changes.Any() { // without work nothing needs the cache, and a large one takes milliseconds to read
+		l.Cache.open()
+	}
+
 	l.suppressed.Store(0)
 	l.passes.Store(0)
 	l.changed.Store(0)
@@ -181,7 +184,7 @@ func (r *run) sendTargets(targets []string, dirs []bool) {
 	for i, target := range targets {
 		if dirs[i] {
 			r.walk(target, true)
-		} else if !r.first.excludes(target) && r.l.changes.Has(target) {
+		} else if !r.first.excludes(target) && r.l.changes.In(filepath.Dir(target)) {
 			r.send(newPackageJob(target, []string{target}), 0)
 		}
 	}

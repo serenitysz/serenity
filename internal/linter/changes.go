@@ -2,6 +2,7 @@ package linter
 
 import (
 	"bytes"
+	"path/filepath"
 	"slices"
 
 	"github.com/serenitysz/serenity/internal/changes"
@@ -56,7 +57,7 @@ func (l *Linter) markOld(p *pkg) {
 
 	if p.before == nil {
 		for set := l.changes; set != nil; set = set.Merged {
-			p.before = append(p.before, l.spotsBefore(p, set, issues))
+			p.before = append(p.before, l.spotsBefore(p, set))
 		}
 	}
 
@@ -127,50 +128,49 @@ func (l *Linter) perhapsNew(p *pkg) ([]*rules.Issue, []spot) {
 }
 
 // spotsBefore returns where p had issues before the changes of set. It lints what can have had others:
-// the old texts, those of the files that are gone included, and the files of issues.
-func (l *Linter) spotsBefore(p *pkg, set *changes.Set, issues []*rules.Issue) []spot {
-	texts, err := set.Before(p.job.path)
+// the old texts, those of the files that are gone included, and the files that perhapsNew has issues of.
+func (l *Linter) spotsBefore(p *pkg, set *changes.Set) []spot {
+	dir := filepath.Dir(p.files[0].path)
+
+	texts, err := set.Before(dir)
 	if err != nil {
 		render.Warnf("%s  all of its issues are here, old ones too: %s", p.job.path, exception.Message(err))
 		return []spot{}
 	}
 
-	var paths, added []string
+	var paths []string
 
-	same := map[string][]byte{} // the texts, already read, of files that did not change
+	same := map[string]*file{} // those that did not change
 
 	for path, text := range texts {
-		if text == nil {
-			added = append(added, path)
-		} else if !l.skipsFile(path) {
+		// A file that is checked alone still is when the go command ignores it.
+		checked := path == p.job.path || dir == p.job.path && !ignoredByGo(filepath.Base(path))
+		if checked && text != nil && !l.skipsFile(path) {
 			paths = append(paths, path)
 		}
 	}
 
 	for _, f := range p.files {
 		if _, changed := texts[f.path]; !changed {
-			paths, same[f.path] = append(paths, f.path), f.src
+			paths, same[f.path] = append(paths, f.path), f
 		}
 	}
 
 	slices.Sort(paths)
 
 	old := newPackage(newPackageJob(p.job.path, paths), paths)
-	old.added = added
+	old.texts = texts
 
 	var lint []int
 
 	for i, f := range old.files {
-		text, changed := texts[f.path]
-		if !changed {
-			text = same[f.path]
+		if now := same[f.path]; now == nil {
+			f.src = texts[f.path]
+		} else if f.src = now.src; !now.depends || len(now.issues) == 0 {
+			continue
 		}
 
-		f.src = text
-
-		if changed || slices.ContainsFunc(issues, func(issue *rules.Issue) bool { return issue.Path == f.path }) {
-			lint = append(lint, i)
-		}
+		lint = append(lint, i)
 	}
 
 	parallel.For(l.Workers, len(lint), func(k int) { l.lintFile(old, lint[k]) })

@@ -393,7 +393,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 	}
 	inputs[0].Suppressed = 3
 	store := &cacheStore{enabled: true, path: filepath.Join(t.TempDir(), "index"), build: "build"}
-	store.save("key", inputs, [][]rules.Issue{issues}, readOtherFiles(nil, []string{path}))
+	store.save("key", inputs, [][]rules.Issue{issues}, readOtherFiles(nil, nil, []string{path}))
 
 	if err := store.close(); err != nil {
 		t.Fatal(err)

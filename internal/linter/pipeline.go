@@ -48,7 +48,9 @@ func (l *Linter) openPackage(
 	p.inputs = inputs
 
 	issues, others, ok := l.Cache.load(job.path, inputs, dst)
-	if !ok {
+
+	// The issues can depend on files next to these, and what is staged can have other ones than the disk.
+	if !ok || others != nil && l.changes != nil && l.changes.Staged {
 		return p, nil
 	}
 
