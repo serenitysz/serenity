@@ -148,8 +148,10 @@ func TestGitHubKeepsTheLimitOfTheProject(t *testing.T) {
 	writeFile(t, filepath.Join(root, "a.go"), manyIssues(25))
 	writeFile(t, filepath.Join(root, "serenity.json"), strings.TrimSuffix(magicConfig, "}")+`,"issues":{"max":3}}`)
 
+	want := "3 issues found (3 warnings)\nStopped at the limit of 3. Use --max-issues 0 to see all."
+
 	_, stderr, err := runCheck(t, root, &CheckOptions{})
-	if got := strings.Count(stderr, "Hint:"); got != 3 || err == nil || err.Error() != "3 issues found (3 warnings)" {
+	if got := strings.Count(stderr, "Hint:"); got != 3 || err == nil || err.Error() != want {
 		t.Errorf("got %d issues and the error %v:\n%s", got, err, stderr)
 	}
 }

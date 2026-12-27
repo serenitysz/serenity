@@ -37,8 +37,10 @@ func markdownFormat(r *report, o *output) format {
 
 			buf = append(buf, r.describe()+"\n\n"...)
 
-			if fixes := r.fixes(); fixes != "" {
-				buf = append(buf, fixes+"\n\n"...)
+			for _, line := range []string{r.fixes(), r.limit()} {
+				if line != "" {
+					buf = append(buf, line+"\n\n"...)
+				}
 			}
 
 			if len(rows) == 0 {

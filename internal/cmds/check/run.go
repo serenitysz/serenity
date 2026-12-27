@@ -108,12 +108,7 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 		return err
 	}
 
-	onStderr := prettyOnStderr(outs)
-	if onStderr && !rep.failed() && rep.total > 0 {
-		writeFooter(os.Stderr, rep.footer(), false)
-	}
-
-	return rep.result(!onStderr)
+	return rep.finish(outs)
 }
 
 func validateOptions(opts *CheckOptions) error {
