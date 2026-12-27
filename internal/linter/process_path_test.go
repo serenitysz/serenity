@@ -1,6 +1,11 @@
 package linter
 
-import "github.com/serenitysz/serenity/internal/rules"
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/serenitysz/serenity/internal/rules"
+)
 
 // ProcessPath returns the issues of a run over one target, in output order.
 func (l *Linter) ProcessPath(target string) ([]rules.Issue, error) {
@@ -22,4 +27,34 @@ func (l *Linter) collect(targets ...string) ([]rules.Issue, error) {
 	})
 
 	return all, err
+}
+
+// packageOf returns a package whose files have the given text, whatever is on the disk.
+func packageOf(paths []string, srcs [][]byte) *pkg {
+	p := newPackage(newPackageJob(filepath.Dir(paths[0]), paths), paths)
+
+	for i, f := range p.files {
+		f.reading.Do(func() { f.src = srcs[i] })
+	}
+
+	return p
+}
+
+// lintAll lints the files of p one after the other.
+func lintAll(tb testing.TB, l *Linter, p *pkg) (issues []rules.Issue) {
+	tb.Helper()
+
+	for i := range p.files {
+		l.lintFile(p, i)
+	}
+
+	if err := l.closePackage(p); err != nil {
+		tb.Fatal(err)
+	}
+
+	for _, f := range p.files {
+		issues = append(issues, f.issues...)
+	}
+
+	return issues
 }

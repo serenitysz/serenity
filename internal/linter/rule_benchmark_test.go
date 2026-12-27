@@ -3,6 +3,7 @@ package linter
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -81,9 +82,11 @@ func ruleFixtures(tb testing.TB, src string) []*ruleFixture {
 	cfg.Performance.Caching = new(bool)
 	l := New(cfg, Options{})
 
-	pkg, parseIssues := l.parseSources([]string{"bench.go"}, [][]byte{[]byte(src)}, nil)
-	if len(parseIssues) > 0 {
-		tb.Fatalf("the source does not parse: %+v", parseIssues)
+	fset := token.NewFileSet()
+
+	file, err := l.parseFile(fset, "bench.go", []byte(src))
+	if err != nil {
+		tb.Fatalf("the source does not parse: %v", err)
 	}
 
 	recorder := &visitRecorder{}
@@ -107,10 +110,10 @@ func ruleFixtures(tb testing.TB, src string) []*ruleFixture {
 		}
 	}
 
-	runner := rules.Runner{File: pkg.pkgFiles[0], Src: pkg.pkgSrcs[0], Fset: pkg.fset, Cfg: cfg}
+	runner := rules.Runner{File: file, Src: []byte(src), Fset: fset, Cfg: cfg}
 	l.runFile(&runner, runner.File, recording)
 
-	runner.ConstCandidates = l.buildConstCandidates(AnalysisParams{parsedPackage: pkg, rules: l.ActiveRules})
+	runner.ConstCandidates, _ = fileCandidates(&runner)
 
 	fixtures := make([]*ruleFixture, 0, len(active))
 

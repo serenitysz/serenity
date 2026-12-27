@@ -1,12 +1,16 @@
 package linter
 
 import (
+	"cmp"
 	"fmt"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/serenitysz/serenity/internal/rules"
 )
 
 // A limited run reports exactly the head of the unlimited report, for any limit, any number
@@ -171,4 +175,9 @@ func TestFirstIssues_ExcludesWhatCannotReachTheOutput(t *testing.T) {
 	if unlimited.stop(); !unlimited.excludes("a.go") {
 		t.Fatal("a stopped run still takes files")
 	}
+}
+
+// compareIssues orders issues as the output has them: by path, then by position.
+func compareIssues(a, b rules.Issue) int {
+	return cmp.Or(strings.Compare(a.Path, b.Path), rules.ComparePosition(&a, &b))
 }

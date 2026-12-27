@@ -1,0 +1,276 @@
+package linter
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/serenitysz/serenity/internal/rules"
+)
+
+// declaresIn reports whether the file declares name at package level or as a method.
+func declaresIn(file *ast.File, name string) bool {
+	return slices.ContainsFunc(file.Decls, func(decl ast.Decl) bool {
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			return fn.Name.Name == name
+		}
+
+		return slices.ContainsFunc(decl.(*ast.GenDecl).Specs, func(spec ast.Spec) bool {
+			switch s := spec.(type) {
+			case *ast.TypeSpec:
+				return s.Name.Name == name
+			case *ast.ValueSpec:
+				return slices.ContainsFunc(s.Names, func(id *ast.Ident) bool { return id.Name == name })
+			}
+
+			return false
+		})
+	})
+}
+
+func TestDeclaringFindsADeclarationHoweverItIsWritten(t *testing.T) {
+	t.Parallel()
+
+	for src, want := range map[string]bool{
+		"func Name() {}":                                true,
+		"func  Name [T any] ( ) {}":                     true,
+		"func (r T) Name() {}":                          true,
+		"func (r *T[K])Name() {}":                       true,
+		"func (r T) Name/* a */() {}":                   true,
+		"func /* a */ Name() {}":                        true,
+		"func (\n\tr T,\n)\tName() {}":                  true,
+		"type Name struct{}":                            true,
+		"type Name = int":                               true,
+		"type (\n\tA int\n\tName int\n)":                true,
+		"type (Name int)":                               true,
+		"type (A int; Name int)":                        true,
+		"var Name = 1":                                  true,
+		"var a, Name int":                               true,
+		"var a , b,\n\tName int":                        true,
+		"var (\n\t// a\n\tName = 1\n)":                  true,
+		"var (\n\ta, Name = 1, 2\n)":                    true,
+		"const (\n\ta = iota\n\tName\n)":                true,
+		"const (\n\ta = iota\n\tb, Name\n)":             true,
+		"const (\n\ta, b = iota, iota\n\tc, Name\n)":    true,
+		"func f() { Name() }":                           false,
+		"func f() Name { return 0 }":                    false,
+		"func f() (Name, error) { return 0, nil }":      false,
+		"func f() {\n\tvar Name int\n\t_ = Name\n}":     false,
+		"func f() {\nvar Name int\n_ = Name\n}":         false,
+		"func f() {\n\ttype Name int\n}":                false,
+		"func f(a, Name int) {}":                        false,
+		"func f() {\n\tg(\n\t\tName,\n\t)\n}":           false,
+		"func f() {\n\tName:\n\tfor {\n\t}\n}":          false,
+		"func f() {\n\tx := func(Name int) {}\n}":       false,
+		"// Name is a word.\nvar a int":                 false,
+		"/*\nName\n*/\nvar a int":                       false,
+		"var a = `\nfunc Name() {}\n`":                  false,
+		"var a = \"func Name()\"":                       false,
+		"func MyName() {}":                              false,
+		"func Names() {}":                               false,
+		"func (Name) f() {}":                            false,
+		"func f() {}\nfunc (r T) g() {}\nvar Name = 1":  true,
+		"func Name() { if a { b() } }\nfunc other() {}": true,
+	} {
+		src = "package p\n\n" + src + "\n"
+		p := packageOf([]string{"a.go", "b.go"}, [][]byte{[]byte("package p\n"), []byte(src)})
+		l := New(magicNumbersConfig(false), Options{})
+		got := false
+
+		for file := range l.declaring(p, 0, &ast.File{})("Name") {
+			got = got || declaresIn(file, "Name")
+		}
+
+		if got != want {
+			t.Errorf("got %v for\n%s", got, src)
+		}
+	}
+}
+
+// Looking a name up in the text finds the declarations that parsing the whole package does.
+func TestDeclaringAgreesWithTheParser(t *testing.T) {
+	t.Parallel()
+
+	word := regexp.MustCompile(`[\pL_][\pL\pN_]*`)
+
+	for _, dir := range []string{"bufio", "errors", "go/ast", "net/url", "os/exec", "sort", "strconv", "text/template"} {
+		paths, srcs := standardLibrary(t, dir)
+		p := packageOf(paths, srcs)
+		l := New(magicNumbersConfig(false), Options{})
+		words := map[string]bool{}
+
+		var trees []*ast.File
+
+		for i, src := range srcs {
+			tree, err := parser.ParseFile(token.NewFileSet(), paths[i], src, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			trees = append(trees, tree)
+			for _, found := range word.FindAll(src, -1) {
+				words[string(found)] = true
+			}
+		}
+
+		own := len(paths) - 1
+
+		for name := range words {
+			want := slices.ContainsFunc(trees, func(tree *ast.File) bool { return declaresIn(tree, name) })
+			got := false
+
+			for tree := range l.declaring(p, own, trees[own])(name) {
+				got = got || declaresIn(tree, name)
+			}
+
+			if got != want {
+				t.Errorf("%s: got %v for %s", dir, got, name)
+			}
+		}
+	}
+}
+
+func standardLibrary(t *testing.T, dir string) (paths []string, srcs [][]byte) {
+	t.Helper()
+
+	goroot, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Skipf("no go command: %v", err)
+	}
+
+	paths, err = filepath.Glob(filepath.Join(strings.TrimSpace(string(goroot)), "src", dir, "*.go"))
+	if err != nil || len(paths) == 0 {
+		t.Skipf("no source of %s: %v", dir, err)
+	}
+
+	for _, path := range paths {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		srcs = append(srcs, src)
+	}
+
+	return paths, srcs
+}
+
+// What a file says about a variable, type or function of another one counts, wherever it is.
+func TestTheRestOfThePackageDecides(t *testing.T) {
+	t.Parallel()
+
+	const declares = "package p\n\nvar level = 3\n\nfunc get() int { return level }\n"
+
+	for name, tt := range map[string]struct {
+		files map[string]string
+		want  int // issues in a.go
+	}{
+		"nothing else":                  {map[string]string{"a.go": declares}, 1},
+		"another use":                   {map[string]string{"a.go": declares, "b.go": "package p\n\nfunc f() int { return level }\n"}, 1},
+		"a change":                      {map[string]string{"a.go": declares, "b.go": "package p\n\nfunc f() { level = 4 }\n"}, 0},
+		"a change before it":            {map[string]string{"0.go": "package p\n\nfunc f() { level = 4 }\n", "a.go": declares}, 0},
+		"its address in a variable":     {map[string]string{"a.go": declares, "b.go": "package p\n\nvar (\n\tother = 1\n\tat    = &level\n)\n\nfunc f() { other++; *at = other }\n"}, 0},
+		"a change of a local one":       {map[string]string{"a.go": declares, "b.go": "package p\n\nfunc f() int {\n\tlevel := 1\n\tlevel++\n\n\treturn level\n}\n"}, 1},
+		"a change in a closure":         {map[string]string{"a.go": declares, "b.go": "package p\n\nvar f = func() { level++ }\n"}, 0},
+		"a word in a comment":           {map[string]string{"a.go": declares, "b.go": "package p\n\n// level = 4\nvar text = f(\"level = 4\")\n\nfunc f(s string) string { return s }\n"}, 1},
+		"a longer name":                 {map[string]string{"a.go": declares, "b.go": "package p\n\nvar levels []int\n\nfunc f() { levels = nil }\n"}, 1},
+		"a division by it":              {map[string]string{"a.go": strings.Replace(declares, "3", "0", 1), "b.go": "package p\n\nfunc f(n int) int { return n / level }\n"}, 0},
+		"the same name on another OS":   {map[string]string{"a.go": declares, "a_windows.go": "package p\n\nvar level = 4\n\nfunc f() { level++ }\n"}, 1},
+		"a file that does not parse":    {map[string]string{"a.go": declares, "b.go": "package p\n\nfunc f() { level = 4\n"}, 1},
+		"a generated file":              {map[string]string{"a.go": declares, "b.go": "// Code generated by x. DO NOT EDIT.\n\npackage p\n\nfunc f() { level = 4 }\n"}, 0},
+		"an interface of another file":  {map[string]string{"a.go": "package p\n\nvar level box = 3\n\nfunc get() box { return level }\n", "b.go": "package p\n\ntype box any\n"}, 0},
+		"a type of another file":        {map[string]string{"a.go": "package p\n\nvar level box = 3\n\nfunc get() box { return level }\n", "b.go": "package p\n\ntype box int\n"}, 1},
+		"a local one of an interface":   {map[string]string{"a.go": "package p\n\nfunc get() box {\n\tvar level box = 3\n\n\treturn level\n}\n", "b.go": "package p\n\ntype box interface{ any }\n"}, 0},
+		"a suppression":                 {map[string]string{"a.go": strings.Replace(declares, "var", "// @serenity-ignore always-prefer-const: why\nvar", 1), "b.go": "package p\n"}, 0},
+		"a suppression that is not one": {map[string]string{"a.go": strings.Replace(declares, "var", "// @serenity-ignore always-prefer-const: why\nvar", 1), "b.go": "package p\n\nfunc f() { level = 4 }\n"}, 1},
+	} {
+		dir := t.TempDir()
+
+		for file, src := range tt.files {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(src), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		cfg := &rules.LinterOptions{Linter: rules.LinterRules{Use: true, Rules: rules.LinterRulesGroup{
+			BestPractices: &rules.BestPracticesRulesGroup{Use: true, AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"}},
+		}}}
+
+		for _, workers := range []int{1, 4} {
+			l := New(cfg, Options{})
+			l.Workers = workers
+
+			issues, err := l.ProcessPath(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got := 0
+			for _, issue := range issues {
+				if filepath.Base(issue.Path) == "a.go" {
+					got++
+				}
+			}
+
+			if got != tt.want {
+				t.Errorf("%s, %d workers: got %d issues, want %d", name, workers, got, tt.want)
+			}
+		}
+	}
+}
+
+// Packages of many files, and many packages, end once and in order with any number of workers.
+func TestRun_FilesOfAPackageOnSeveralWorkers(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+
+	for pkg := range 12 {
+		dir := filepath.Join(root, fmt.Sprintf("p%02d", pkg))
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		for file := range 1 + pkg*5 {
+			src := fmt.Sprintf("package p\n\nvar level%d = %d\n\nfunc F%d() int { return level%d + 42 }\n", file, file, file, max(file-1, 0))
+			if file%3 == 0 {
+				src += fmt.Sprintf("\nfunc g%d() { level%d++ }\n", file, file/2)
+			}
+
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%02d.go", file)), []byte(src), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	cfg := magicNumbersConfig(false)
+	cfg.Linter.Rules.BestPractices.AlwaysPreferConst = &rules.LinterBaseRule{Severity: "warn"}
+
+	var want []rules.Issue
+
+	for _, workers := range []int{1, 2, 3, 8, 32, 8, 3, 2} {
+		l := New(cfg, Options{})
+		l.Workers = workers
+
+		got, err := l.ProcessPath(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if want == nil {
+			want = got
+		}
+
+		if len(got) == 0 || !slices.Equal(got, want) {
+			t.Fatalf("%d workers: got %d issues, want %d", workers, len(got), len(want))
+		}
+	}
+}

@@ -3,6 +3,7 @@ package rules
 import (
 	"go/ast"
 	"go/token"
+	"iter"
 	"slices"
 )
 
@@ -10,8 +11,9 @@ type Runner struct {
 	File *ast.File
 	// Src is the text File was parsed from.
 	Src []byte
-	// Package holds the files of File's package, to look declarations up in.
-	Package         []*ast.File
+	// Declaring returns the files of the package that may declare a name, at package level or as a
+	// method, File among them. Nil stands for a package of its own.
+	Declaring       func(name string) iter.Seq[*ast.File]
 	Fset            *token.FileSet
 	Cfg             *LinterOptions
 	Issues          *[]Issue
@@ -110,6 +112,29 @@ func (r *Runner) stoppedAtLimit() bool {
 
 func (r *Runner) ReachedMax() bool {
 	return r.MaxIssues > 0 && r.IssuesCount != nil && int(*r.IssuesCount) >= r.MaxIssues
+}
+
+// IsBasicType reports the names of the predeclared types but any and error. Asking the package
+// about one of them would search all of it, for a declaration that no code has.
+func IsBasicType(name string) bool {
+	switch name {
+	case "string", "bool", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32",
+		"uint64", "uintptr", "byte", "rune", "float32", "float64", "complex64", "complex128":
+		return true
+	}
+
+	return false
+}
+
+// FilesDeclaring returns the files of the package that may declare name: File, whose declaration
+// is the one it means, and then the others. Asking for a name can read every file of the package,
+// so few issues should need it.
+func (r *Runner) FilesDeclaring(name string) iter.Seq[*ast.File] {
+	if r.Declaring == nil {
+		return slices.Values([]*ast.File{r.File})
+	}
+
+	return r.Declaring(name)
 }
 
 // Suppressed reports whether a suppression comment covers the issue id reported at pos.

@@ -26,13 +26,7 @@ func (l *Linter) Suppressions(targets []string) ([]FileSuppressions, error) {
 	}
 
 	workers := max(l.Workers, 1)
-	r := &run{
-		l:     l,
-		jobs:  make(chan *packageJob, workers*jobsPerWorker),
-		order: make(chan segment, segmentsAhead),
-		first: newFirstIssues(0),
-	}
-	r.settled.L = &r.mu
+	r := l.newRun(workers, 0)
 
 	for range workers {
 		go func() {

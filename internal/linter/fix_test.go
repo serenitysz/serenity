@@ -300,7 +300,9 @@ func TestWrite_LeavesAFileThatChangedMeanwhile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := writeFixed([]string{path}, []*fixed{{original: []byte("read"), src: []byte("fixed")}})
+	p := &pkg{files: []*file{{path: path, src: []byte("fixed"), fix: &fixedFile{original: []byte("read")}}}}
+
+	err := p.writeFixes()
 	if err == nil || !strings.Contains(err.Error(), "changed while it was being fixed") {
 		t.Errorf("got %v", err)
 	}

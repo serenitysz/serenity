@@ -72,6 +72,8 @@ type packageInput struct {
 	Hash               [cacheHashSize]byte
 	Issues             int // how many the cache holds for the file
 	Suppressed         int // how many more its comments suppress
+	// Waits is set when its issues depend on the rest of the package.
+	Waits bool
 }
 
 // errCacheDamaged is what reading an entry that is not whole gives.
@@ -303,47 +305,39 @@ func (c *cacheStore) hasNewStamps(inputs []packageInput) bool {
 	return false
 }
 
-// save stores the issues of a package, sorted in the order of its files. others are the files that
-// they also depend on, nil when they were not needed.
-func (c *cacheStore) save(key string, inputs []packageInput, issues []rules.Issue, others *otherFiles) {
-	next := 0
+// save stores the issues of each file of a package. others are the files that they also depend on,
+// nil when they were not needed.
+func (c *cacheStore) save(key string, inputs []packageInput, issues [][]rules.Issue, others *otherFiles) {
+	total := 0
 
 	for i := range inputs {
-		from := next
-		for next < len(issues) && issues[next].Path == inputs[i].Path {
-			next++
-		}
-
-		inputs[i].Issues = next - from
+		inputs[i].Issues = len(issues[i])
+		total += len(issues[i])
 	}
 
-	if next < len(issues) {
-		return // an issue outside the inputs: the entry could not hold it
-	}
-
-	buf := c.encodeInputs(inputs, others, len(issues)*cacheIssueSizeHint)
-	line := uint32(0)
+	buf := c.encodeInputs(inputs, others, total*cacheIssueSizeHint)
 
 	var fixes fixEncoder
 
-	for i := range issues {
-		issue := &issues[i]
-		if i == 0 || issue.Path != issues[i-1].Path {
-			line = 0
-		}
+	for _, issues := range issues {
+		line := uint32(0)
 
-		buf = binary.AppendUvarint(buf, uint64(issue.Line-line))
-		buf = binary.AppendUvarint(buf, uint64(issue.Column))
-		buf = binary.AppendUvarint(buf, uint64(issue.ID))
-		buf = append(buf, issue.Flags, byte(issue.Severity))
-		buf = binary.AppendUvarint(buf, uint64(issue.ArgInt1))
-		buf = binary.AppendUvarint(buf, uint64(issue.ArgInt2))
-		buf = binary.AppendUvarint(buf, uint64(issue.EndColumn))
-		buf = appendString(buf, issue.ArgStr1)
-		line = issue.Line
+		for i := range issues {
+			issue := &issues[i]
 
-		if issue.IsFixable() {
-			buf = appendString(buf, fixes.encode(issue.Fix))
+			buf = binary.AppendUvarint(buf, uint64(issue.Line-line))
+			buf = binary.AppendUvarint(buf, uint64(issue.Column))
+			buf = binary.AppendUvarint(buf, uint64(issue.ID))
+			buf = append(buf, issue.Flags, byte(issue.Severity))
+			buf = binary.AppendUvarint(buf, uint64(issue.ArgInt1))
+			buf = binary.AppendUvarint(buf, uint64(issue.ArgInt2))
+			buf = binary.AppendUvarint(buf, uint64(issue.EndColumn))
+			buf = appendString(buf, issue.ArgStr1)
+			line = issue.Line
+
+			if issue.IsFixable() {
+				buf = appendString(buf, fixes.encode(issue.Fix))
+			}
 		}
 	}
 
@@ -457,7 +451,11 @@ func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {
 
 	for i := range inputs {
 		input := &inputs[i]
-		changed := input.ChangeTimeUnixNano
+		changed, waits := input.ChangeTimeUnixNano, 0
+
+		if input.Waits {
+			waits = 1
+		}
 
 		// No file has this stamp, so the next run reads the file.
 		if !c.settled(input) {
@@ -472,7 +470,7 @@ func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {
 		buf = binary.AppendUvarint(buf, input.Inode)
 		buf = append(buf, input.Hash[:]...)
 		buf = binary.AppendUvarint(buf, uint64(input.Issues))
-		buf = binary.AppendUvarint(buf, uint64(input.Suppressed))
+		buf = binary.AppendUvarint(buf, uint64(input.Suppressed)<<1|uint64(waits))
 	}
 
 	return buf
@@ -507,7 +505,7 @@ func (d *cacheDecoder) takeOthers(inputs []packageInput) (*otherFiles, bool) {
 
 // takeInput reads what appendInputs writes for one file. Its Path is only the base name.
 func (d *cacheDecoder) takeInput() packageInput {
-	return packageInput{
+	input := packageInput{
 		Path:               d.takeString(),
 		Size:               d.takeVarint(),
 		ModTimeUnixNano:    d.takeVarint(),
@@ -516,8 +514,12 @@ func (d *cacheDecoder) takeInput() packageInput {
 		Inode:              d.takeUvarint(),
 		Hash:               d.takeHash(),
 		Issues:             int(d.takeUvarint()),
-		Suppressed:         int(d.takeUvarint()),
 	}
+
+	suppressed := d.takeUvarint() // and whether it waits in the last bit
+	input.Suppressed, input.Waits = int(suppressed>>1), suppressed&1 != 0
+
+	return input
 }
 
 // checkCachedInput reports whether cached still describes input, and takes its hash and issue
@@ -528,7 +530,7 @@ func checkCachedInput(input, cached *packageInput) bool {
 		return false
 	}
 
-	input.Issues, input.Suppressed = cached.Issues, cached.Suppressed
+	input.Issues, input.Suppressed, input.Waits = cached.Issues, cached.Suppressed, cached.Waits
 
 	if input.FastPathSupported && matchesFastPath(input, cached) {
 		input.Hash = cached.Hash

@@ -2,7 +2,6 @@ package linter
 
 import (
 	"bytes"
-	"slices"
 	"unicode/utf8"
 )
 
@@ -115,12 +114,6 @@ func isGeneratedLine(line []byte) bool {
 	}
 
 	return true
-}
-
-// usesName reports whether an identifier spelled name may occur in any of the sources. It
-// also finds it in comments and strings.
-func usesName(sources [][]byte, name string) bool {
-	return slices.ContainsFunc(sources, func(src []byte) bool { return indexWord(src, []byte(name)) >= 0 })
 }
 
 // indexWord returns the index of the first word in src that is not part of a longer one, or -1.
