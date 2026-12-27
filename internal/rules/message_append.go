@@ -39,18 +39,13 @@ var messageAppenders = [...]func(dst []byte, issue *Issue, template string) []by
 	MaxParamsID:               appendFunctionLimitMessage,
 	MaxFuncLinesID:            appendFunctionLimitMessage,
 	MaxLineLengthID:           appendMaxLineLengthMessage,
-	CyclomaticComplexityID:    appendCyclomaticComplexityMessage,
 	AmbiguousReturnID:         appendAmbiguousReturnMessage,
-	MaxNestingDepthID:         appendMaxNestingDepthMessage,
 	AvoidEmptyStructsID:       appendAvoidEmptyStructsMessage,
 	AlwaysPreferConstID:       appendAlwaysPreferConstMessage,
 	GetMustReturnValueID:      appendGetMustReturnValueMessage,
 	EmptyBlockID:              appendEmptyBlockMessage,
 	BoolLiteralExpressionsID:  appendBoolLiteralExpressionsMessage,
 	ParseErrorID:              appendParseErrorMessage,
-	NoErrorShadowingID:        appendNoErrorShadowingMessage,
-	UnusedReceiverID:          appendUnusedReceiverMessage,
-	UnusedParamsID:            appendUnusedParamsMessage,
 	DisallowedPackagesID:      appendDisallowedPackagesMessage,
 	UnusedSuppressionID:       appendUnusedSuppressionMessage,
 	MisplacedFileWideIgnoreID: appendMisplacedFileWideIgnoreMessage,
@@ -205,14 +200,6 @@ func appendMaxLineLengthMessage(dst []byte, issue *Issue, _ string) []byte {
 	return strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
 }
 
-func appendCyclomaticComplexityMessage(dst []byte, issue *Issue, _ string) []byte {
-	dst = append(dst, "cyclomatic complexity is "...)
-	dst = strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
-	dst = append(dst, "; limit is "...)
-
-	return strconv.AppendUint(dst, uint64(issue.ArgInt2), 10)
-}
-
 func appendAmbiguousReturnMessage(dst []byte, issue *Issue, _ string) []byte {
 	a := issue.ArgStr1
 
@@ -237,12 +224,6 @@ func appendAmbiguousReturnMessage(dst []byte, issue *Issue, _ string) []byte {
 	dst = append(dst, "; limit is "...)
 
 	return strconv.AppendUint(dst, uint64(issue.ArgInt2), 10)
-}
-
-func appendMaxNestingDepthMessage(dst []byte, issue *Issue, _ string) []byte {
-	dst = append(dst, "nesting depth exceeds the limit of "...)
-
-	return strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
 }
 
 func appendAvoidEmptyStructsMessage(dst []byte, issue *Issue, template string) []byte {
@@ -315,33 +296,6 @@ func appendParseErrorMessage(dst []byte, issue *Issue, template string) []byte {
 	dst = append(dst, a...)
 
 	return append(dst, "; the file was not linted"...)
-}
-
-func appendNoErrorShadowingMessage(dst []byte, issue *Issue, _ string) []byte {
-	a := issue.ArgStr1
-
-	dst = append(dst, "identifier "...)
-	dst = appendQuote(dst, a)
-
-	return append(dst, " shadows an existing error variable"...)
-}
-
-func appendUnusedReceiverMessage(dst []byte, issue *Issue, _ string) []byte {
-	a := issue.ArgStr1
-
-	dst = append(dst, "receiver "...)
-	dst = appendQuote(dst, a)
-
-	return append(dst, " is never used"...)
-}
-
-func appendUnusedParamsMessage(dst []byte, issue *Issue, _ string) []byte {
-	a := issue.ArgStr1
-
-	dst = append(dst, "parameter "...)
-	dst = appendQuote(dst, a)
-
-	return append(dst, " is never used"...)
 }
 
 func appendDisallowedPackagesMessage(dst []byte, issue *Issue, _ string) []byte {

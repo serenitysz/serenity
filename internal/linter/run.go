@@ -231,8 +231,8 @@ func (w *worker) lint(job *packageJob) (cached bool) {
 	}
 
 	files := job.files
-	if l.MaxFileSize > 0 {
-		files = slices.DeleteFunc(slices.Clone(files), l.tooLarge)
+	if l.MaxFileSize > 0 || len(l.exclude) > 0 {
+		files = slices.DeleteFunc(slices.Clone(files), l.skipsFile)
 		if len(files) == 0 {
 			return cached
 		}
@@ -409,9 +409,9 @@ func newPackageJob(path string, files []string) *packageJob {
 }
 
 // walk sends the packages under dir in output order. It skips a directory it cannot read, one
-// the issue limit already excludes, and, below the target, other modules.
+// the issue limit or go.exclude rules out, and, below the target, other modules.
 func (r *run) walk(dir string, target bool) {
-	if r.first.excludesDir(dir) {
+	if r.first.excludesDir(dir) || r.l.skipsDir(dir) {
 		return
 	}
 
@@ -497,11 +497,33 @@ func byteAfter(entry os.DirEntry, n int) int {
 	}
 }
 
-// tooLarge reports whether a file is over --max-file-size.
-func (l *Linter) tooLarge(path string) bool {
+// skipsFile reports whether go.exclude covers a file or it is over the size limit.
+func (l *Linter) skipsFile(path string) bool {
+	if len(l.exclude) > 0 {
+		segments := strings.Split(rules.ExcludePath(l.Config.Root, path), "/")
+		if slices.ContainsFunc(l.exclude, func(p rules.ExcludePattern) bool { return p.Match(segments) }) {
+			return true
+		}
+	}
+
+	if l.MaxFileSize == 0 {
+		return false
+	}
+
 	info, err := os.Stat(path)
 
 	return err == nil && info.Size() > l.MaxFileSize
+}
+
+// skipsDir reports whether go.exclude covers a whole directory, which is then not even read.
+func (l *Linter) skipsDir(dir string) bool {
+	if len(l.exclude) == 0 {
+		return false
+	}
+
+	segments := strings.Split(rules.ExcludePath(l.Config.Root, dir), "/")
+
+	return slices.ContainsFunc(l.exclude, func(p rules.ExcludePattern) bool { return p.MatchDir(segments) })
 }
 
 // skipDir reports whether walking a directory tree leaves out the directory name, as the go

@@ -1,11 +1,6 @@
 package config
 
-import (
-	"bytes"
-	"encoding/json"
-	"errors"
-	"fmt"
-)
+import "bytes"
 
 // blankComments turns JSON with comments into JSON: it overwrites // and /* */ comments,
 // trailing commas and a byte order mark with spaces. Every other byte keeps its offset, and
@@ -89,30 +84,4 @@ func stringLength(data []byte) int {
 	}
 
 	return len(data)
-}
-
-// errorPosition returns path:line:column for an error of the JSON decoder, or path when the
-// error has no position.
-func errorPosition(path string, data []byte, err error) string {
-	var (
-		syntax   *json.SyntaxError
-		mismatch *json.UnmarshalTypeError
-		offset   int64
-	)
-
-	switch {
-	case errors.As(err, &syntax):
-		offset = syntax.Offset
-	case errors.As(err, &mismatch):
-		offset = mismatch.Offset
-	default:
-		return path
-	}
-
-	// The decoder counts the bytes it read, the wrong one included.
-	before := data[:max(0, min(int(offset), len(data))-1)]
-	line := bytes.Count(before, []byte("\n")) + 1
-	column := len(before) - bytes.LastIndexByte(before, '\n')
-
-	return fmt.Sprintf("%s:%d:%d", path, line, column)
 }

@@ -499,11 +499,6 @@ func TestResolveFailOn(t *testing.T) {
 	if _, err := resolveFailOn("loud", cfg); !errors.Is(err, exception.ErrCommand) {
 		t.Fatalf("bad flag should be a usage error, got %v", err)
 	}
-
-	cfg.Linter.FailOn = "loud"
-	if _, err := resolveFailOn("", cfg); !errors.Is(err, exception.ErrConfig) {
-		t.Fatalf("bad config should be a config error, got %v", err)
-	}
 }
 
 // Every format writes the same bytes however the issues are split into chunks, with fixed

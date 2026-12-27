@@ -1,10 +1,10 @@
 package status
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"runtime"
-	"strings"
 
 	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
@@ -12,56 +12,49 @@ import (
 	"github.com/serenitysz/serenity/internal/version"
 )
 
-// Print writes the version, platform and config status to stdout.
-func Print(noColor bool) error {
-	path, err := config.SearchConfigPath()
+// Print writes the version, the platform and the state of the config to stdout. path is the
+// config to look at, or "" for the one that a check would find. An invalid config is an error,
+// after the report.
+func Print(path string, noColor bool) error {
+	if path == "" {
+		found, err := config.SearchConfigPath()
+		if err != nil {
+			return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+		}
 
-	if err != nil {
-		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
+		path = found
 	}
 
-	status := "Not found"
+	status := "Not found, using the recommended preset"
+
+	var invalid error
 
 	if path != "" {
-		status = "Loaded successfully"
+		status = "Valid"
+
+		if _, invalid = config.Read(path); invalid != nil {
+			status = "Invalid"
+		}
 	}
 
-	var b strings.Builder
+	report := fmt.Sprintf(`Serenity:
+  Commit:                       %s
+  Version:                      %s
 
-	const statusSize = 256 // the report is a few short lines
+Platform:
+  OS:                           %s
+  CPU Architecture:             %s
+  GO_VERSION:                   %s
 
-	b.Grow(statusSize)
+Serenity Configuration:
+  Status:                       %s
+  Path:                         %s
+`, version.Commit, version.Version, runtime.GOOS, runtime.GOARCH, runtime.Version(),
+		status, render.Paint(path, render.Purple, noColor))
 
-	b.WriteString("Serenity:\n")
-	b.WriteString("  Commit:                       ")
-	b.WriteString(version.Commit)
-	b.WriteByte('\n')
-	b.WriteString("  Version:                      ")
-	b.WriteString(version.Version)
-	b.WriteString("\n\n")
-
-	b.WriteString("Platform:\n")
-	b.WriteString("  OS:                           ")
-	b.WriteString(runtime.GOOS)
-	b.WriteByte('\n')
-	b.WriteString("  CPU Architecture:             ")
-	b.WriteString(runtime.GOARCH)
-	b.WriteByte('\n')
-	b.WriteString("  GO_VERSION:                   ")
-	b.WriteString(runtime.Version())
-	b.WriteString("\n\n")
-
-	b.WriteString("Serenity Configuration:\n")
-	b.WriteString("  Status:                       ")
-	b.WriteString(status)
-	b.WriteByte('\n')
-	b.WriteString("  Path:                         ")
-	b.WriteString(render.Paint(path, render.Purple, noColor))
-	b.WriteByte('\n')
-
-	if _, err := io.WriteString(os.Stdout, b.String()); err != nil {
+	if _, err := io.WriteString(os.Stdout, report); err != nil {
 		return exception.InternalError("could not write the status output: %w", err)
 	}
 
-	return nil
+	return invalid // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 }

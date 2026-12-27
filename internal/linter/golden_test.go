@@ -60,6 +60,7 @@ func TestGolden(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			cfg.Performance = nil // no cache
 			runGolden(t, dir, cfg)
 		})
 	}
@@ -91,8 +92,6 @@ func TestGoldenCoversEveryRule(t *testing.T) {
 	notRules := []string{
 		// Reported by the engine itself: see testdata/engine and edge_test.go.
 		"unused-suppression", "misplaced-file-wide-ignore", "parse-error",
-		// Not implemented yet.
-		"no-error-shadowing", "unused-receiver", "unused-params", "max-nesting-depth", "cyclomatic-complexity",
 	}
 
 	for id := range rules.RuleIDLimit() {

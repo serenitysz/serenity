@@ -49,13 +49,13 @@ func BuildActiveRules(cfg *rules.LinterOptions) *ActiveRules {
 }
 
 func (a *ActiveRules) addImportRules(imp *rules.ImportRulesGroup) {
-	if imp.NoDotImports != nil {
+	if imp.NoDotImports.On() {
 		a.add(&a.ImportSpec, &imports.NoDotImportsRule{
 			Severity: rules.ParseSeverity(imp.NoDotImports.Severity),
 		}, imp.NoDotImports.Exclude)
 	}
 
-	if imp.DisallowedPackages != nil {
+	if imp.DisallowedPackages.On() {
 		packages := make(map[string]struct{}, len(imp.DisallowedPackages.Packages))
 		for _, pkg := range imp.DisallowedPackages.Packages {
 			packages[pkg] = struct{}{}
@@ -67,7 +67,7 @@ func (a *ActiveRules) addImportRules(imp *rules.ImportRulesGroup) {
 		}, imp.DisallowedPackages.Exclude)
 	}
 
-	if imp.RedundantImportAlias != nil {
+	if imp.RedundantImportAlias.On() {
 		a.add(&a.ImportSpec, &imports.RedundantImportAliasRule{
 			Severity: rules.ParseSeverity(imp.RedundantImportAlias.Severity),
 		}, imp.RedundantImportAlias.Exclude)
@@ -76,14 +76,14 @@ func (a *ActiveRules) addImportRules(imp *rules.ImportRulesGroup) {
 }
 
 func (a *ActiveRules) addErrorRules(errCfg *rules.ErrorHandlingRulesGroup) {
-	if errCfg.ErrorStringFormat != nil {
+	if errCfg.ErrorStringFormat.On() {
 		a.add(&a.ReturnStmt, &errs.ErrorStringFormatRule{
 			Severity: rules.ParseSeverity(errCfg.ErrorStringFormat.Severity),
 		}, errCfg.ErrorStringFormat.Exclude)
 		a.HasAutofixRules = true
 	}
 
-	if errCfg.ErrorNotWrapped != nil {
+	if errCfg.ErrorNotWrapped.On() {
 		a.add(&a.ReturnStmt, &errs.ErrorNotWrappedRule{
 			Severity: rules.ParseSeverity(errCfg.ErrorNotWrapped.Severity),
 		}, errCfg.ErrorNotWrapped.Exclude)
@@ -95,7 +95,7 @@ func (a *ActiveRules) addErrorRules(errCfg *rules.ErrorHandlingRulesGroup) {
 // addBestPracticeRules adds the best-practice rules that check declarations and signatures,
 // then those that check function bodies.
 func (a *ActiveRules) addBestPracticeRules(bp *rules.BestPracticesRulesGroup) {
-	if bp.MaxParams != nil {
+	if bp.MaxParams.On() {
 		limit := uint16(rules.DefaultMaxParams)
 		if bp.MaxParams.Max != nil {
 			limit = *bp.MaxParams.Max
@@ -107,20 +107,20 @@ func (a *ActiveRules) addBestPracticeRules(bp *rules.BestPracticesRulesGroup) {
 		}, bp.MaxParams.Exclude)
 	}
 
-	if bp.UseContextInFirstParam != nil {
+	if bp.UseContextInFirstParam.On() {
 		a.add(&a.FuncDecl, &bestpractices.ContextFirstRule{
 			Severity: rules.ParseSeverity(bp.UseContextInFirstParam.Severity),
 		}, bp.UseContextInFirstParam.Exclude)
 		a.HasUnsafeAutofixRules = true
 	}
 
-	if bp.AvoidEmptyStructs != nil {
+	if bp.AvoidEmptyStructs.On() {
 		a.add(&a.TypeSpec, &bestpractices.AvoidEmptyStructsRule{
 			Severity: rules.ParseSeverity(bp.AvoidEmptyStructs.Severity),
 		}, bp.AvoidEmptyStructs.Exclude)
 	}
 
-	if bp.GetMustReturnValue != nil {
+	if bp.GetMustReturnValue.On() {
 		a.add(&a.FuncDecl, &bestpractices.GetMustReturnValueRule{
 			Severity: rules.ParseSeverity(bp.GetMustReturnValue.Severity),
 		}, bp.GetMustReturnValue.Exclude)
@@ -131,26 +131,26 @@ func (a *ActiveRules) addBestPracticeRules(bp *rules.BestPracticesRulesGroup) {
 
 // addBodyPracticeRules adds the best-practice rules that check function bodies.
 func (a *ActiveRules) addBodyPracticeRules(bp *rules.BestPracticesRulesGroup) {
-	if bp.NoMagicNumbers != nil {
+	if bp.NoMagicNumbers.On() {
 		a.add(&a.BasicLit, &bestpractices.NoMagicNumbersRule{
 			Severity: rules.ParseSeverity(bp.NoMagicNumbers.Severity),
 		}, bp.NoMagicNumbers.Exclude)
 	}
 
-	if bp.AlwaysPreferConst != nil {
+	if bp.AlwaysPreferConst.On() {
 		a.add(&a.ValueSpec, &bestpractices.AlwaysPreferConstRule{
 			Severity: rules.ParseSeverity(bp.AlwaysPreferConst.Severity),
 		}, bp.AlwaysPreferConst.Exclude)
 		a.NeedsConstAnalysis = true
 	}
 
-	if bp.NoDeferInLoop != nil {
+	if bp.NoDeferInLoop.On() {
 		a.add(&a.DeferStmt, &bestpractices.NoDeferInLoopRule{
 			Severity: rules.ParseSeverity(bp.NoDeferInLoop.Severity),
 		}, bp.NoDeferInLoop.Exclude)
 	}
 
-	if bp.UseSliceCapacity != nil {
+	if bp.UseSliceCapacity.On() {
 		a.add(&a.BlockStmt, &bestpractices.UseSliceCapacityRule{
 			Severity: rules.ParseSeverity(bp.UseSliceCapacity.Severity),
 		}, bp.UseSliceCapacity.Exclude)
@@ -159,7 +159,7 @@ func (a *ActiveRules) addBodyPracticeRules(bp *rules.BestPracticesRulesGroup) {
 		a.HasUnsafeAutofixRules = true
 	}
 
-	if bp.NoBareReturns != nil {
+	if bp.NoBareReturns.On() {
 		a.add(&a.ReturnStmt, &bestpractices.NoBareReturnsRule{
 			Severity: rules.ParseSeverity(bp.NoBareReturns.Severity),
 		}, bp.NoBareReturns.Exclude)
@@ -167,7 +167,7 @@ func (a *ActiveRules) addBodyPracticeRules(bp *rules.BestPracticesRulesGroup) {
 }
 
 func (a *ActiveRules) addStyleRules(stl *rules.StyleRulesGroup) {
-	if stl.PreferIncDec != nil {
+	if stl.PreferIncDec.On() {
 		a.add(&a.AssignStmt, &style.PreferIncDecRule{
 			Severity: rules.ParseSeverity(stl.PreferIncDec.Severity),
 		}, stl.PreferIncDec.Exclude)
@@ -176,7 +176,7 @@ func (a *ActiveRules) addStyleRules(stl *rules.StyleRulesGroup) {
 }
 
 func (a *ActiveRules) addComplexityRules(cp *rules.ComplexityRulesGroup) {
-	if cp.MaxFuncLines != nil {
+	if cp.MaxFuncLines.On() {
 		limit := rules.DefaultMaxFuncLines
 		if cp.MaxFuncLines.Max != nil {
 			limit = int(*cp.MaxFuncLines.Max)
@@ -188,7 +188,7 @@ func (a *ActiveRules) addComplexityRules(cp *rules.ComplexityRulesGroup) {
 		}, cp.MaxFuncLines.Exclude)
 	}
 
-	if cp.MaxLineLength != nil {
+	if cp.MaxLineLength.On() {
 		limit := rules.DefaultMaxLineLength
 		if cp.MaxLineLength.Max != nil {
 			limit = int(*cp.MaxLineLength.Max)
@@ -202,13 +202,13 @@ func (a *ActiveRules) addComplexityRules(cp *rules.ComplexityRulesGroup) {
 }
 
 func (a *ActiveRules) addCorrectnessRules(crr *rules.CorrectnessRulesGroup) {
-	if crr.EmptyBlock != nil {
+	if crr.EmptyBlock.On() {
 		a.add(&a.BlockStmt, &correctness.EmptyBlockRule{
 			Severity: rules.ParseSeverity(crr.EmptyBlock.Severity),
 		}, crr.EmptyBlock.Exclude)
 	}
 
-	if crr.AmbiguousReturns != nil {
+	if crr.AmbiguousReturns.On() {
 		maxAllowed := 1
 		if crr.AmbiguousReturns.MaxUnnamedSameType != nil {
 			maxAllowed = *crr.AmbiguousReturns.MaxUnnamedSameType
@@ -220,7 +220,7 @@ func (a *ActiveRules) addCorrectnessRules(crr *rules.CorrectnessRulesGroup) {
 		}, crr.AmbiguousReturns.Exclude)
 	}
 
-	if crr.BoolLiteralExpressions != nil {
+	if crr.BoolLiteralExpressions.On() {
 		a.add(&a.BinaryExpr, &correctness.BooleanLiteralExpressionsRule{
 			Severity: rules.ParseSeverity(crr.BoolLiteralExpressions.Severity),
 		}, crr.BoolLiteralExpressions.Exclude)
@@ -231,7 +231,7 @@ func (a *ActiveRules) addCorrectnessRules(crr *rules.CorrectnessRulesGroup) {
 }
 
 func (a *ActiveRules) addNamingRules(n *rules.NamingRulesGroup) {
-	if n.ReceiverNames != nil {
+	if n.ReceiverNames.On() {
 		maxSize := 1
 		if n.ReceiverNames.MaxSize != nil {
 			maxSize = *n.ReceiverNames.MaxSize
@@ -243,7 +243,7 @@ func (a *ActiveRules) addNamingRules(n *rules.NamingRulesGroup) {
 		}, n.ReceiverNames.Exclude)
 	}
 
-	if n.ImportedIdentifiers != nil {
+	if n.ImportedIdentifiers.On() {
 		rule := naming.NewImportedIdentifiersRule(n.ImportedIdentifiers)
 		a.add(&a.ImportSpec, rule, n.ImportedIdentifiers.Exclude)
 	}

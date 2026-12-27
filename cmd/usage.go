@@ -1,0 +1,155 @@
+package cmd
+
+import (
+	"errors"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/suggest"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+)
+
+// usageError turns an error that cobra found in the command line into one of ours, with what
+// the user most likely meant.
+func usageError(cmd *cobra.Command, err error) error {
+	var (
+		unknown *pflag.NotExistError
+		invalid *pflag.InvalidValueError
+	)
+
+	switch {
+	case errors.As(err, &unknown):
+		return unknownFlagError(cmd, unknown)
+	case errors.As(err, &invalid):
+		flag := invalid.GetFlag()
+
+		return exception.WithHint(
+			exception.CommandError("--%s takes %s, not %q", flag.Name, valueOf(flag), invalid.GetValue()),
+			helpHint(cmd),
+		)
+	}
+
+	if rest, ok := strings.CutPrefix(err.Error(), "unknown command "); ok {
+		if quoted, qerr := strconv.QuotedPrefix(rest); qerr == nil {
+			name, _ := strconv.Unquote(quoted)
+
+			return unknownCommandError(cmd, name)
+		}
+	}
+
+	return exception.WithHint(exception.CommandError("%w", err), helpHint(cmd))
+}
+
+func unknownFlagError(cmd *cobra.Command, unknown *pflag.NotExistError) error {
+	name := unknown.GetSpecifiedName()
+	if unknown.GetSpecifiedShortnames() != "" {
+		return exception.WithHint(exception.CommandError("unknown flag -%s", name), helpHint(cmd))
+	}
+
+	hint := helpHint(cmd)
+
+	if closest := suggest.Closest(name, flagNames(cmd)); closest != "" {
+		hint = "did you mean --" + closest + "?"
+	} else if check, _, err := rootCmd.Find([]string{"check"}); err == nil && !cmd.HasParent() {
+		// serenity --write ./...: the flags of check without check.
+		if closest := suggest.Closest(name, flagNames(check)); closest != "" {
+			hint = "did you mean " + check.CommandPath() + " --" + closest + "?"
+		}
+	}
+
+	return exception.WithHint(exception.CommandError("unknown flag --%s", name), hint)
+}
+
+func unknownCommandError(cmd *cobra.Command, name string) error {
+	if !cmd.HasSubCommands() {
+		return exception.WithHint(
+			exception.CommandError("%s takes no arguments, not %q", cmd.CommandPath(), name),
+			helpHint(cmd),
+		)
+	}
+
+	var names []string
+
+	for _, sub := range cmd.Commands() {
+		if sub.IsAvailableCommand() {
+			names = append(names, sub.Name())
+		}
+	}
+
+	hint := "the commands are " + strings.Join(names, ", ")
+
+	if closest := suggest.Closest(name, names); closest != "" {
+		hint = "did you mean " + cmd.CommandPath() + " " + closest + "?"
+	} else if !cmd.HasParent() && isPath(name) {
+		hint = "did you mean " + cmd.CommandPath() + " check " + name + "?"
+	}
+
+	return exception.WithHint(exception.CommandError("unknown command %q for %s", name, cmd.CommandPath()), hint)
+}
+
+// isPath reports whether an argument looks like something to check.
+func isPath(arg string) bool {
+	if strings.ContainsAny(arg, `/\.`) {
+		return true
+	}
+
+	_, err := os.Stat(arg)
+
+	return err == nil
+}
+
+func flagNames(cmd *cobra.Command) []string {
+	var names []string
+
+	add := func(flag *pflag.Flag) {
+		if !flag.Hidden {
+			names = append(names, flag.Name)
+		}
+	}
+
+	cmd.LocalFlags().VisitAll(add)
+	cmd.InheritedFlags().VisitAll(add)
+
+	return names
+}
+
+// valueOf describes the values a flag takes.
+func valueOf(flag *pflag.Flag) string {
+	switch flag.Value.Type() {
+	case "int", "int64":
+		return "a whole number"
+	case "bool":
+		return "true or false"
+	default:
+		return "a " + flag.Value.Type()
+	}
+}
+
+func helpHint(cmd *cobra.Command) string { return "run " + cmd.CommandPath() + " --help" }
+
+// formatValues returns the values of -f and --format in the command line. The parser stops at
+// the first flag it does not know, so it may not have seen them.
+func formatValues(args []string) []string {
+	var values []string
+
+	for i := 0; i < len(args) && args[i] != "--"; i++ {
+		name, value, inline := strings.Cut(args[i], "=")
+
+		switch {
+		case name == "--format" || name == "-f":
+			if !inline && i+1 < len(args) {
+				i++
+				value = args[i]
+			}
+
+			values = append(values, value)
+		case strings.HasPrefix(args[i], "-f"):
+			values = append(values, strings.TrimPrefix(args[i], "-f"))
+		}
+	}
+
+	return values
+}

@@ -3,11 +3,15 @@ package cmd
 import (
 	"os"
 
+	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/version"
 	"github.com/spf13/cobra"
 )
+
+// started is set once the command line is known to be valid and its command runs.
+var started bool
 
 var rootCmd = &cobra.Command{
 	SilenceUsage:  true,
@@ -22,12 +26,20 @@ var rootCmd = &cobra.Command{
 		}
 
 		render.SetNoColor(noColor)
+
+		started = true
+
 		return nil
 	},
 }
 
 func Exec() {
-	err := rootCmd.Execute()
+	cmd, err := rootCmd.ExecuteC()
+	if err != nil && !started {
+		err = usageError(cmd, err)
+		check.WriteUsageError(os.Stdout, formatValues(os.Args[1:]), err)
+	}
+
 	noColor, _ := rootCmd.PersistentFlags().GetBool("no-color")
 
 	exception.Write(os.Stderr, err, noColor)

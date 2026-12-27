@@ -150,7 +150,7 @@ serenity init --interactive
   </tr>
   <tr>
     <td><code>serenity status</code></td>
-    <td>Print version, commit, platform and discovered config status.</td>
+    <td>Print version, commit and platform, and check that the config is valid.</td>
   </tr>
   <tr>
     <td><code>serenity cache dir</code></td>
@@ -343,7 +343,10 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 <p>
   <code>kind</code> is <code>usage</code>, <code>config</code> or
   <code>internal</code>. A SARIF output reports the same failure in
-  <code>invocations[0].toolExecutionNotifications</code>.
+  <code>invocations[0].toolExecutionNotifications</code>. When the config has
+  mistakes, <code>problems</code> lists them, each with <code>path</code>,
+  <code>line</code>, <code>column</code>, <code>key</code>, <code>message</code>
+  and, when there is one, a <code>suggestion</code> to write instead.
 </p>
 
 <h3>Coding agents</h3>
@@ -384,28 +387,21 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 
 <h3>Minimal JSON config</h3>
 
+<p>
+  A key that you leave out keeps its default, so <code>{}</code> does the same
+  as no config. The recommended preset, the cache and a limit of 20 issues are
+  on until you turn them off.
+</p>
+
 </div>
 
 ```json
 {
-	"$schema": "https://raw.githubusercontent.com/serenitysz/schema/main/versions/1.0.0.json",
+	"$schema": "https://serenity-website-amber.vercel.app/schema.json",
 	"linter": {
-		"use": true,
 		"rules": {
 			"recommended": true
-		},
-		"issues": {
-			"use": true,
-			"max": 20
 		}
-	},
-	"assistance": {
-		"use": true,
-		"autofix": false
-	},
-	"performance": {
-		"use": true,
-		"caching": true
 	}
 }
 ```
@@ -415,12 +411,12 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 <h3>Rule group config</h3>
 
 <p>
-  Rules are grouped by domain. Each enabled group uses <code>"use": true</code>,
-  and each rule accepts a <code>severity</code> of <code>error</code>,
-  <code>warn</code> or <code>info</code>. Rules with limits or patterns expose
-  extra fields such as <code>max</code>, <code>pattern</code>,
-  <code>packages</code>, <code>maxSize</code> or
-  <code>maxUnnamedSameType</code>.
+  Rules are grouped by domain. A rule is a severity (<code>"error"</code>,
+  <code>"warn"</code>, <code>"info"</code> or <code>"off"</code>), or an object
+  when it has more settings, such as <code>max</code>, <code>pattern</code>,
+  <code>packages</code>, <code>maxSize</code>, <code>maxUnnamedSameType</code>
+  or <code>exclude</code>. <code>"off"</code> also turns off one rule of the
+  recommended preset.
 </p>
 
 </div>
@@ -428,62 +424,54 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 ```json
 {
 	"linter": {
-		"use": true,
 		"rules": {
 			"recommended": false,
 			"imports": {
-				"use": true,
-				"noDotImports": {
-					"severity": "error"
-				},
+				"noDotImports": "error",
+				"redundantImportAlias": "warn",
 				"disallowedPackages": {
 					"severity": "warn",
 					"packages": ["log", "log/slog"]
-				},
-				"redundantImportAlias": {
-					"severity": "warn"
 				}
 			},
 			"bestPractices": {
-				"use": true,
-				"useContextInFirstParam": {
-					"severity": "warn"
-				},
-				"maxParams": {
+				"useContextInFirstParam": "warn",
+				"useSliceCapacity": "warn",
+				"noMagicNumbers": {
 					"severity": "warn",
-					"max": 4
-				},
-				"useSliceCapacity": {
-					"severity": "warn"
+					"exclude": ["*_test.go"]
 				}
 			},
 			"complexity": {
-				"use": true,
-				"maxFuncLines": {
-					"severity": "warn",
-					"max": 35
-				},
-				"maxLineLength": {
-					"severity": "warn",
-					"max": 100
-				}
+				"maxLineLength": { "severity": "warn", "max": 100 }
 			}
 		},
-		"issues": {
-			"use": true,
-			"max": 100
-		}
+		"issues": { "max": 100 }
 	},
-	"assistance": {
-		"use": true,
-		"autofix": false
-	},
-	"performance": {
-		"use": true,
-		"threads": 8,
-		"caching": true
+	"go": {
+		"exclude": ["internal/gen"]
 	}
 }
+```
+
+<div align="center">
+
+<h3>Mistakes in the config</h3>
+
+<p>
+  An unknown key, a value of the wrong type or outside its list, a duplicate
+  key and a pattern that can match nothing are errors (exit code
+  <code>2</code>). All of them are reported at once, each with its position and,
+  when Serenity can tell, what you meant:
+</p>
+
+</div>
+
+```text
+config error: 3 problems in the config file
+  serenity.json:3:13: unknown value "warning" for linter.failOn; did you mean "warn"?
+  serenity.json:5:20: unknown key "maxFuncLine"; did you mean "maxFuncLines"?
+  serenity.json:5:43: "maxParams" goes in linter.rules.bestPractices
 ```
 
 <div align="center">
@@ -507,6 +495,14 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
     <td>Creates an explicit config with stricter severities and lower limits for teams that want tighter gates.</td>
   </tr>
 </table>
+
+<h3>Skipped files</h3>
+
+<p>
+  <code>go.exclude</code> takes <code>.gitignore</code>-style patterns, relative
+  to the config folder, of files that are not checked, even when the command
+  line names them. <code>go.maxFileSize</code> skips larger files, in bytes.
+</p>
 
 <h3>Generated files</h3>
 
@@ -544,7 +540,6 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 ```json
 {
 	"linter": {
-		"use": true,
 		"failOn": "error"
 	}
 }

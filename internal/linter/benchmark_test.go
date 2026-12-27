@@ -568,7 +568,18 @@ func reportBenchmarkMetrics(b *testing.B, work benchmarkWork) {
 }
 
 func newBenchmarkConfig(mode benchmarkRuleMode, workers int, cacheEnabled bool) *rules.LinterOptions {
-	cfg := config.GenStrictDefaultConfig(utils.Ptr(false))
+	path := filepath.Join(os.TempDir(), fmt.Sprintf("serenity-bench-%d.json", os.Getpid()))
+	if err := config.Create(path, config.Strict, false); err != nil {
+		panic(err)
+	}
+	defer os.Remove(path)
+
+	cfg, err := config.Read(path)
+	if err != nil {
+		panic(err)
+	}
+
+	cfg.Root = ""
 	cfg.Linter.Issues.Max = 0
 	cfg.Performance.Threads = utils.Ptr(workers)
 	cfg.Performance.Caching = utils.Ptr(cacheEnabled)

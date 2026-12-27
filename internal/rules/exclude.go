@@ -45,6 +45,21 @@ func CompileExclude(pattern string) ExcludePattern {
 	return ExcludePattern{segments: strings.Split(p, "/"), dirOnly: dirOnly}
 }
 
+// CompileExcludes compiles a list of patterns.
+func CompileExcludes(patterns []string) []ExcludePattern {
+	compiled := make([]ExcludePattern, len(patterns))
+	for i, pattern := range patterns {
+		compiled[i] = CompileExclude(pattern)
+	}
+
+	return compiled
+}
+
+// MatchDir reports whether the pattern covers everything in a directory, given as in Match.
+func (p ExcludePattern) MatchDir(dir []string) bool {
+	return matchSegments(p.segments, dir, false)
+}
+
 // Match reports whether the pattern matches a path from ExcludePath, split at its slashes.
 func (p ExcludePattern) Match(file []string) bool {
 	return matchSegments(p.segments, file, p.dirOnly)

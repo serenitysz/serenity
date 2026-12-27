@@ -20,8 +20,6 @@ const (
 
 const formatEnv = "SERENITY_FORMAT"
 
-const formatList = "pretty, concise, json, sarif, github"
-
 var formatNames = [...]string{
 	formatPretty:  "pretty",
 	formatConcise: "concise",
@@ -115,7 +113,7 @@ func parseOutputSpec(item, source string) (outputSpec, error) {
 	if !ok {
 		return outputSpec{}, exception.WithHint(
 			exception.CommandError("unknown output format %q in %s", name, source),
-			"use one of: "+formatList+"; add =<file> to write a format to a file",
+			didYouMean(name, formatNames[:]...)+"; add =<file> to write a format to a file",
 		)
 	}
 

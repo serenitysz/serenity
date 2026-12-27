@@ -9,11 +9,6 @@ type RuleMetadata struct {
 
 var registry = map[uint16]RuleMetadata{
 	// --- ERRORS ---
-	NoErrorShadowingID: {
-		ID:       NoErrorShadowingID,
-		Name:     "no-error-shadowing",
-		Template: "identifier %q shadows an existing error variable",
-	},
 	ErrorStringFormatID: {
 		ID:       ErrorStringFormatID,
 		Name:     "error-string-format",
@@ -76,8 +71,6 @@ var registry = map[uint16]RuleMetadata{
 	},
 
 	// --- CORRECTNESS ---
-	UnusedReceiverID: {ID: UnusedReceiverID, Name: "unused-receiver", Template: "receiver %q is never used"},
-	UnusedParamsID:   {ID: UnusedParamsID, Name: "unused-params", Template: "parameter %q is never used"},
 	EmptyBlockID: {
 		ID:       EmptyBlockID,
 		Name:     "empty-block",
@@ -100,16 +93,6 @@ var registry = map[uint16]RuleMetadata{
 		ID:       MaxLineLengthID,
 		Name:     "max-line-length",
 		Template: "line has %d characters; limit is %d",
-	},
-	MaxNestingDepthID: {
-		ID:       MaxNestingDepthID,
-		Name:     "max-nesting-depth",
-		Template: "nesting depth exceeds the limit of %d",
-	},
-	CyclomaticComplexityID: {
-		ID:       CyclomaticComplexityID,
-		Name:     "cyclomatic-complexity",
-		Template: "cyclomatic complexity is %d; limit is %d",
 	},
 
 	// --- NAMING ---

@@ -1,13 +1,20 @@
 package rules
 
-// The config file's schema.
+// The config file's schema: internal/config reads files by these types and their tags.
+//
+//   - json is the key.
+//   - rule, on the fields of a group, is the rule's name on the command line.
+//   - needs, next to it, is the option the rule does nothing without.
+//   - enum lists the values a string can have.
+//   - check is glob or regexp, for strings that must be one.
+//   - min is the lowest value of a number.
+//
+// A field named Use is true unless the file says otherwise.
 
 type LinterOptions struct {
 	Linter      LinterRules         `json:"linter"`
 	File        *GoFileOptions      `json:"go,omitempty"`
-	Git         *GitOptions         `json:"git,omitempty"`
 	Schema      string              `json:"$schema"`
-	Extends     *[]string           `json:"extends,omitempty"`
 	Assistance  *AssistanceOptions  `json:"assistance,omitempty"`
 	Performance *PerformanceOptions `json:"performance,omitempty"`
 
@@ -16,9 +23,19 @@ type LinterOptions struct {
 	Root string `json:"-"`
 }
 
+// GetMaxIssues returns the limit of issues of a run, or 0 without one.
 func (l *LinterOptions) GetMaxIssues() uint16 {
-	if l.Linter.Issues != nil {
+	if l.Linter.Issues != nil && l.Linter.Issues.Use {
 		return l.Linter.Issues.Max
+	}
+
+	return 0
+}
+
+// GetMaxFileSize returns the size from which files are skipped, or 0 without a limit.
+func (l *LinterOptions) GetMaxFileSize() int64 {
+	if l.File != nil && l.File.MaxFileSize != nil {
+		return *l.File.MaxFileSize
 	}
 
 	return 0
@@ -35,20 +52,13 @@ func (l *LinterOptions) LintsGenerated() bool {
 	return l != nil && l.File != nil && l.File.Generated == GeneratedLint
 }
 
-type GitOptions struct {
-	Use         bool    `json:"use"`
-	Ignore      *bool   `json:"ignore,omitempty"`
-	ChangedOnly *bool   `json:"changedOnly,omitempty"`
-	StagedOnly  *bool   `json:"stagedOnly,omitempty"`
-	Branch      *string `json:"branch,omitempty"`
-	Root        *string `json:"root,omitempty"`
-}
-
 type GoFileOptions struct {
-	Exclude     *[]string `json:"exclude,omitempty"`
-	MaxFileSize *int64    `json:"maxFileSize,omitempty"`
+	// Exclude holds patterns of files that no rule checks.
+	Exclude *[]string `json:"exclude,omitempty" check:"glob"`
+	// MaxFileSize skips larger files, in bytes; 0 means no limit.
+	MaxFileSize *int64 `json:"maxFileSize,omitempty" min:"0"`
 	// Generated is what to do with generated files: GeneratedSkip (the default) or GeneratedLint.
-	Generated string `json:"generated,omitempty"`
+	Generated string `json:"generated,omitempty" enum:"skip,lint"`
 }
 
 // Values of go.generated.
@@ -59,7 +69,7 @@ const (
 
 type PerformanceOptions struct {
 	Use     bool  `json:"use,omitempty"`
-	Threads *int  `json:"threads,omitempty"`
+	Threads *int  `json:"threads,omitempty" min:"0"`
 	Caching *bool `json:"caching,omitempty"`
 }
 
@@ -73,7 +83,7 @@ type LinterRules struct {
 	Rules  LinterRulesGroup     `json:"rules"`
 	Issues *LinterIssuesOptions `json:"issues,omitempty"`
 	// FailOn is the lowest severity that makes `serenity check` exit with 1: error, warn, info or never.
-	FailOn string `json:"failOn,omitempty"`
+	FailOn string `json:"failOn,omitempty" enum:"error,warn,info,never"`
 }
 
 type LinterIssuesOptions struct {
@@ -82,20 +92,20 @@ type LinterIssuesOptions struct {
 }
 
 type LinterBaseRule struct {
-	Severity string    `json:"severity"`
-	Exclude  *[]string `json:"exclude,omitempty"`
+	Severity string    `json:"severity" enum:"error,warn,info,off"`
+	Exclude  *[]string `json:"exclude,omitempty" check:"glob"`
 }
 
 type AnyMaxValueBasedRule struct {
-	Severity string    `json:"severity"`
-	Exclude  *[]string `json:"exclude,omitempty"`
+	Severity string    `json:"severity" enum:"error,warn,info,off"`
+	Exclude  *[]string `json:"exclude,omitempty" check:"glob"`
 	Max      *uint16   `json:"max,omitempty"`
 }
 
 type AnyPatternBasedRule struct {
-	Severity string    `json:"severity"`
-	Exclude  *[]string `json:"exclude,omitempty"`
-	Pattern  *string   `json:"pattern,omitempty"`
+	Severity string    `json:"severity" enum:"error,warn,info,off"`
+	Exclude  *[]string `json:"exclude,omitempty" check:"glob"`
+	Pattern  *string   `json:"pattern,omitempty" check:"regexp"`
 }
 
 type LinterRulesGroup struct {
@@ -111,107 +121,90 @@ type LinterRulesGroup struct {
 
 type ErrorHandlingRulesGroup struct {
 	Use               bool            `json:"use"`
-	NoErrorShadowing  *LinterBaseRule `json:"noErrorShadowing,omitempty"`
-	ErrorStringFormat *LinterBaseRule `json:"errorStringFormat,omitempty"`
-	ErrorNotWrapped   *LinterBaseRule `json:"errorNotWrapped,omitempty"`
+	ErrorStringFormat *LinterBaseRule `json:"errorStringFormat,omitempty" rule:"error-string-format"`
+	ErrorNotWrapped   *LinterBaseRule `json:"errorNotWrapped,omitempty" rule:"error-not-wrapped"`
 }
 
 type ImportRulesGroup struct {
 	Use                  bool                    `json:"use"`
-	NoDotImports         *LinterBaseRule         `json:"noDotImports,omitempty"`
-	DisallowedPackages   *DisallowedPackagesRule `json:"disallowedPackages,omitempty"`
-	RedundantImportAlias *LinterBaseRule         `json:"redundantImportAlias,omitempty"`
+	NoDotImports         *LinterBaseRule         `json:"noDotImports,omitempty" rule:"no-dot-imports"`
+	DisallowedPackages   *DisallowedPackagesRule `json:"disallowedPackages,omitempty" rule:"disallowed-packages" needs:"packages"`
+	RedundantImportAlias *LinterBaseRule         `json:"redundantImportAlias,omitempty" rule:"redundant-import-alias"`
 }
 
 type BestPracticesRulesGroup struct {
 	Use                    bool                  `json:"use"`
-	SimplifyBooleanReturn  *LinterBaseRule       `json:"simplifyBooleanReturn,omitempty"`
-	GetMustReturnValue     *LinterBaseRule       `json:"getMustReturnValue,omitempty"`
-	PreferEarlyReturn      *LinterBaseRule       `json:"preferEarlyReturn,omitempty"`
-	RedundantErrorCheck    *LinterBaseRule       `json:"redundantErrorCheck,omitempty"`
-	NoDeferInLoop          *LinterBaseRule       `json:"noDeferInLoop,omitempty"`
-	UseContextInFirstParam *LinterBaseRule       `json:"useContextInFirstParam,omitempty"`
-	NoBareReturns          *LinterBaseRule       `json:"noBareReturns,omitempty"`
-	NoMagicNumbers         *LinterBaseRule       `json:"noMagicNumbers,omitempty"`
-	UseSliceCapacity       *LinterBaseRule       `json:"useSliceCapacity,omitempty"`
-	MaxParams              *AnyMaxValueBasedRule `json:"maxParams,omitempty"`
-	AvoidEmptyStructs      *LinterBaseRule       `json:"avoidEmptyStructs,omitempty"`
-	AlwaysPreferConst      *LinterBaseRule       `json:"alwaysPreferConst,omitempty"`
+	GetMustReturnValue     *LinterBaseRule       `json:"getMustReturnValue,omitempty" rule:"get-must-return-value"`
+	NoDeferInLoop          *LinterBaseRule       `json:"noDeferInLoop,omitempty" rule:"no-defer-in-loop"`
+	UseContextInFirstParam *LinterBaseRule       `json:"useContextInFirstParam,omitempty" rule:"context-first-param"`
+	NoBareReturns          *LinterBaseRule       `json:"noBareReturns,omitempty" rule:"no-bare-returns"`
+	NoMagicNumbers         *LinterBaseRule       `json:"noMagicNumbers,omitempty" rule:"no-magic-numbers"`
+	UseSliceCapacity       *LinterBaseRule       `json:"useSliceCapacity,omitempty" rule:"use-slice-capacity"`
+	MaxParams              *AnyMaxValueBasedRule `json:"maxParams,omitempty" rule:"max-params"`
+	AvoidEmptyStructs      *LinterBaseRule       `json:"avoidEmptyStructs,omitempty" rule:"avoid-empty-structs"`
+	AlwaysPreferConst      *LinterBaseRule       `json:"alwaysPreferConst,omitempty" rule:"always-prefer-const"`
 }
 
 type CorrectnessRulesGroup struct {
 	Use                    bool                  `json:"use"`
-	UnusedReceiver         *LinterBaseRule       `json:"unusedReceiver,omitempty"`
-	UnusedParams           *LinterBaseRule       `json:"unusedParams,omitempty"`
-	EmptyBlock             *LinterBaseRule       `json:"emptyBlock,omitempty"`
-	BoolLiteralExpressions *LinterBaseRule       `json:"boolLiteralExpressions,omitempty"`
-	AmbiguousReturns       *AmbiguousReturnsRule `json:"ambiguousReturns,omitempty"`
+	EmptyBlock             *LinterBaseRule       `json:"emptyBlock,omitempty" rule:"empty-block"`
+	BoolLiteralExpressions *LinterBaseRule       `json:"boolLiteralExpressions,omitempty" rule:"boolean-literal-expressions"`
+	AmbiguousReturns       *AmbiguousReturnsRule `json:"ambiguousReturns,omitempty" rule:"ambiguous-return"`
 }
 
 type ComplexityRulesGroup struct {
-	Use                  bool                  `json:"use"`
-	MaxFuncLines         *AnyMaxValueBasedRule `json:"maxFuncLines,omitempty"`
-	MaxLineLength        *AnyMaxValueBasedRule `json:"maxLineLength,omitempty"`
-	MaxNestingDepth      *AnyMaxValueBasedRule `json:"maxNestingDepth,omitempty"`
-	CyclomaticComplexity *AnyMaxValueBasedRule `json:"cyclomaticComplexity,omitempty"`
+	Use           bool                  `json:"use"`
+	MaxFuncLines  *AnyMaxValueBasedRule `json:"maxFuncLines,omitempty" rule:"max-func-lines"`
+	MaxLineLength *AnyMaxValueBasedRule `json:"maxLineLength,omitempty" rule:"max-line-length"`
 }
 
 type NamingRulesGroup struct {
 	Use                 bool                 `json:"use"`
-	ReceiverNames       *ReceiverNamesRule   `json:"receiverNames,omitempty"`
-	ExportedIdentifiers *AnyPatternBasedRule `json:"exportedIdentifiers,omitempty"`
-	ImportedIdentifiers *AnyPatternBasedRule `json:"importedIdentifiers,omitempty"`
-	BannedChars         *BannedCharsRule     `json:"bannedChars,omitempty"`
+	ReceiverNames       *ReceiverNamesRule   `json:"receiverNames,omitempty" rule:"receiver-name"`
+	ExportedIdentifiers *AnyPatternBasedRule `json:"exportedIdentifiers,omitempty" rule:"exported-identifiers" needs:"pattern"`
+	ImportedIdentifiers *AnyPatternBasedRule `json:"importedIdentifiers,omitempty" rule:"imported-identifiers"`
 }
 
 type StyleRulesGroup struct {
-	Use             bool                  `json:"use"`
-	PreferIncDec    *LinterBaseRule       `json:"preferIncDec,omitempty"`
-	MaxLineLength   *AnyMaxValueBasedRule `json:"maxLineLength,omitempty"`
-	PackageComments *PackageCommentsRule  `json:"packageComments,omitempty"`
-	CommentSpacing  *CommentSpacingRule   `json:"commentSpacing,omitempty"`
-	FileHeader      *FileHeaderRule       `json:"fileHeader,omitempty"`
-}
-
-type FileHeaderRule struct {
-	Severity     string    `json:"severity"`
-	Exclude      *[]string `json:"exclude,omitempty"`
-	Header       string    `json:"header"`
-	AllowShebang *bool     `json:"allowShebang,omitempty"`
-}
-
-type CommentSpacingRule struct {
-	Severity   string    `json:"severity"`
-	Exclude    *[]string `json:"exclude,omitempty"`
-	Exceptions *[]string `json:"exceptions,omitempty"`
-}
-
-type PackageCommentsRule struct {
-	Severity         string    `json:"severity"`
-	Exclude          *[]string `json:"exclude,omitempty"`
-	RequireTopOfFile *bool     `json:"requireTopOfFile,omitempty"`
-}
-
-type BannedCharsRule struct {
-	Severity string    `json:"severity"`
-	Exclude  *[]string `json:"exclude,omitempty"`
-	Chars    []string  `json:"chars"`
+	Use          bool            `json:"use"`
+	PreferIncDec *LinterBaseRule `json:"preferIncDec,omitempty" rule:"prefer-inc-dec"`
 }
 
 type AmbiguousReturnsRule struct {
-	Severity           string    `json:"severity"`
-	Exclude            *[]string `json:"exclude,omitempty"`
-	MaxUnnamedSameType *int      `json:"maxUnnamedSameType,omitempty"`
+	Severity           string    `json:"severity" enum:"error,warn,info,off"`
+	Exclude            *[]string `json:"exclude,omitempty" check:"glob"`
+	MaxUnnamedSameType *int      `json:"maxUnnamedSameType,omitempty" min:"1"`
 }
 
 type DisallowedPackagesRule struct {
-	Severity string    `json:"severity"`
-	Exclude  *[]string `json:"exclude,omitempty"`
+	Severity string    `json:"severity" enum:"error,warn,info,off"`
+	Exclude  *[]string `json:"exclude,omitempty" check:"glob"`
 	Packages []string  `json:"packages"`
 }
 
 type ReceiverNamesRule struct {
-	Severity string    `json:"severity"`
-	Exclude  *[]string `json:"exclude,omitempty"`
-	MaxSize  *int      `json:"maxSize,omitempty"`
+	Severity string    `json:"severity" enum:"error,warn,info,off"`
+	Exclude  *[]string `json:"exclude,omitempty" check:"glob"`
+	MaxSize  *int      `json:"maxSize,omitempty" min:"1"`
 }
+
+// SeverityOff is the severity of a rule that the config turns off.
+const SeverityOff = "off"
+
+// On reports whether the config sets the rule to anything but off.
+func (r *LinterBaseRule) On() bool { return r != nil && r.Severity != SeverityOff }
+
+// On reports whether the config sets the rule to anything but off.
+func (r *AnyMaxValueBasedRule) On() bool { return r != nil && r.Severity != SeverityOff }
+
+// On reports whether the config sets the rule to anything but off.
+func (r *AnyPatternBasedRule) On() bool { return r != nil && r.Severity != SeverityOff }
+
+// On reports whether the config sets the rule to anything but off.
+func (r *AmbiguousReturnsRule) On() bool { return r != nil && r.Severity != SeverityOff }
+
+// On reports whether the config sets the rule to anything but off.
+func (r *DisallowedPackagesRule) On() bool { return r != nil && r.Severity != SeverityOff }
+
+// On reports whether the config sets the rule to anything but off.
+func (r *ReceiverNamesRule) On() bool { return r != nil && r.Severity != SeverityOff }

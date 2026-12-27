@@ -119,12 +119,7 @@ func (a *ActiveRules) excludeFor(rule rules.Rule, exclude *[]string) {
 		panic("linter: more than 64 rules with exclude patterns")
 	}
 
-	patterns := make([]rules.ExcludePattern, len(*exclude))
-	for i, pattern := range *exclude {
-		patterns[i] = rules.CompileExclude(pattern)
-	}
-
-	a.excludes = append(a.excludes, ruleExclude{rule: rule, patterns: patterns})
+	a.excludes = append(a.excludes, ruleExclude{rule: rule, patterns: rules.CompileExcludes(*exclude)})
 
 	if a.byMask == nil {
 		a.byMask = new(sync.Map)

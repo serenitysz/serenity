@@ -31,11 +31,6 @@ func TestFormatMessageUsesReadableTemplates(t *testing.T) {
 			want:  "provide slice capacity when initializing \"buf\" in function \"Handle\"",
 		},
 		{
-			name:  "cyclomatic complexity",
-			issue: Issue{ID: CyclomaticComplexityID, ArgInt1: 12, ArgInt2: 10},
-			want:  "cyclomatic complexity is 12; limit is 10",
-		},
-		{
 			name:  "ambiguous return",
 			issue: Issue{ID: AmbiguousReturnID, ArgStr1: PackContext2("Read", "string"), ArgInt1: 3, ArgInt2: 1},
 			want:  "function \"Read\" returns 3 unnamed values of type \"string\"; limit is 1",

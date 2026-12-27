@@ -2,6 +2,7 @@ package check
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"io"
 	"math/bits"
 	"net/url"
@@ -320,11 +321,22 @@ func WriteJSONError(w io.Writer, err error) error {
 	buf = append(buf, `,"error":{"kind":`...)
 	buf = appendJSONString(buf, exception.Kind(err))
 	buf = append(buf, `,"message":`...)
-	buf = appendJSONString(buf, exception.Message(err))
+	// The first line says it all: the others are the problems, which have a list of their own.
+	message, _, _ := strings.Cut(exception.Message(err), "\n  ")
+	buf = appendJSONString(buf, message)
 
 	if hint := exception.Hint(err); hint != "" {
 		buf = append(buf, `,"hint":`...)
 		buf = appendJSONString(buf, hint)
+	}
+
+	if problems := exception.Problems(err); problems != nil {
+		data, err := json.Marshal(problems)
+		if err != nil {
+			return exception.InternalError("could not encode the problems: %w", err)
+		}
+
+		buf = append(append(buf, `,"problems":`...), data...)
 	}
 
 	buf = append(buf, "}}\n"...)
