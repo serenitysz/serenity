@@ -1,6 +1,6 @@
 package version
 
-import "strings"
+import "regexp"
 
 // Commit is the commit that a release was built from.
 var Commit = sourceCommit
@@ -24,10 +24,12 @@ func RuleDocsURL(rule string) string {
 	return DocsURL + "docs/rules/" + rule
 }
 
-// Published returns the version of this binary if there is a release of it, or "". One between
-// releases, such as those of go install @main, has a dash.
+// Published returns the version of this binary if there is a release of it, or "".
 func Published() string {
-	if BuiltBy == Source || BuiltBy == Module && strings.Contains(Version, "-") {
+	// The go command names a commit without a tag by its time and hash.
+	untagged, _ := regexp.MatchString(`\d{14}-[0-9a-f]{12}$`, Version)
+
+	if BuiltBy == Source || untagged {
 		return ""
 	}
 
