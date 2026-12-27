@@ -173,8 +173,8 @@ serenity init --interactive
     <td>Open the Serenity documentation site in the default browser.</td>
   </tr>
   <tr>
-    <td><code>serenity update</code></td>
-    <td>Self-update the installed binary from GitHub releases.</td>
+    <td><code>serenity update [version]</code></td>
+    <td>Replace the binary with the latest release, or with the version given, after checking its checksum. <code>--check</code> only tells whether there is a newer one. With Homebrew, <code>go install</code> or <code>go tool</code>, it prints the command to run instead.</td>
   </tr>
 </table>
 
