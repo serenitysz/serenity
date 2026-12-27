@@ -4,7 +4,7 @@
 #   corpus.sh <serenity binary> <module@version> [test]
 #
 # The module is copied from the module cache. If it builds before the fixes, it must
-# still build, be gofmt-clean and keep every comment after `serenity check --write`.
+# still build, keep every comment and be as gofmt-clean as before after `serenity check --write`.
 # go vet and, with "test", the tests must pass after the fixes if they passed before. A second --write must change nothing. An unsafe run must not crash.
 set -euo pipefail
 
@@ -27,9 +27,9 @@ git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost comm
 
 fail() { echo "::error title=$mod::$1"; echo "| \`$mod\` | :x: $1 |" >> "$summary"; exit 1; }
 lint() { "$bin" check -c "$config" --max-issues 0 --fail-on never "$@" ./...; }
-# The text of every // comment, in file order. gofmt may reindent doc comments and add
-# blank // lines around code blocks, so whitespace and empty comments do not count.
-comments() { git ls-files -z '*.go' | xargs -0 cat | grep -o '//.*' | sed 's#^//##; s/[[:space:]]//g' | grep -v '^$' | sha256sum; }
+# The text of every // comment, in file order.
+comments() { git ls-files -z '*.go' | xargs -0 cat | grep -o '//.*' | sha256sum; }
+unformatted() { git ls-files -z '*.go' | xargs -0 gofmt -l 2>/dev/null | sort; }
 
 if ! go build ./... >/dev/null 2>&1; then
 	echo "::notice title=$mod::does not build with $(go env GOVERSION) before the fixes; skipped"
@@ -43,6 +43,7 @@ tests_before=
 if [ "$run_tests" = test ] && go test -short -count=1 ./... >/dev/null 2>&1; then tests_before=pass; fi
 
 before=$(comments)
+unformatted_before=$(unformatted)
 lint -f json=../first.json --write || fail "serenity --write exited with $?"
 fixed=$(jq .summary.fixed ../first.json)
 files=$(git diff --name-only | wc -l)
@@ -51,8 +52,7 @@ go build ./... 2>../build.txt || { cat ../build.txt; fail "does not build after 
 if [ "$vet_before" = pass ]; then
 	go vet ./... 2>../vet.txt || { cat ../vet.txt; fail "go vet fails after $fixed fixes"; }
 fi
-unformatted=$(gofmt -l $(git diff --name-only) 2>/dev/null || true)
-[ -z "$unformatted" ] || fail "fixed files are not gofmt-clean: $unformatted"
+[ "$unformatted_before" = "$(unformatted)" ] || fail "the fixes changed which files are gofmt-clean"
 after=$(comments)
 [ "$before" = "$after" ] || { git diff; fail "the fixes changed the text of comments"; }
 

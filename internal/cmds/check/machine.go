@@ -230,6 +230,10 @@ func jsonFormat(r *report) format {
 			buf = appendJSONIntField(buf, "unsafeFixable", r.unsafeFixables)
 			buf = appendJSONIntField(buf, "fixed", r.fixed)
 
+			if r.fixPasses > 0 {
+				buf = appendJSONIntField(buf, "fixPasses", r.fixPasses)
+			}
+
 			if n, ok := r.suppressedTotal(); ok {
 				buf = appendJSONIntField(buf, "suppressed", n)
 			}

@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	// v12: entries have the number of issues that comments suppress.
-	cacheSchemaVersion = "v12"
+	// v13: issues have the edits of their fix.
+	cacheSchemaVersion = "v13"
 	cacheHashSize      = sha256.Size
 	// racyWindow is how long before a run a file must have last changed for the run to store
 	// its stamps, like git's racy index entries: another change within the same clock tick
@@ -71,7 +71,11 @@ type packageInput struct {
 	Src                []byte
 	Hash               [cacheHashSize]byte
 	Issues             int // how many the cache holds for the file
+	Suppressed         int // how many more its comments suppress
 }
+
+// errCacheDamaged is what reading an entry that is not whole gives.
+var errCacheDamaged = errors.New("the cache is damaged")
 
 // varintContinuation is the bit set in every byte of a varint but its last.
 const varintContinuation = 0x80
@@ -82,10 +86,15 @@ type cacheDecoder struct {
 	data []byte
 	off  int
 	err  error
+	// fixes is set to read the edits of the issues, which only a run that writes needs. edits has
+	// those read so far, and size is that of the file they are for.
+	fixes bool
+	edits []*rules.Edit
+	size  uint64
 }
 
-func newCacheStore(cfg *rules.LinterOptions, mutating, unsafe bool) *cacheStore {
-	if cfg == nil || unsafe {
+func newCacheStore(cfg *rules.LinterOptions, mutating bool) *cacheStore {
+	if cfg == nil {
 		return &cacheStore{}
 	}
 
@@ -221,34 +230,32 @@ func (c *cacheStore) close() error {
 	return writeCacheIndex(c.path, c.build, append(all, saved...))
 }
 
-// load appends the stored issues of key to dst when its files are still the ones in inputs.
-func (c *cacheStore) load(
-	key string, inputs []packageInput, dst []rules.Issue,
-) (issues []rules.Issue, suppressed int, ok bool) {
+// load appends the stored issues of key to dst when its files are still the ones in inputs, which
+// get the number of issues that their comments suppress.
+func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) (issues []rules.Issue, ok bool) {
 	i, found := slices.BinarySearchFunc(c.entries, key, func(e cacheEntry, key string) int {
 		return strings.Compare(e.key, key)
 	})
 	if !found {
-		return dst, 0, false
+		return dst, false
 	}
 
-	dec := cacheDecoder{data: c.entries[i].body}
-	counts := packageCounts{fixable: dec.takeUvarint(), suppressed: dec.takeUvarint()}
+	dec := cacheDecoder{data: c.entries[i].body, fixes: c.mutating}
 
-	if dec.takeUvarint() != uint64(len(inputs)) || (c.mutating && counts.fixable > 0) {
-		return dst, 0, false
+	if dec.takeUvarint() != uint64(len(inputs)) {
+		return dst, false
 	}
 
 	for i := range inputs {
 		cached := dec.takeInput()
 		if dec.err != nil || !checkCachedInput(&inputs[i], &cached) {
-			return dst, 0, false
+			return dst, false
 		}
 	}
 
 	others, ok := dec.takeOthers(inputs)
 	if !ok {
-		return dst, 0, false
+		return dst, false
 	}
 
 	encoded := dec.data[dec.off:]
@@ -260,27 +267,28 @@ func (c *cacheStore) load(
 
 	// An issue takes at least a byte per field: a larger count is damage.
 	if total < 0 || total > len(encoded) {
-		return dst, 0, false
+		return dst, false
 	}
 
 	issues = slices.Grow(dst, total)
 
 	for i := range inputs {
 		line := uint32(0)
+		dec.size = uint64(inputs[i].Size)
 
 		for range inputs[i].Issues {
 			line = dec.takeIssue(&issues, inputs[i].Path, line)
 			if dec.err != nil {
-				return dst, 0, false
+				return dst, false
 			}
 		}
 	}
 
 	if c.hasNewStamps(inputs) || others != nil && c.hasNewStamps(others.inputs) {
-		c.put(key, append(c.encodeInputs(inputs, others, counts, len(encoded)), encoded...))
+		c.put(key, append(c.encodeInputs(inputs, others, len(encoded)), encoded...))
 	}
 
-	return issues, int(counts.suppressed), true
+	return issues, true
 }
 
 // hasNewStamps reports whether one of the files was read and is unchanged: storing its new
@@ -295,33 +303,14 @@ func (c *cacheStore) hasNewStamps(inputs []packageInput) bool {
 	return false
 }
 
-// packageCounts starts an entry.
-type packageCounts struct {
-	fixable    uint64 // how many issues have a fix
-	suppressed uint64 // how many issues comments suppress
-}
-
-// packageResult is what the cache holds about a package, next to its files.
-type packageResult struct {
-	issues []rules.Issue // sorted in the order of the files
-	// others are the files that the issues also depend on, nil when they were not needed.
-	others *otherFiles
-	// suppressed is how many issues comments suppress.
-	suppressed int
-}
-
-func (c *cacheStore) save(key string, inputs []packageInput, result packageResult) {
-	issues := result.issues
+// save stores the issues of a package, sorted in the order of its files. others are the files that
+// they also depend on, nil when they were not needed.
+func (c *cacheStore) save(key string, inputs []packageInput, issues []rules.Issue, others *otherFiles) {
 	next := 0
-	counts := packageCounts{suppressed: uint64(result.suppressed)}
 
 	for i := range inputs {
 		from := next
 		for next < len(issues) && issues[next].Path == inputs[i].Path {
-			if issues[next].IsFixable() {
-				counts.fixable++
-			}
-
 			next++
 		}
 
@@ -332,8 +321,10 @@ func (c *cacheStore) save(key string, inputs []packageInput, result packageResul
 		return // an issue outside the inputs: the entry could not hold it
 	}
 
-	buf := c.encodeInputs(inputs, result.others, counts, len(issues)*cacheIssueSizeHint)
+	buf := c.encodeInputs(inputs, others, len(issues)*cacheIssueSizeHint)
 	line := uint32(0)
+
+	var fixes fixEncoder
 
 	for i := range issues {
 		issue := &issues[i]
@@ -350,6 +341,10 @@ func (c *cacheStore) save(key string, inputs []packageInput, result packageResul
 		buf = binary.AppendUvarint(buf, uint64(issue.EndColumn))
 		buf = appendString(buf, issue.ArgStr1)
 		line = issue.Line
+
+		if issue.IsFixable() {
+			buf = appendString(buf, fixes.encode(issue.Fix))
+		}
 	}
 
 	c.put(key, buf)
@@ -443,12 +438,10 @@ func matchesFastPath(input, cached *packageInput) bool {
 		input.Inode == cached.Inode
 }
 
-// encodeInputs starts an entry: its counts, the files, and the other files, if the issues depend on
-// them. It leaves room for issues, the size in bytes of what follows.
-func (c *cacheStore) encodeInputs(inputs []packageInput, others *otherFiles, counts packageCounts, issues int) []byte {
+// encodeInputs starts an entry: the files, and the other files, if the issues depend on them. It
+// leaves room for issues, the size in bytes of what follows.
+func (c *cacheStore) encodeInputs(inputs []packageInput, others *otherFiles, issues int) []byte {
 	buf := make([]byte, 0, len(inputs)*cacheInputSizeHint+issues)
-	buf = binary.AppendUvarint(buf, counts.fixable)
-	buf = binary.AppendUvarint(buf, counts.suppressed)
 	buf = c.appendInputs(buf, inputs)
 
 	// None at all is not the same as not having looked: one may appear.
@@ -479,6 +472,7 @@ func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {
 		buf = binary.AppendUvarint(buf, input.Inode)
 		buf = append(buf, input.Hash[:]...)
 		buf = binary.AppendUvarint(buf, uint64(input.Issues))
+		buf = binary.AppendUvarint(buf, uint64(input.Suppressed))
 	}
 
 	return buf
@@ -522,18 +516,19 @@ func (d *cacheDecoder) takeInput() packageInput {
 		Inode:              d.takeUvarint(),
 		Hash:               d.takeHash(),
 		Issues:             int(d.takeUvarint()),
+		Suppressed:         int(d.takeUvarint()),
 	}
 }
 
 // checkCachedInput reports whether cached still describes input, and takes its hash and issue
-// count from it. Equal stamps are trusted without opening the file; otherwise it is read and
+// counts from it. Equal stamps are trusted without opening the file; otherwise it is read and
 // hashed.
 func checkCachedInput(input, cached *packageInput) bool {
 	if cached.Path != filepath.Base(input.Path) {
 		return false
 	}
 
-	input.Issues = cached.Issues
+	input.Issues, input.Suppressed = cached.Issues, cached.Suppressed
 
 	if input.FastPathSupported && matchesFastPath(input, cached) {
 		input.Hash = cached.Hash
@@ -560,6 +555,10 @@ func (d *cacheDecoder) takeIssue(issues *[]rules.Issue, path string, line uint32
 		EndColumn: uint32(d.takeUvarint()),
 		ArgStr1:   d.takeString(),
 	})
+
+	if issue := &(*issues)[len(*issues)-1]; issue.IsFixable() {
+		issue.Fix = d.takeFix()
+	}
 
 	return line
 }
@@ -644,12 +643,12 @@ func (d *cacheDecoder) takeHash() [cacheHashSize]byte {
 
 func (d *cacheDecoder) readUvarint() (uint64, error) {
 	if d.off >= len(d.data) {
-		return 0, errors.New("unexpected end of cache")
+		return 0, errCacheDamaged
 	}
 
 	value, n := binary.Uvarint(d.data[d.off:])
 	if n <= 0 {
-		return 0, errors.New("invalid cache uvarint")
+		return 0, errCacheDamaged
 	}
 
 	d.off += n
@@ -659,12 +658,12 @@ func (d *cacheDecoder) readUvarint() (uint64, error) {
 
 func (d *cacheDecoder) readVarint() (int64, error) {
 	if d.off >= len(d.data) {
-		return 0, errors.New("unexpected end of cache")
+		return 0, errCacheDamaged
 	}
 
 	value, n := binary.Varint(d.data[d.off:])
 	if n <= 0 {
-		return 0, errors.New("invalid cache varint")
+		return 0, errCacheDamaged
 	}
 
 	d.off += n
@@ -692,7 +691,7 @@ func (d *cacheDecoder) readString() (string, error) {
 
 func (d *cacheDecoder) readBytes(length int) ([]byte, error) {
 	if length < 0 || length > len(d.data)-d.off {
-		return nil, errors.New("unexpected end of cache")
+		return nil, errCacheDamaged
 	}
 
 	bytes := d.data[d.off : d.off+length]
@@ -703,7 +702,7 @@ func (d *cacheDecoder) readBytes(length int) ([]byte, error) {
 
 func (d *cacheDecoder) readByte() (byte, error) {
 	if d.off >= len(d.data) {
-		return 0, errors.New("unexpected end of cache")
+		return 0, errCacheDamaged
 	}
 
 	value := d.data[d.off]

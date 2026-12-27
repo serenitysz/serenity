@@ -51,29 +51,16 @@ func (r *RedundantImportAliasRule) Run(runner *rules.Runner, node ast.Node) {
 			Severity: r.Severity,
 		}
 
+		fix := runner.Replace(pos, spec.Path.Pos(), "")
+
 		// The alias repeats the path, but a package may declare another name: removing
 		// `foo1 ".../foo1"` from a package named foo breaks every foo1.X. Only the standard
 		// library packages listed in stdPackages are known to be named after their path.
 		if std {
-			if runner.CanFix(rules.RedundantImportAliasID, pos) {
-				spec.Name = nil
-				runner.Modified = true
-				runner.ReportFixed(pos, issue)
-				return
-			}
-
-			runner.ReportFixable(pos, issue)
-			return
+			runner.ReportFixable(pos, issue, fix)
+		} else {
+			runner.ReportUnsafeFixable(pos, issue, fix)
 		}
-
-		if runner.CanFixUnsafe(rules.RedundantImportAliasID, pos) {
-			spec.Name = nil
-			runner.Modified = true
-			runner.ReportFixedUnsafe(pos, issue)
-			return
-		}
-
-		runner.ReportUnsafeFixable(pos, issue)
 	}
 }
 

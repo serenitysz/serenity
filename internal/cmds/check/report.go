@@ -24,6 +24,7 @@ type report struct {
 	writeMode    bool
 	limitReached bool
 	suppressed   int // see suppressedTotal
+	fixPasses    int // how many times it fixed the package that took the most
 	counts
 }
 

@@ -1,9 +1,7 @@
 package bestpractices
 
 import (
-	"bytes"
 	"go/ast"
-	"go/token"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -53,20 +51,17 @@ func (c *ContextFirstRule) Run(runner *rules.Runner, node ast.Node) {
 }
 
 // report reports every context parameter from the first misplaced one on. The issues do not
-// pass through a slice: most functions have none, and the fix keeps params as it was.
+// pass through a slice: most functions have none.
 func (c *ContextFirstRule) report(runner *rules.Runner, fn *ast.FuncDecl, first int) {
 	params := fn.Type.Params.List
-	report := runner.ReportUnsafeFixable
 
-	switch {
-	case hasComment(runner, fn.Type.Params):
-		// Nothing tells which parameter a comment is about, so the fix could not move it along.
-		report = runner.Report
-	case runner.ShouldAutofixUnsafe() && !anySuppressed(runner, params[first:]):
-		// The fix reorders the whole parameter list, so one suppressed offender keeps it as is.
-		fn.Type.Params.List = reorderContextParams(runner, params)
-		runner.Modified = true
-		report = runner.ReportFixedUnsafe
+	var fix *rules.Edit
+
+	// Nothing tells which parameter a comment is about, so the fix could not move it along. It
+	// reorders the whole list, so one suppressed offender keeps it as is.
+	if !rules.HasComment(runner.Text(fn.Type.Params.Opening, fn.Type.Params.Closing)) &&
+		!anySuppressed(runner, params[first:]) {
+		fix = reorderContextParams(runner, params)
 	}
 
 	for i := first; i < len(params); i++ {
@@ -80,16 +75,20 @@ func (c *ContextFirstRule) report(runner *rules.Runner, fn *ast.FuncDecl, first 
 			paramName = p.Names[0].Name
 		}
 
-		report(p.Pos(), rules.Issue{
+		// All of them have the same fix, which is applied once.
+		runner.ReportUnsafeFixable(p.Pos(), rules.Issue{
 			ArgStr1:  rules.PackContext2(paramName, fn.Name.Name),
 			ArgInt1:  uint32(i + 1),
 			ID:       rules.UseContextInFirstParamID,
 			Severity: c.Severity,
-		})
+		}, fix)
 	}
 }
 
-func reorderContextParams(runner *rules.Runner, params []*ast.Field) []*ast.Field {
+// reorderContextParams returns the edit that moves the contexts before the other parameters, but
+// after the *testing.T of a test helper. What is between two parameters stays in its place, so a
+// list with one per line stays that way.
+func reorderContextParams(runner *rules.Runner, params []*ast.Field) *rules.Edit {
 	reordered := make([]*ast.Field, 0, len(params))
 
 	rest := params
@@ -97,62 +96,26 @@ func reorderContextParams(runner *rules.Runner, params []*ast.Field) []*ast.Fiel
 		reordered, rest = append(reordered, params[0]), params[1:]
 	}
 
-	for _, param := range rest {
-		if isContextType(param.Type) {
-			reordered = append(reordered, param)
+	for _, contexts := range []bool{true, false} {
+		for _, param := range rest {
+			if isContextType(param.Type) == contexts {
+				reordered = append(reordered, param)
+			}
 		}
 	}
 
-	for _, param := range rest {
-		if !isContextType(param.Type) {
-			reordered = append(reordered, param)
+	start, end := params[0].Pos(), params[len(params)-1].End()
+	text := make([]byte, 0, end-start)
+
+	for i, param := range reordered {
+		text = append(text, runner.Text(param.Pos(), param.End())...)
+
+		if i+1 < len(params) {
+			text = append(text, runner.Text(params[i].End(), params[i+1].Pos())...)
 		}
 	}
 
-	keepLines(runner.TokenFile(), params, reordered)
-
-	return reordered
-}
-
-// keepLines moves each parameter to the line that had one in its place. The printer breaks
-// lines where positions do, so a list with one parameter per line stays that way.
-func keepLines(file *token.File, before, after []*ast.Field) {
-	if file == nil {
-		return
-	}
-
-	line := func(pos token.Pos) int { return file.PositionFor(pos, false).Line }
-
-	if line(before[0].Pos()) == line(before[len(before)-1].End()) {
-		return
-	}
-
-	starts := make([]token.Pos, len(before))
-
-	for i, param := range before {
-		if line(param.Pos()) != line(param.End()) {
-			return
-		}
-
-		starts[i] = file.LineStart(line(param.Pos()))
-	}
-
-	for i, param := range after {
-		rules.MoveTo(param, starts[i])
-	}
-}
-
-// hasComment reports whether list may hold a comment. It reads the source, since a run that
-// only reports parses files without their comments.
-func hasComment(runner *rules.Runner, list *ast.FieldList) bool {
-	file := runner.TokenFile()
-	if file == nil || len(runner.Src) != file.Size() {
-		return false
-	}
-
-	src := runner.Src[file.Offset(list.Opening):file.Offset(list.Closing)]
-
-	return bytes.Contains(src, []byte("//")) || bytes.Contains(src, []byte("/*"))
+	return runner.Replace(start, end, string(text))
 }
 
 // isTestType reports *testing.T and its like, and testing.TB.

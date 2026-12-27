@@ -23,13 +23,13 @@ func (r *PreferIncDecRule) Run(runner *rules.Runner, node ast.Node) {
 	stmt := node.(*ast.AssignStmt)
 
 	// Only x += 1 and x -= 1 have an ++ or -- form; x = 1 and x := 1 set a value.
-	var op token.Token
+	var op string
 
 	switch stmt.Tok {
 	case token.ADD_ASSIGN:
-		op = token.INC
+		op = "++"
 	case token.SUB_ASSIGN:
-		op = token.DEC
+		op = "--"
 	default:
 		return
 	}
@@ -53,19 +53,5 @@ func (r *PreferIncDecRule) Run(runner *rules.Runner, node ast.Node) {
 		Severity: r.Severity,
 	}
 
-	if runner.CanFix(rules.PreferIncDecID, stmt.Pos()) {
-		replacement := &ast.IncDecStmt{
-			X:      stmt.Lhs[0],
-			TokPos: stmt.TokPos,
-			Tok:    op,
-		}
-
-		if rules.ReplaceNode(runner.Parent, stmt, replacement) {
-			runner.Modified = true
-			runner.ReportFixed(stmt.Pos(), issue)
-			return
-		}
-	}
-
-	runner.ReportFixable(stmt.Pos(), issue)
+	runner.ReportFixable(stmt.Pos(), issue, runner.Replace(stmt.Lhs[0].End(), stmt.End(), op))
 }

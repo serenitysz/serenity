@@ -23,6 +23,8 @@ type Linter struct {
 	exclude []rules.ExcludePattern
 	// suppressed counts the issues that comments suppress in the packages linted.
 	suppressed atomic.Int64
+	// passes is the most times that the last Run fixed a package.
+	passes atomic.Int64
 	// mutating: fixes may rewrite files.
 	mutating bool
 	// lintGenerated lints generated files instead of skipping them.
@@ -32,6 +34,10 @@ type Linter struct {
 // Suppressed is how many issues comments suppressed in the last Run. A run that reaches its limit
 // checks more or fewer packages each time, so the count means nothing then.
 func (l *Linter) Suppressed() int { return int(l.suppressed.Load()) }
+
+// FixPasses is how many times the last Run fixed the package that took the most, 0 when it fixed
+// none.
+func (l *Linter) FixPasses() int { return int(l.passes.Load()) }
 
 // Options are a run's settings that do not come from the config file.
 type Options struct {
@@ -78,7 +84,7 @@ func New(config *rules.LinterOptions, opts Options) *Linter {
 		Workers:     workers,
 		ParseMode:   parseMode,
 		ActiveRules: activeRules,
-		Cache:       newCacheStore(config, mutating, unsafe),
+		Cache:       newCacheStore(config, mutating),
 
 		exclude:       exclude,
 		mutating:      mutating,

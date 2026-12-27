@@ -1,9 +1,9 @@
 package errs
 
 import (
+	"bytes"
 	"go/ast"
 	"go/token"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -22,105 +22,72 @@ func isErrorConstructor(call *ast.CallExpr) bool {
 	return false
 }
 
-// ensureImport returns the name under which path is referenced in the runner's file, adding
-// an import when it is missing; "" means the package is dot-imported and its names are used
-// unqualified. It reports false when the package cannot be referenced without breaking the
-// file: another import already takes the name.
-//
-// It never shifts File.Decls during the walk: a new spec joins the first import declaration,
-// and a file without one gets its declaration after the walk.
-func ensureImport(runner *rules.Runner, path, name string) (string, bool) {
-	if runner == nil || runner.File == nil {
-		return "", false
-	}
-
-	file := runner.File
-
-	existing, ref, ok := lookupImport(file, path, name)
-	if !ok {
-		return "", false
-	}
-
-	if existing != nil {
-		// A blank import only runs the package's init; naming it keeps that and lets the
-		// file refer to it.
-		if existing.Name != nil && existing.Name.Name == "_" {
-			existing.Name = nil
-		}
-
-		return ref, true
-	}
-
-	newSpec := &ast.ImportSpec{
-		Path: &ast.BasicLit{
-			Kind:  token.STRING,
-			Value: strconv.Quote(path),
-		},
-	}
-	file.Imports = append(file.Imports, newSpec)
-	addImportSpec(runner, file, newSpec)
-
-	return name, true
+// reference is how a file can refer to a package.
+type reference struct {
+	// name qualifies what the package has, or is "" when a dot import makes that unnecessary.
+	name string
+	// edit adds the import that this takes, nil when the file has it.
+	edit *rules.Edit
+	// ok is false when the file cannot refer to it without breaking: another import or a
+	// declaration has the name, or a comment is in the way of the edit.
+	ok bool
 }
 
-// addImportSpec adds spec to the first import declaration that can take it, or, after the
-// walk, in a declaration of its own after the existing ones.
-//
-// The spec gets the position of the end of the line it follows. The printer places comments
-// by position: this keeps the ones on that line before the spec, and the rest after it.
-func addImportSpec(runner *rules.Runner, file *ast.File, spec *ast.ImportSpec) {
-	after := file.Name.End()
+// referTo returns how the runner's file can refer to the package at path, called name.
+func referTo(runner *rules.Runner, path, name string) reference {
+	existing, ref, ok := lookupImport(runner.File, path, name)
 
-	for _, decl := range file.Decls {
+	switch {
+	case !ok:
+		return reference{}
+	case existing == nil:
+		return reference{name: ref, edit: addImport(runner, path), ok: true}
+	case existing.Name != nil && existing.Name.Name == "_":
+		// A blank import only runs the package's init; naming it keeps that and lets the file
+		// refer to it.
+		edit := runner.Replace(existing.Name.Pos(), existing.Path.Pos(), "")
+		if edit == nil {
+			return reference{}
+		}
+
+		return reference{name: ref, edit: edit, ok: true}
+	}
+
+	return reference{name: ref, ok: true}
+}
+
+// addImport returns the edit that adds an import of path to the first import declaration that
+// can take it, or in a declaration of its own after the existing ones.
+func addImport(runner *rules.Runner, path string) *rules.Edit {
+	after := runner.File.Name.End()
+	blank := newline(runner)
+
+	for _, decl := range runner.File.Decls {
 		gen, ok := decl.(*ast.GenDecl)
 		if !ok || gen.Tok != token.IMPORT {
 			break
 		}
 
-		after = gen.End()
+		after, blank = gen.End(), ""
 
 		// import "C" carries the cgo preamble and must stay a declaration of its own.
-		if importsCgo(gen) || len(gen.Specs) == 0 {
-			continue
+		if !importsCgo(gen) && len(gen.Specs) > 0 {
+			return joinImports(runner, gen, path)
 		}
-
-		joinImportDecl(runner, gen, spec)
-
-		return
 	}
 
-	setImportPos(spec, lineEnd(runner, after))
-
-	newDecl := &ast.GenDecl{
-		TokPos: spec.Pos(),
-		Tok:    token.IMPORT,
-		Specs:  []ast.Spec{spec},
-	}
-
-	runner.AfterWalk(func() {
-		insertAt := 0
-		for insertAt < len(file.Decls) {
-			gen, ok := file.Decls[insertAt].(*ast.GenDecl)
-			if !ok || gen.Tok != token.IMPORT {
-				break
-			}
-
-			insertAt++
-		}
-
-		file.Decls = slices.Insert(file.Decls, insertAt, ast.Decl(newDecl))
-	})
+	return addLines(runner, after, blank+"import "+strconv.Quote(path))
 }
 
-// joinImportDecl adds spec to gen, in the group of its first import from the standard library,
-// or of its last one. It keeps a sorted group sorted, unless a comment comes before the first
-// import: whether it is about the group or that import, spec goes after. Formatting sorts it.
-func joinImportDecl(runner *rules.Runner, gen *ast.GenDecl, spec *ast.ImportSpec) {
-	path := func(i int) string { return rules.ImportPath(gen.Specs[i].(*ast.ImportSpec)) }
-	line := func(pos token.Pos) int { return runner.Fset.PositionFor(pos, false).Line }
+// joinImports adds path to gen, in the group of its first import from the standard library, or
+// of its last one. It keeps a sorted group sorted, unless a comment comes before the first
+// import: whether it is about the group or that import, path goes after.
+func joinImports(runner *rules.Runner, gen *ast.GenDecl, path string) *rules.Edit {
+	pathOf := func(i int) string { return rules.ImportPath(gen.Specs[i].(*ast.ImportSpec)) }
+	line := func(pos token.Pos) int { return runner.TokenFile().PositionFor(pos, false).Line }
 
 	external := func(i int) bool {
-		host, _, _ := strings.Cut(path(i), "/")
+		host, _, _ := strings.Cut(pathOf(i), "/")
 		return strings.Contains(host, ".")
 	}
 
@@ -129,50 +96,62 @@ func joinImportDecl(runner *rules.Runner, gen *ast.GenDecl, spec *ast.ImportSpec
 		at++
 	}
 
-	grouped := gen.Lparen.IsValid()
-	first := gen.Specs[0].Pos()
+	first, spec := gen.Specs[0], "\t"+strconv.Quote(path)
 
-	switch {
-	case at == 0 && path(0) > rules.ImportPath(spec) && !grouped:
-		setImportPos(spec, first)
-	case at == 0 && path(0) > rules.ImportPath(spec) && line(first) == line(gen.Lparen)+1:
-		setImportPos(spec, lineEnd(runner, gen.Lparen))
-	default:
-		at++
-		for at < len(gen.Specs) && path(at) < rules.ImportPath(spec) &&
-			line(gen.Specs[at].Pos()) <= line(gen.Specs[at-1].End())+1 {
-			at++
+	if !gen.Lparen.IsValid() {
+		if pathOf(0) > path {
+			return runner.Replace(first.Pos(), first.Pos(), "("+newline(runner)+spec+newline(runner)+"\t").
+				Then(addLines(runner, first.End(), ")"))
 		}
 
-		setImportPos(spec, lineEnd(runner, gen.Specs[at-1].End()))
+		return runner.Replace(first.Pos(), first.Pos(), "("+newline(runner)+"\t").
+			Then(addLines(runner, first.End(), spec, ")"))
 	}
 
-	if !grouped {
-		gen.Lparen = first
-		gen.Rparen = lineEnd(runner, gen.Specs[0].End())
+	if at == 0 && pathOf(0) > path && line(first.Pos()) == line(gen.Lparen)+1 {
+		return addLines(runner, gen.Lparen+1, spec)
 	}
 
-	gen.Specs = slices.Insert(gen.Specs, at, ast.Spec(spec))
+	at++
+	for at < len(gen.Specs) && pathOf(at) < path && line(gen.Specs[at].Pos()) <= line(gen.Specs[at-1].End())+1 {
+		at++
+	}
+
+	return addLines(runner, gen.Specs[at-1].End(), spec)
 }
 
-func setImportPos(spec *ast.ImportSpec, pos token.Pos) {
-	spec.Path.ValuePos = pos
-	spec.EndPos = pos
+// addLines returns the edit that adds lines after the one that pos is in, or right at pos when
+// more than a comment follows in that line.
+func addLines(runner *rules.Runner, pos token.Pos, lines ...string) *rules.Edit {
+	rest, _, _ := bytes.Cut(runner.Text(pos, runner.File.FileEnd), []byte("\n"))
+	rest = bytes.TrimSuffix(rest, []byte("\r"))
+
+	if code := bytes.TrimSpace(rest); len(code) > 0 && !bytes.HasPrefix(code, []byte("//")) {
+		text := ""
+
+		for _, line := range lines {
+			if line != ")" {
+				text += "; "
+			}
+
+			text += strings.TrimSpace(line)
+		}
+
+		return runner.Replace(pos, pos, text)
+	}
+
+	end := pos + token.Pos(len(rest))
+
+	return runner.Replace(end, end, newline(runner)+strings.Join(lines, newline(runner)))
 }
 
-// lineEnd returns the position of the end of the line that has pos.
-func lineEnd(runner *rules.Runner, pos token.Pos) token.Pos {
-	file := runner.TokenFile()
-	if file == nil {
-		return pos
+// newline returns the line break of the runner's file.
+func newline(runner *rules.Runner) string {
+	if i := bytes.IndexByte(runner.Src, '\n'); i > 0 && runner.Src[i-1] == '\r' {
+		return "\r\n"
 	}
 
-	line := file.PositionFor(pos, false).Line
-	if line >= file.LineCount() {
-		return token.Pos(file.Base() + file.Size())
-	}
-
-	return file.LineStart(line+1) - 1
+	return "\n"
 }
 
 // lookupImport reports how the file can refer to path without changing anything: the spec

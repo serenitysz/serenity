@@ -78,7 +78,6 @@ func (l *Linter) analyzeFile(params AnalysisParams, i int, issues []rules.Issue)
 		Package:         params.pkgFiles,
 		Fset:            params.fset,
 		Cfg:             l.Config,
-		Unsafe:          l.Unsafe,
 		Issues:          &issues,
 		ConstCandidates: params.candidates,
 		Suppressions:    suppressions,
@@ -105,6 +104,7 @@ func (l *Linter) analyzeFile(params AnalysisParams, i int, issues []rules.Issue)
 func withholdFixes(issues []rules.Issue) {
 	for i := range issues {
 		issues[i].Flags &^= rules.IssueFixableFlag | rules.IssueUnsafeFixableFlag
+		issues[i].Fix = nil
 	}
 }
 

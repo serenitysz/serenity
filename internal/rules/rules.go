@@ -8,17 +8,13 @@ import (
 
 type Runner struct {
 	File *ast.File
-	// Src is the text File was parsed from. Fixes change File, never Src.
+	// Src is the text File was parsed from.
 	Src []byte
-	// Package holds the files of File's package, to look declarations up in. Fixes do not
-	// change them.
+	// Package holds the files of File's package, to look declarations up in.
 	Package         []*ast.File
 	Fset            *token.FileSet
 	Cfg             *LinterOptions
 	Issues          *[]Issue
-	Autofix         bool
-	Unsafe          bool
-	Modified        bool
 	ShouldStop      func() bool
 	ConstCandidates map[*ast.Ident]struct{}
 	IssuesCount     *uint16
@@ -35,10 +31,7 @@ type Runner struct {
 	// ConstDepth is above zero inside a const declaration.
 	ConstDepth int
 	// Memo lets rules keep per-file facts they compute lazily, so each is computed once.
-	Memo map[string]bool
-	// afterWalk holds AST edits that must wait until the walk over File ends, such as
-	// inserting a declaration: shifting File.Decls mid-walk skips or repeats declarations.
-	afterWalk []func()
+	Memo map[string]any
 }
 
 // TokenFile returns File's entry in Fset. It is looked up once per file, since every lookup
@@ -51,27 +44,13 @@ func (r *Runner) TokenFile() *token.File {
 	return r.tokenFile
 }
 
-// AfterWalk schedules fn to run once the AST walk over the current file has finished.
-func (r *Runner) AfterWalk(fn func()) {
-	r.afterWalk = append(r.afterWalk, fn)
-}
-
-// FinishWalk runs the edits scheduled with AfterWalk, in order.
-func (r *Runner) FinishWalk() {
-	for _, fn := range r.afterWalk {
-		fn()
-	}
-
-	r.afterWalk = nil
-}
-
 type FunctionContext struct {
 	Name            string
 	HasNamedResults bool
 	// ReturnsOnlyError is true when the function has exactly one result, of type error.
 	ReturnsOnlyError bool
 	// Memo lets rules keep per-function facts they compute lazily.
-	Memo map[string]bool
+	Memo map[string]any
 }
 
 // memoHint is how many facts a file or function usually memoizes.
@@ -81,13 +60,13 @@ const memoHint = 2
 const Grandparent = 2
 
 // Remember returns the value memoized under key in memo, computing and storing it on first use.
-func Remember(memo *map[string]bool, key string, compute func() bool) bool {
-	if v, ok := (*memo)[key]; ok {
+func Remember[T any](memo *map[string]any, key string, compute func() T) T {
+	if v, ok := (*memo)[key].(T); ok {
 		return v
 	}
 
 	if *memo == nil {
-		*memo = make(map[string]bool, memoHint)
+		*memo = make(map[string]any, memoHint)
 	}
 
 	v := compute()
@@ -109,6 +88,8 @@ type Issue struct {
 	ID        uint16
 	Flags     uint8
 	Severity  Severity
+	// Fix has the edits that fix the issue, or nil without a fix.
+	Fix *Edit
 }
 
 // Stopped reports whether a rule should report nothing more: the run was told to stop, or
@@ -129,25 +110,6 @@ func (r *Runner) stoppedAtLimit() bool {
 
 func (r *Runner) ReachedMax() bool {
 	return r.MaxIssues > 0 && r.IssuesCount != nil && int(*r.IssuesCount) >= r.MaxIssues
-}
-
-func (r *Runner) ShouldAutofix() bool {
-	return r != nil && r.Autofix
-}
-
-func (r *Runner) ShouldAutofixUnsafe() bool {
-	return r != nil && r.Autofix && r.Unsafe
-}
-
-// CanFix reports whether a safe fix may rewrite the issue id reported at pos: fixes are on
-// and no suppression comment covers it. A suppressed issue must stay as written.
-func (r *Runner) CanFix(id uint16, pos token.Pos) bool {
-	return r.ShouldAutofix() && !r.Suppressed(id, pos)
-}
-
-// CanFixUnsafe is CanFix for fixes that need --unsafe.
-func (r *Runner) CanFixUnsafe(id uint16, pos token.Pos) bool {
-	return r.ShouldAutofixUnsafe() && !r.Suppressed(id, pos)
 }
 
 // Suppressed reports whether a suppression comment covers the issue id reported at pos.
@@ -222,23 +184,23 @@ func (r *Runner) locate(pos token.Pos) (path string, line, column int) {
 	return file.Name(), r.line + 1, offset - r.lines[r.line] + 1
 }
 
-func (r *Runner) ReportFixable(pos token.Pos, issue Issue) bool {
-	issue.Flags |= IssueFixableFlag
-	return r.Report(pos, issue)
+// ReportFixable reports an issue with a fix that keeps what the program does. Without the edits
+// it is one without a fix.
+func (r *Runner) ReportFixable(pos token.Pos, issue Issue, fix *Edit) bool {
+	return r.reportFix(pos, issue, fix, IssueFixableFlag)
 }
 
-func (r *Runner) ReportUnsafeFixable(pos token.Pos, issue Issue) bool {
-	issue.Flags |= IssueUnsafeFixableFlag
-	return r.Report(pos, issue)
+// ReportUnsafeFixable is ReportFixable for a fix that needs --unsafe.
+func (r *Runner) ReportUnsafeFixable(pos token.Pos, issue Issue, fix *Edit) bool {
+	return r.reportFix(pos, issue, fix, IssueUnsafeFixableFlag)
 }
 
-func (r *Runner) ReportFixed(pos token.Pos, issue Issue) bool {
-	issue.Flags |= IssueFixableFlag | IssueFixedFlags
-	return r.Report(pos, issue)
-}
+func (r *Runner) reportFix(pos token.Pos, issue Issue, fix *Edit, flag uint8) bool {
+	if fix != nil {
+		issue.Fix = fix
+		issue.Flags |= flag
+	}
 
-func (r *Runner) ReportFixedUnsafe(pos token.Pos, issue Issue) bool {
-	issue.Flags |= IssueUnsafeFixableFlag | IssueFixedFlags
 	return r.Report(pos, issue)
 }
 

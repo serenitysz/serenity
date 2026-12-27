@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"strconv"
+	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -32,7 +33,7 @@ func (r *BooleanLiteralExpressionsRule) Run(runner *rules.Runner, node ast.Node)
 	}
 
 	operand := expr.X
-	if _, isLiteral := boolLiteralValue(expr.X); isLiteral {
+	if _, isLiteral := boolLiteralValue(expr.Y); !isLiteral {
 		operand = expr.Y
 	}
 
@@ -46,24 +47,12 @@ func (r *BooleanLiteralExpressionsRule) Run(runner *rules.Runner, node ast.Node)
 		Severity: r.Severity,
 	}
 
-	safe, canFix := boolLiteralFix(runner, expr)
-
-	if canFix && rules.ReplaceNode(runner.Parent, expr, simplifyBoolLiteral(runner, expr)) {
-		runner.Modified = true
-
-		if safe {
-			runner.ReportFixed(expr.Pos(), issue)
-		} else {
-			runner.ReportFixedUnsafe(expr.Pos(), issue)
-		}
-
-		return
-	}
-
-	if safe {
-		runner.ReportFixable(expr.Pos(), issue)
+	// Without type information only some operands are known to be bool. x == false on an
+	// interface value compiles, but !x does not, so those rewrites need --unsafe.
+	if isBool(runner.Stack, operand) {
+		runner.ReportFixable(expr.Pos(), issue, simplifyBoolLiteral(runner, expr, operand))
 	} else {
-		runner.ReportUnsafeFixable(expr.Pos(), issue)
+		runner.ReportUnsafeFixable(expr.Pos(), issue, simplifyBoolLiteral(runner, expr, operand))
 	}
 }
 
@@ -79,57 +68,65 @@ func comparesBoolLiteral(expr *ast.BinaryExpr) bool {
 	return left || right
 }
 
-// boolLiteralFix reports whether the fix of expr is safe, and whether this run applies it.
-//
-// Without type information only some operands are known to be bool. x == false on an
-// interface value compiles, but !x does not, so those rewrites need --unsafe.
-func boolLiteralFix(runner *rules.Runner, expr *ast.BinaryExpr) (safe, canFix bool) {
-	operand := expr.X
-	if _, isLiteral := boolLiteralValue(expr.X); isLiteral {
-		operand = expr.Y
-	}
-
-	if isBool(runner.Stack, operand) {
-		return true, runner.CanFix(rules.BoolLiteralExpressionsID, expr.Pos())
-	}
-
-	return false, runner.CanFixUnsafe(rules.BoolLiteralExpressionsID, expr.Pos())
-}
-
-// simplifyBoolLiteral returns what replaces expr, a comparison with a literal.
-//
-// In a chain such as ok == true == true the operand is itself one. It is simplified here too:
-// the walk still visits it, and reports it, but under expr, which is no longer in the file.
-func simplifyBoolLiteral(runner *rules.Runner, expr *ast.BinaryExpr) ast.Expr {
-	operand := expr.X
-
-	literal, ok := boolLiteralValue(expr.Y)
-	if !ok {
-		operand = expr.Y
-		literal, _ = boolLiteralValue(expr.X)
-	}
-
-	if inner, ok := operand.(*ast.BinaryExpr); ok && comparesBoolLiteral(inner) {
-		if _, canFix := boolLiteralFix(runner, inner); canFix {
-			operand = simplifyBoolLiteral(runner, inner)
-		}
+// simplifyBoolLiteral returns the fix of expr, which compares operand with a literal.
+func simplifyBoolLiteral(runner *rules.Runner, expr *ast.BinaryExpr, operand ast.Expr) *rules.Edit {
+	literal, _ := boolLiteralValue(expr.X)
+	if operand == expr.X {
+		literal, _ = boolLiteralValue(expr.Y)
 	}
 
 	keep := literal == (expr.Op == token.EQL)
 
 	if value, ok := boolLiteralValue(operand); ok {
-		return &ast.Ident{NamePos: expr.Pos(), Name: strconv.FormatBool(value == keep)}
+		return runner.Replace(expr.Pos(), expr.End(), strconv.FormatBool(value == keep))
 	}
 
 	if keep {
-		return operand
+		return replaceAround(runner, expr, operand, "")
 	}
 
-	if not, ok := operand.(*ast.UnaryExpr); ok && not.Op == token.NOT {
-		return not.X
+	switch operand := operand.(type) {
+	case *ast.UnaryExpr:
+		if operand.Op == token.NOT {
+			return replaceAround(runner, expr, operand.X, "")
+		}
+	case *ast.BinaryExpr:
+		fix := replaceAround(runner, expr, operand, "!(")
+
+		// In a chain such as ok == true == false the operand has a fix of its own, after which
+		// this one needs no parentheses. In a single edit it touches that one, and waits for it.
+		if fix != nil && comparesBoolLiteral(operand) {
+			return &rules.Edit{
+				Text:  "!(" + string(runner.Text(operand.Pos(), operand.End())) + ")",
+				Start: runner.Offset(expr.Pos()), End: runner.Offset(expr.End()),
+			}
+		}
+
+		return fix
 	}
 
-	return &ast.UnaryExpr{OpPos: operand.Pos(), Op: token.NOT, X: operand}
+	return replaceAround(runner, expr, operand, "!")
+}
+
+// replaceAround returns the fix that leaves of expr only operand, after before, whose parenthesis
+// it closes.
+func replaceAround(runner *rules.Runner, expr, operand ast.Expr, before string) *rules.Edit {
+	after := ""
+	if strings.HasSuffix(before, "(") {
+		after = ")"
+	}
+
+	head := runner.Replace(expr.Pos(), operand.Pos(), before)
+	tail := runner.Replace(operand.End(), expr.End(), after)
+
+	switch {
+	case operand.Pos() == expr.Pos() && before == "":
+		return tail
+	case operand.End() == expr.End() && after == "":
+		return head
+	}
+
+	return head.Then(tail)
 }
 
 func boolLiteralValue(expr ast.Expr) (value, ok bool) {

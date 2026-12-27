@@ -108,6 +108,7 @@ func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 
 	l.Cache.open()
 	l.suppressed.Store(0)
+	l.passes.Store(0)
 
 	workers := max(l.Workers, 1)
 	r := &run{

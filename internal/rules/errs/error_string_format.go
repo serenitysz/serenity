@@ -1,6 +1,7 @@
 package errs
 
 import (
+	"bytes"
 	"go/ast"
 	"go/token"
 	"slices"
@@ -80,18 +81,7 @@ func (r *ErrorStringFormatRule) check(runner *rules.Runner, lit *ast.BasicLit, m
 		Severity: r.Severity,
 	}
 
-	fixed, canFix := fixErrorLiteral(lit.Value, capitalized, punctuated)
-
-	switch {
-	case canFix && runner.CanFix(rules.ErrorStringFormatID, lit.Pos()):
-		lit.Value = fixed
-		runner.Modified = true
-		runner.ReportFixed(lit.Pos(), issue)
-	case canFix:
-		runner.ReportFixable(lit.Pos(), issue)
-	default:
-		runner.Report(lit.Pos(), issue)
-	}
+	runner.ReportFixable(lit.Pos(), issue, fixErrorLiteral(runner, lit, capitalized, punctuated))
 }
 
 // errorPunctuation leaves out the question mark: did you mean --config? is a fine message.
@@ -188,35 +178,47 @@ func declaresTopLevel(file *ast.File, name string) bool {
 	return false
 }
 
-// fixErrorLiteral rewrites the source text of a string literal: it drops trailing
-// punctuation and lowercases the first letter. It edits the literal as written, so escape
-// sequences and the quote style survive. No escape sequence ends in punctuation, so a
-// trailing punctuation byte in the source is always a literal character. It reports false
-// when the fix would leave an empty message or the first letter is written as an escape.
-func fixErrorLiteral(raw string, lower, trim bool) (string, bool) {
-	if len(raw) < len(`""`) { // shorter than its own quotes
-		return raw, false
-	}
-
-	quote := raw[:1]
-	body := raw[1 : len(raw)-1]
+// fixErrorLiteral returns the edits that drop the trailing punctuation of a string literal and
+// lowercase its first letter. They change the literal as written, so escape sequences and the
+// quote style survive. No escape sequence ends in punctuation, so a trailing punctuation byte in
+// the source is always a literal character. There is no fix when it would leave an empty message
+// or the first letter is written as an escape.
+func fixErrorLiteral(runner *rules.Runner, lit *ast.BasicLit, lower, trim bool) *rules.Edit {
+	start := lit.Pos() + 1 // after the quote
+	body := runner.Text(start, literalEnd(runner, lit)-1)
+	kept := body
 
 	if trim {
-		body = strings.TrimRight(strings.TrimRight(body, errorPunctuation), " ")
+		kept = bytes.TrimRight(bytes.TrimRight(body, errorPunctuation), " ")
+	}
+
+	if len(kept) == 0 || lower && kept[0] == '\\' {
+		return nil
+	}
+
+	var fix *rules.Edit
+
+	if trim {
+		fix = &rules.Edit{Start: runner.Offset(start) + uint32(len(kept)), End: runner.Offset(start) + uint32(len(body))}
 	}
 
 	if lower {
-		if body == "" || body[0] == '\\' {
-			return raw, false
-		}
-
-		r, size := utf8.DecodeRuneInString(body)
-		body = string(unicode.ToLower(r)) + body[size:]
+		r, size := utf8.DecodeRune(kept)
+		at := runner.Offset(start)
+		fix = &rules.Edit{Text: string(unicode.ToLower(r)), Start: at, End: at + uint32(size), Next: fix}
 	}
 
-	if body == "" {
-		return raw, false
+	return fix
+}
+
+// literalEnd returns the end of a string literal in the source. The parser leaves the carriage
+// returns out of the value of a raw one, which its End is computed from.
+func literalEnd(runner *rules.Runner, lit *ast.BasicLit) token.Pos {
+	if lit.Value[0] != '`' {
+		return lit.End()
 	}
 
-	return quote + body + quote, true
+	rest := runner.Text(lit.Pos()+1, runner.File.FileEnd)
+
+	return lit.Pos() + token.Pos(len("``")+bytes.IndexByte(rest, '`'))
 }

@@ -99,7 +99,7 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 	}
 
 	// The linter lifts the limit when fixes can rewrite files; report against the one it used.
-	rep.suppressed = l.Suppressed()
+	rep.suppressed, rep.fixPasses = l.Suppressed(), l.FixPasses()
 	rep.limitReached = l.MaxIssues > 0 && rep.total >= l.MaxIssues
 
 	if err := docs.close(); err != nil {

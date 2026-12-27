@@ -721,6 +721,13 @@ config error: 3 problems in the config file
   <code>--unsafe</code>.
 </p>
 
+<p>
+  A fix replaces only the code it is about: the rest of the file, its comments
+  and its line breaks stay as they are. A file formatted with
+  <code>gofmt</code> stays formatted. Serenity applies fixes until none is
+  left, up to 10 passes, and does not offer one that would drop a comment.
+</p>
+
 <table align="center">
   <tr>
     <th>Mode</th>

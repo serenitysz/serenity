@@ -31,9 +31,7 @@ type emptySlice struct {
 	lit  *ast.CompositeLit
 	typ  *ast.ArrayType
 	decl *ast.DeclStmt
-	// stmt points at the declaring statement in its block, so a fix can replace it, and over
-	// names what the loop ranges over.
-	stmt *ast.Stmt
+	// over names what the loop ranges over.
 	over string
 }
 
@@ -75,52 +73,33 @@ func (u *UseSliceCapacityRule) Run(runner *rules.Runner, node ast.Node) {
 			continue
 		}
 
-		slice.stmt, slice.over = &block.List[i], over.Name
-		u.report(runner, slice)
+		slice.over = over.Name
+		u.report(runner, stmt.Pos(), slice)
 	}
 }
 
-func (u *UseSliceCapacityRule) report(runner *rules.Runner, slice emptySlice) {
-	pos := (*slice.stmt).Pos()
+func (u *UseSliceCapacityRule) report(runner *rules.Runner, pos token.Pos, slice emptySlice) {
 	issue := rules.Issue{
 		ArgStr1:  rules.PackContext2(slice.name, rules.CurrentFunctionName(runner)),
 		ID:       rules.UseSliceCapacityID,
 		Severity: u.Severity,
 	}
+	capacity := ", len(" + slice.over + ")"
 
-	if slice.decl != nil {
-		if runner.CanFixUnsafe(rules.UseSliceCapacityID, pos) {
-			*slice.stmt = &ast.AssignStmt{
-				Lhs:    []ast.Expr{&ast.Ident{NamePos: pos, Name: slice.name}},
-				TokPos: pos,
-				Tok:    token.DEFINE,
-				Rhs:    []ast.Expr{makeWithCapacity(slice.typ, slice.over, pos)},
-			}
-			runner.Modified = true
-			runner.ReportFixedUnsafe(pos, issue)
-
-			return
-		}
-
-		runner.ReportUnsafeFixable(pos, issue)
-
-		return
+	switch {
+	case slice.decl != nil:
+		runner.ReportUnsafeFixable(pos, issue,
+			runner.Replace(pos, slice.typ.Pos(), slice.name+" := make(").
+				Then(runner.Replace(slice.typ.End(), slice.decl.End(), ", 0"+capacity+")")))
+	case slice.make != nil:
+		end := slice.make.Args[1].End()
+		runner.ReportFixable(pos, issue, runner.Replace(end, end, capacity))
+	default:
+		start := slice.lit.Pos()
+		runner.ReportFixable(pos, issue,
+			runner.Replace(start, start, "make(").
+				Then(runner.Replace(slice.typ.End(), slice.lit.End(), ", 0"+capacity+")")))
 	}
-
-	if !runner.CanFix(rules.UseSliceCapacityID, pos) {
-		runner.ReportFixable(pos, issue)
-		return
-	}
-
-	if slice.make != nil {
-		slice.make.Args = append(slice.make.Args, lenOf(slice.over, slice.make.Rparen))
-	} else {
-		assign := (*slice.stmt).(*ast.AssignStmt)
-		assign.Rhs[0] = makeWithCapacity(slice.typ, slice.over, assign.Rhs[0].Pos())
-	}
-
-	runner.Modified = true
-	runner.ReportFixed(pos, issue)
 }
 
 // makeWithLength is how many arguments make([]T, length) takes.
@@ -388,26 +367,4 @@ func hasName(names []*ast.Ident, name string) bool {
 	}
 
 	return false
-}
-
-func makeWithCapacity(typ *ast.ArrayType, over string, pos token.Pos) *ast.CallExpr {
-	return &ast.CallExpr{
-		Fun:    &ast.Ident{NamePos: pos, Name: "make"},
-		Lparen: pos,
-		Args: []ast.Expr{
-			typ,
-			&ast.BasicLit{ValuePos: pos, Kind: token.INT, Value: "0"},
-			lenOf(over, pos),
-		},
-		Rparen: pos,
-	}
-}
-
-func lenOf(name string, pos token.Pos) *ast.CallExpr {
-	return &ast.CallExpr{
-		Fun:    &ast.Ident{NamePos: pos, Name: "len"},
-		Lparen: pos,
-		Args:   []ast.Expr{&ast.Ident{NamePos: pos, Name: name}},
-		Rparen: pos,
-	}
 }

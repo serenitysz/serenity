@@ -3,6 +3,7 @@ package linter
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -344,9 +345,9 @@ func TestCacheKeyChangesWithTheExecutable(t *testing.T) {
 	t.Cleanup(func() { executablePath = saved })
 
 	cfg := magicNumbersConfig(true)
-	before := newCacheStore(cfg, false, false)
+	before := newCacheStore(cfg, false)
 
-	if again := newCacheStore(cfg, false, false); again.build != before.build || again.path != before.path {
+	if again := newCacheStore(cfg, false); again.build != before.build || again.path != before.path {
 		t.Fatal("the key must be stable for the same executable")
 	}
 
@@ -354,7 +355,7 @@ func TestCacheKeyChangesWithTheExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if newCacheStore(cfg, false, false).build == before.build {
+	if newCacheStore(cfg, false).build == before.build {
 		t.Fatal("a rebuilt executable must not reuse the old cache entries")
 	}
 }
@@ -398,12 +399,15 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	shared := &rules.Edit{Text: "import", Start: 9, End: 9}
 	issues := []rules.Issue{
 		{Path: path, Line: 300, Column: 2, ID: 3, ArgStr1: "x", ArgInt1: 1 << 20, EndColumn: 1 << 21},
-		{Path: path, Line: 301, Column: 1, ID: 4, Flags: rules.IssueFixableFlag},
+		{Path: path, Line: 301, Column: 1, ID: 4, Flags: rules.IssueFixableFlag, Fix: &rules.Edit{Start: 1, End: 3, Next: shared}},
+		{Path: path, Line: 302, Column: 1, ID: 4, Flags: rules.IssueUnsafeFixableFlag, Fix: &rules.Edit{Text: "y", End: 1, Next: shared}},
 	}
-	store := &cacheStore{enabled: true, path: filepath.Join(t.TempDir(), "index"), build: "build"}
-	store.save("key", inputs, packageResult{issues: issues, others: readOtherFiles([]string{path}), suppressed: 3})
+	inputs[0].Suppressed = 3
+	store := &cacheStore{enabled: true, mutating: true, path: filepath.Join(t.TempDir(), "index"), build: "build"}
+	store.save("key", inputs, issues, readOtherFiles([]string{path}))
 
 	if err := store.close(); err != nil {
 		t.Fatal(err)
@@ -411,14 +415,29 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 
 	load := func() ([]rules.Issue, bool) {
 		store.open()
-		got, suppressed, ok := store.load("key", slices.Clone(inputs), nil)
+		probed := slices.Clone(inputs)
+		probed[0].Issues, probed[0].Suppressed = 0, 0
+		got, ok := store.load("key", probed, nil)
 
-		return got, ok && suppressed == 3
+		return got, ok && suppressedIn(probed) == 3
 	}
 
-	if got, ok := load(); !ok || !slices.Equal(got, issues) {
+	got, ok := load()
+	if !ok || !reflect.DeepEqual(got, issues) {
 		t.Fatalf("round-tripped to %+v, %v, want %+v", got, ok, issues)
 	}
+
+	if got[1].Fix.Next != got[2].Fix.Next {
+		t.Error("two fixes no longer share an edit")
+	}
+
+	// A run that does not write leaves the fixes out.
+	store.mutating = false
+	if got, ok = load(); !ok || len(got) != len(issues) || got[1].Fix != nil || !got[1].IsFixable() {
+		t.Errorf("without fixes: got %+v, %v", got, ok)
+	}
+
+	store.mutating = true
 
 	data, err := os.ReadFile(store.path)
 	if err != nil {
