@@ -13,14 +13,17 @@ type Linter struct {
 	Unsafe      bool
 	MaxIssues   int // 0 means unlimited
 	MaxFileSize int64
-	Config      *rules.LinterOptions
+	Config      *rules.Config
 	Workers     int
 	ParseMode   parser.Mode
 	ActiveRules *ActiveRules
 	Cache       *cacheStore
 
-	// exclude holds the patterns of go.exclude.
-	exclude []rules.ExcludePattern
+	// exclude holds the globs of files.exclude.
+	exclude   []rules.Glob
+	overrides []override
+	// anyConst is whether use-const checks some file: the others of its package need the facts too.
+	anyConst bool
 	// suppressed counts the issues that comments suppress in the packages linted.
 	suppressed atomic.Int64
 	// passes is the most times that the last Run fixed a package.
@@ -39,6 +42,9 @@ func (l *Linter) Suppressed() int { return int(l.suppressed.Load()) }
 // none.
 func (l *Linter) FixPasses() int { return int(l.passes.Load()) }
 
+// constRule is the rule that looks at the whole package.
+var constRule = rules.GetRuleName(rules.UseConstID)
+
 // Options are a run's settings that do not come from the config file.
 type Options struct {
 	// Write applies safe fixes; with Unsafe, unsafe fixes too.
@@ -51,42 +57,38 @@ type Options struct {
 	MaxFileSize int64
 }
 
-func New(config *rules.LinterOptions, opts Options) *Linter {
-	write, unsafe, maxIssues, maxFileSize := opts.Write, opts.Unsafe, opts.MaxIssues, opts.MaxFileSize
-	workers := runtime.GOMAXPROCS(0)
-	activeRules := BuildActiveRules(config)
-	mutating := write && (activeRules.anyFix&safeFix != 0 || unsafe && activeRules.anyFix != 0)
-	effectiveMaxIssues := maxIssues
-	// No rule needs the parser's object resolution: use-const resolves the few
-	// names it cares about itself.
-	parseMode := parser.ParseComments | parser.SkipObjectResolution
-
-	if mutating {
-		effectiveMaxIssues = 0
-	}
-
-	if perf := config.Performance; perf != nil && perf.Use && perf.Threads != nil && *perf.Threads > 0 {
-		workers = *perf.Threads
-	}
-
-	var exclude []rules.ExcludePattern
-	if config.File != nil && config.File.Exclude != nil {
-		exclude = rules.CompileExcludes(*config.File.Exclude)
-	}
-
-	return &Linter{
-		Write:       write,
-		Unsafe:      unsafe,
+func New(config *rules.Config, opts Options) *Linter {
+	l := &Linter{
+		Write:       opts.Write,
+		Unsafe:      opts.Unsafe,
 		Config:      config,
-		MaxIssues:   effectiveMaxIssues,
-		MaxFileSize: maxFileSize,
-		Workers:     workers,
-		ParseMode:   parseMode,
-		ActiveRules: activeRules,
-		Cache:       newCacheStore(config),
+		MaxIssues:   opts.MaxIssues,
+		MaxFileSize: opts.MaxFileSize,
+		Workers:     runtime.GOMAXPROCS(0),
+		// No rule needs the parser's object resolution: use-const resolves the few
+		// names it cares about itself.
+		ParseMode: parser.ParseComments | parser.SkipObjectResolution,
+		Cache:     newCacheStore(config),
 
-		exclude:       exclude,
-		mutating:      mutating,
-		lintGenerated: config.LintsGenerated(),
+		exclude:       rules.CompileGlobs(config.Files.Exclude),
+		lintGenerated: config.Files.Generated == rules.GeneratedLint,
 	}
+
+	// The defaults fill in what a config that was not read from a file leaves out.
+	set := rules.RuleSet{}.With(config.Linter.Rules)
+	l.ActiveRules = newActiveRules(set, len(config.Linter.Overrides))
+	l.anyConst = set.On(constRule)
+	fixes := set.Fixes()
+
+	for _, over := range config.Linter.Overrides {
+		l.overrides = append(l.overrides, override{files: rules.CompileGlobs(over.Files), rules: over.Rules})
+		l.anyConst = l.anyConst || over.Rules.On(constRule)
+		fixes |= over.Rules.Fixes()
+	}
+
+	if l.mutating = l.Write && (fixes&rules.IssueFixableFlag != 0 || l.Unsafe && fixes != 0); l.mutating {
+		l.MaxIssues = 0
+	}
+
+	return l
 }

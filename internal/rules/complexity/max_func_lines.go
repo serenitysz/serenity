@@ -6,20 +6,20 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type CheckMaxFuncLinesRule struct {
+type MaxFuncLinesRule struct {
 	Limit    int
 	Severity rules.Severity
 }
 
-func (c *CheckMaxFuncLinesRule) Name() string {
+func (c *MaxFuncLinesRule) Name() string {
 	return "max-func-lines"
 }
 
-func (c *CheckMaxFuncLinesRule) Targets() []ast.Node {
+func (c *MaxFuncLinesRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.FuncDecl)(nil)}
 }
 
-func (c *CheckMaxFuncLinesRule) Run(runner *rules.Runner, node ast.Node) {
+func (c *MaxFuncLinesRule) Run(runner *rules.Runner, node ast.Node) {
 	if runner.Stopped() {
 		return
 	}

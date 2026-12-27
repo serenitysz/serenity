@@ -106,7 +106,7 @@ func confirmPath(path string, noColor bool) (bool, error) {
 	return overwrite, nil
 }
 
-func createConfig(path string, preset config.Preset) error {
+func createConfig(path, preset string) error {
 	render.Infof("creating config file at %s", path)
 
 	if err := config.Create(path, preset); err != nil {

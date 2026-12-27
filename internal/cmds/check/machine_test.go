@@ -481,8 +481,7 @@ func TestDisplayColumnCountsBytes(t *testing.T) {
 func TestResolveFailOn(t *testing.T) {
 	t.Parallel()
 
-	cfg := &rules.LinterOptions{}
-	cfg.Linter.FailOn = "error"
+	cfg := &rules.Config{Issues: rules.IssuesConfig{FailOn: "error"}}
 
 	if got, err := resolveFailOn("", cfg); err != nil || got != rules.FailOnError {
 		t.Fatalf("config value: got %v, %v", got, err)
@@ -492,7 +491,7 @@ func TestResolveFailOn(t *testing.T) {
 		t.Fatalf("flag overrides config: got %v, %v", got, err)
 	}
 
-	if got, err := resolveFailOn("", &rules.LinterOptions{}); err != nil || got != rules.DefaultFailOn {
+	if got, err := resolveFailOn("", &rules.Config{}); err != nil || got != rules.DefaultFailOn {
 		t.Fatalf("default: got %v, %v", got, err)
 	}
 

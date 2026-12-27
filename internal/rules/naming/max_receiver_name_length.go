@@ -9,7 +9,7 @@ import (
 
 type MaxReceiverNameLengthRule struct {
 	Severity rules.Severity
-	MaxSize  int
+	Limit    int
 }
 
 func (r *MaxReceiverNameLengthRule) Name() string {
@@ -33,10 +33,10 @@ func (r *MaxReceiverNameLengthRule) Run(runner *rules.Runner, node ast.Node) {
 
 	recv := fn.Recv.List[0]
 
-	if len(recv.Names) > 0 && utf8.RuneCountInString(recv.Names[0].Name) > r.MaxSize {
+	if len(recv.Names) > 0 && utf8.RuneCountInString(recv.Names[0].Name) > r.Limit {
 		runner.Report(recv.Pos(), rules.Issue{
 			ArgStr1:  rules.PackContext2(recv.Names[0].Name, fn.Name.Name),
-			ArgInt1:  uint32(r.MaxSize),
+			ArgInt1:  uint32(r.Limit),
 			ID:       rules.MaxReceiverNameLengthID,
 			Severity: r.Severity,
 		})

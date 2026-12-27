@@ -10,7 +10,6 @@ import (
 
 	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/rules"
-	"github.com/serenitysz/serenity/internal/utils"
 )
 
 type benchmarkRuleMode string
@@ -325,7 +324,7 @@ func BenchmarkWalkPackagesMatrix(b *testing.B) {
 						b.Setenv("SERENITY_CACHE_DIR", filepath.Join(b.TempDir(), "cache"))
 					}
 
-					cfg := newBenchmarkConfig(benchmarkRuleModeStrict, runtime.GOMAXPROCS(0), cacheEnabled)
+					cfg := newBenchmarkConfig(benchmarkRuleModeStrict, cacheEnabled)
 					l := New(cfg, Options{})
 
 					b.ReportAllocs()
@@ -377,8 +376,9 @@ func runProcessPathScenario(b *testing.B, corpus benchmarkCorpus, scenario proce
 		b.Setenv("SERENITY_CACHE_DIR", filepath.Join(b.TempDir(), "cache"))
 	}
 
-	cfg := newBenchmarkConfig(scenario.ruleMode, scenario.workers, scenario.cache)
+	cfg := newBenchmarkConfig(scenario.ruleMode, scenario.cache)
 	l := New(cfg, Options{MaxIssues: scenario.maxIssues})
+	l.Workers = scenario.workers
 
 	targetPath, fileCount, packageCount, byteCount := corpus.target(scenario.target)
 	expectedIssues := -1
@@ -423,8 +423,9 @@ func prepareAnalyzeFixture(b *testing.B, spec benchmarkCorpusSpec, scenario anal
 	b.Helper()
 
 	corpus := writeBenchmarkCorpus(b, spec)
-	cfg := newBenchmarkConfig(scenario.ruleMode, 1, false)
+	cfg := newBenchmarkConfig(scenario.ruleMode, false)
 	l := New(cfg, Options{MaxIssues: scenario.maxIssues})
+	l.Workers = 1
 
 	fixture := analyzeFixture{linter: l, paths: corpus.packageFiles[0]}
 
@@ -482,8 +483,9 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 	corpus := writeBenchmarkCorpus(b, spec)
 	b.Setenv("SERENITY_CACHE_DIR", filepath.Join(b.TempDir(), "cache"))
 
-	cfg := newBenchmarkConfig(benchmarkRuleModeStrict, 1, true)
+	cfg := newBenchmarkConfig(benchmarkRuleModeStrict, true)
 	l := New(cfg, Options{})
+	l.Workers = 1
 
 	loadedInputs, err := loadPackageInputs(corpus.packageFiles[0])
 	if err != nil {
@@ -562,7 +564,7 @@ func reportBenchmarkMetrics(b *testing.B, work benchmarkWork) {
 	}
 }
 
-func newBenchmarkConfig(mode benchmarkRuleMode, workers int, cacheEnabled bool) *rules.LinterOptions {
+func newBenchmarkConfig(mode benchmarkRuleMode, cacheEnabled bool) *rules.Config {
 	path := filepath.Join(os.TempDir(), fmt.Sprintf("serenity-bench-%d.json", os.Getpid()))
 	if err := config.Create(path, config.Strict); err != nil {
 		panic(err)
@@ -575,24 +577,13 @@ func newBenchmarkConfig(mode benchmarkRuleMode, workers int, cacheEnabled bool) 
 	}
 
 	cfg.Root = ""
-	cfg.Linter.Issues.Max = 0
-	cfg.Performance.Threads = utils.Ptr(workers)
-	cfg.Performance.Caching = utils.Ptr(cacheEnabled)
+	cfg.Cache.Off = rules.Off(!cacheEnabled)
 
 	switch mode {
 	case benchmarkRuleModeStrictNoConst:
-		if cfg.Linter.Rules.BestPractices != nil {
-			cfg.Linter.Rules.BestPractices.AlwaysPreferConst = nil
-		}
+		delete(cfg.Linter.Rules, constRule)
 	case benchmarkRuleModeConstOnly:
-		cfg.Linter.Rules = rules.LinterRulesGroup{
-			BestPractices: &rules.BestPracticesRulesGroup{
-				Use: true,
-				AlwaysPreferConst: &rules.LinterBaseRule{
-					Severity: "error",
-				},
-			},
-		}
+		cfg.Linter.Rules = rules.RuleSet{constRule: {Severity: "error"}}
 	}
 
 	return cfg

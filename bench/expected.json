@@ -1,17 +1,17 @@
 {
   "defaults": {
     "cobra": {
-      "serenity": 285,
+      "serenity": 9,
       "revive": 180,
       "golangci-lint": 65
     },
     "gin": {
-      "serenity": 741,
+      "serenity": 87,
       "golangci-lint": 63,
       "revive": 167
     },
     "caddy": {
-      "serenity": 2861,
+      "serenity": 55,
       "revive": 539,
       "golangci-lint": 423
     }

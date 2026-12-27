@@ -79,7 +79,7 @@ func ruleFixtures(tb testing.TB, src string) []*ruleFixture {
 		tb.Fatal(err)
 	}
 
-	cfg.Performance.Caching = new(bool)
+	cfg.Cache.Off = true
 	l := New(cfg, Options{})
 
 	fset := token.NewFileSet()
@@ -110,7 +110,7 @@ func ruleFixtures(tb testing.TB, src string) []*ruleFixture {
 		}
 	}
 
-	runner := rules.Runner{File: file, Src: []byte(src), Fset: fset, Cfg: cfg}
+	runner := rules.Runner{File: file, Src: []byte(src), Fset: fset}
 	l.runFile(&runner, runner.File, recording)
 
 	runner.ConstCandidates, _ = fileCandidates(&runner)

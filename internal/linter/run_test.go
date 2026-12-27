@@ -88,9 +88,7 @@ func TestRun_FixesEverythingBeforeWriting(t *testing.T) {
 	}
 
 	cfg := magicNumbersConfig(false)
-	cfg.Linter.Rules = rules.LinterRulesGroup{Style: &rules.StyleRulesGroup{
-		Use: true, PreferIncDec: &rules.LinterBaseRule{Severity: "warn"},
-	}}
+	cfg.Linter.Rules = warn("use-inc-dec")
 
 	written := false
 	err := New(cfg, Options{Write: true}).Run([]string{root}, func() Renderer {

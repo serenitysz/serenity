@@ -15,7 +15,6 @@ type Runner struct {
 	// method, File among them. Nil stands for a package of its own.
 	Declaring       func(name string) iter.Seq[*ast.File]
 	Fset            *token.FileSet
-	Cfg             *LinterOptions
 	Issues          *[]Issue
 	ShouldStop      func() bool
 	ConstCandidates map[*ast.Ident]struct{}

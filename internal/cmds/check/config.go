@@ -6,9 +6,9 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// LoadConfig returns the config at path, or else the one that a search finds, ready to use:
-// with its presets applied. Without a file it is the default one.
-func LoadConfig(path string) (*rules.LinterOptions, error) {
+// LoadConfig returns the config at path, or else the one that a search finds. Without a file it is
+// the default one.
+func LoadConfig(path string) (*rules.Config, error) {
 	if path == "" {
 		found, err := config.SearchConfigPath()
 		if err != nil {
@@ -25,18 +25,9 @@ func LoadConfig(path string) (*rules.LinterOptions, error) {
 		)
 	}
 
-	cfg := config.Default()
-
-	if path != "" {
-		loaded, err := config.Read(path)
-		if err != nil {
-			return nil, err
-		}
-
-		cfg = loaded
+	if path == "" {
+		return config.Default(), nil
 	}
 
-	config.ApplyRecommended(cfg)
-
-	return cfg, nil
+	return config.Read(path)
 }

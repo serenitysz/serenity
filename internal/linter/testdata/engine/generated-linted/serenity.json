@@ -1,16 +1,7 @@
 {
-	"go": { "generated": "lint" },
 	"linter": {
-		"use": true,
-		"rules": {
-			"bestPractices": {
-				"use": true,
-				"alwaysPreferConst": { "severity": "warn" }
-			},
-			"style": {
-				"use": true,
-				"preferIncDec": { "severity": "warn" }
-			}
-		}
-	}
+		"preset": "none",
+		"rules": { "use-const": "warn", "use-inc-dec": "warn" }
+	},
+	"files": { "generated": "lint" }
 }

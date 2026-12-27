@@ -11,17 +11,11 @@ type NoRestrictedImportsRule struct {
 	Packages map[string]struct{}
 }
 
-func NewNoRestrictedImportsRule(cfg *rules.DisallowedPackagesRule) *NoRestrictedImportsRule {
-	rule := &NoRestrictedImportsRule{
-		Packages: make(map[string]struct{}),
-	}
+func NewNoRestrictedImportsRule(severity rules.Severity, packages []string) *NoRestrictedImportsRule {
+	rule := &NoRestrictedImportsRule{Severity: severity, Packages: make(map[string]struct{}, len(packages))}
 
-	if cfg != nil {
-		rule.Severity = rules.ParseSeverity(cfg.Severity)
-
-		for _, pkg := range cfg.Packages {
-			rule.Packages[pkg] = struct{}{}
-		}
+	for _, pkg := range packages {
+		rule.Packages[pkg] = struct{}{}
 	}
 
 	return rule

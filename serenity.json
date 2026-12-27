@@ -1,84 +1,24 @@
 {
 	"$schema": "https://serenity-website-amber.vercel.app/schema.json",
 	"linter": {
+		"preset": "strict",
 		"rules": {
-			"recommended": false,
-			"errors": {
-				"errorStringFormat": "error",
-				"errorNotWrapped": "error"
-			},
-			"imports": {
-				"noDotImports": "error",
-				"disallowedPackages": {
-					"severity": "warn",
-					"packages": [
-						"log",
-						"log/slog"
-					]
-				},
-				"redundantImportAlias": "warn"
-			},
-			"bestPractices": {
-				"getMustReturnValue": "warn",
-				"noDeferInLoop": "error",
-				"useContextInFirstParam": "warn",
-				"noBareReturns": "warn",
-				"noMagicNumbers": {
-					"severity": "warn",
-					"exclude": ["*_test.go"]
-				},
-				"useSliceCapacity": "warn",
-				"maxParams": {
-					"severity": "warn",
-					"max": 4
-				},
-				"avoidEmptyStructs": "warn",
-				"alwaysPreferConst": "warn"
-			},
-			"correctness": {
-				"emptyBlock": "warn",
-				"boolLiteralExpressions": "warn",
-				"ambiguousReturns": {
-					"severity": "warn",
-					"maxUnnamedSameType": 1
-				}
-			},
-			"complexity": {
-				"maxFuncLines": {
-					"severity": "warn",
-					"max": 60,
-					"exclude": ["*_test.go"]
-				},
-				"maxLineLength": {
-					"severity": "warn",
-					"max": 120,
-					// Struct tags cannot be split.
-					"exclude": ["*_test.go", "internal/rules/config_types.go"]
-				}
-			},
-			"naming": {
-				"receiverNames": {
-					"severity": "warn",
-					"maxSize": 2
-				},
-				"exportedIdentifiers": {
-					"severity": "warn",
-					"pattern": "^[A-Z][A-Za-z0-9]*$"
-				},
-				"importedIdentifiers": {
-					"severity": "warn",
-					"pattern": "^[a-z][a-z0-9]*$"
-				}
-			},
-			"style": {
-				"preferIncDec": "warn"
-			}
+			"max-func-lines": 60,
+			"max-line-length": 120,
+			"max-receiver-name-length": 2,
+			"no-restricted-imports": { "severity": "error", "packages": ["log", "log/slog"] }
 		},
-		"issues": {
-			"max": 100
-		}
+		"overrides": [
+			{
+				"files": ["*_test.go"],
+				"rules": { "max-func-lines": "off", "max-line-length": "off", "no-magic-numbers": "off" }
+			},
+			{
+				// Struct tags cannot be split.
+				"files": ["internal/rules/config.go"],
+				"rules": { "max-line-length": "off" }
+			}
+		]
 	},
-	"performance": {
-		"threads": 8
-	}
+	"issues": { "max": 100 }
 }

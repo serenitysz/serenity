@@ -14,17 +14,14 @@ type namePattern struct {
 	first, rest *[utf8.RuneSelf]bool
 }
 
-func compilePattern(pattern string) (*namePattern, error) {
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		return nil, err
-	}
-
-	p := &namePattern{re: re}
+// compilePattern reads a pattern that is a valid regular expression: a config with another one is
+// not accepted.
+func compilePattern(pattern string) *namePattern {
+	p := &namePattern{re: regexp.MustCompile(pattern)}
 
 	tree, err := syntax.Parse(pattern, syntax.Perl)
 	if err != nil {
-		return p, nil
+		return p
 	}
 
 	// The four parts of the shape.
@@ -39,12 +36,12 @@ func compilePattern(pattern string) (*namePattern, error) {
 	if tree.Op != syntax.OpConcat || len(tree.Sub) != parts ||
 		tree.Sub[begin].Op != syntax.OpBeginText || tree.Sub[class].Op != syntax.OpCharClass ||
 		tree.Sub[repeated].Op != syntax.OpStar || tree.Sub[end].Op != syntax.OpEndText {
-		return p, nil
+		return p
 	}
 
 	each := tree.Sub[repeated].Sub[0]
 	if each.Op != syntax.OpCharClass {
-		return p, nil
+		return p
 	}
 
 	first, ok := asciiTable(tree.Sub[class].Rune)
@@ -54,7 +51,7 @@ func compilePattern(pattern string) (*namePattern, error) {
 		p.first, p.rest = first, rest
 	}
 
-	return p, nil
+	return p
 }
 
 // rangeEnds is how many runes a range of a character class takes: its first and its last.

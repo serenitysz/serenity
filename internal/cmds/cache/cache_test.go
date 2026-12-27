@@ -30,8 +30,7 @@ func lintProject(t *testing.T) string {
 		}
 	}
 
-	caching := true
-	cfg := &rules.LinterOptions{Performance: &rules.PerformanceOptions{Use: true, Caching: &caching}}
+	cfg := &rules.Config{}
 
 	nothing := func() linter.Renderer {
 		return func([]rules.Issue, linter.Sources) func() error { return func() error { return nil } }

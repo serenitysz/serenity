@@ -1,112 +1,30 @@
 {
   "linter": {
-    "use": true,
+    "preset": "none",
     "rules": {
-      "recommended": false,
-      "errors": {
-        "use": true,
-        "errorStringFormat": {
-          "severity": "warn"
-        },
-        "errorNotWrapped": {
-          "severity": "warn"
-        }
-      },
-      "imports": {
-        "use": true,
-        "noDotImports": {
-          "severity": "warn"
-        },
-        "disallowedPackages": {
-          "severity": "warn",
-          "packages": [
-            "log"
-          ]
-        },
-        "redundantImportAlias": {
-          "severity": "warn"
-        }
-      },
-      "bestPractices": {
-        "use": true,
-        "noDeferInLoop": {
-          "severity": "warn"
-        },
-        "useContextInFirstParam": {
-          "severity": "warn"
-        },
-        "noBareReturns": {
-          "severity": "warn"
-        },
-        "noMagicNumbers": {
-          "severity": "warn"
-        },
-        "useSliceCapacity": {
-          "severity": "warn"
-        },
-        "maxParams": {
-          "severity": "warn",
-          "max": 5
-        },
-        "avoidEmptyStructs": {
-          "severity": "warn"
-        },
-        "alwaysPreferConst": {
-          "severity": "warn"
-        },
-        "getMustReturnValue": {
-          "severity": "warn"
-        }
-      },
-      "correctness": {
-        "use": true,
-        "emptyBlock": {
-          "severity": "warn"
-        },
-        "ambiguousReturns": {
-          "severity": "warn",
-          "maxUnnamedSameType": 1
-        },
-        "boolLiteralExpressions": {
-          "severity": "warn"
-        }
-      },
-      "complexity": {
-        "use": true,
-        "maxFuncLines": {
-          "severity": "warn",
-          "max": 20
-        },
-        "maxLineLength": {
-          "severity": "warn",
-          "max": 80
-        }
-      },
-      "naming": {
-        "use": true,
-        "receiverNames": {
-          "severity": "warn",
-          "maxSize": 1
-        },
-        "exportedIdentifiers": {
-          "severity": "warn",
-          "pattern": "^[A-Z][A-Za-z0-9]*$"
-        },
-        "importedIdentifiers": {
-          "severity": "warn",
-          "pattern": "^[a-z][a-z0-9]*$"
-        }
-      },
-      "style": {
-        "use": true,
-        "preferIncDec": {
-          "severity": "warn"
-        }
-      }
+      "max-func-lines": { "severity": "warn", "max": 20 },
+      "max-line-length": { "severity": "warn", "max": 80 },
+      "max-params": { "severity": "warn", "max": 5 },
+      "max-receiver-name-length": { "severity": "warn", "max": 1 },
+      "no-ambiguous-returns": { "severity": "warn", "max": 1 },
+      "no-bare-returns": "warn",
+      "no-bool-literal-compare": "warn",
+      "no-defer-in-loop": "warn",
+      "no-dot-imports": "warn",
+      "no-empty-blocks": "warn",
+      "no-empty-structs": "warn",
+      "no-magic-numbers": "warn",
+      "no-redundant-import-alias": "warn",
+      "no-restricted-imports": { "severity": "warn", "packages": ["log"] },
+      "no-unwrapped-errors": "warn",
+      "use-const": "warn",
+      "use-context-first": "warn",
+      "use-error-string-format": "warn",
+      "use-exported-name-pattern": { "severity": "warn", "pattern": "^[A-Z][A-Za-z0-9]*$" },
+      "use-getter-return": "warn",
+      "use-import-alias-pattern": { "severity": "warn", "pattern": "^[a-z][a-z0-9]*$" },
+      "use-inc-dec": "warn",
+      "use-slice-capacity": "warn"
     }
-  },
-  "performance": {
-    "use": true,
-    "caching": true
   }
 }

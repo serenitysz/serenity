@@ -15,20 +15,8 @@ type UseExportedNamePatternRule struct {
 	Pattern  *namePattern
 }
 
-// NewUseExportedNamePatternRule returns nil when cfg is off or has no valid pattern: the rule checks names
-// against the pattern, so without one it has nothing to check. Config loading rejects a
-// pattern that does not compile.
-func NewUseExportedNamePatternRule(cfg *rules.AnyPatternBasedRule) *UseExportedNamePatternRule {
-	if !cfg.On() || cfg.Pattern == nil {
-		return nil
-	}
-
-	pattern, err := compilePattern(*cfg.Pattern)
-	if err != nil {
-		return nil
-	}
-
-	return &UseExportedNamePatternRule{Severity: rules.ParseSeverity(cfg.Severity), Pattern: pattern}
+func NewUseExportedNamePatternRule(severity rules.Severity, pattern string) *UseExportedNamePatternRule {
+	return &UseExportedNamePatternRule{Severity: severity, Pattern: compilePattern(pattern)}
 }
 
 func (r *UseExportedNamePatternRule) Name() string {
@@ -48,10 +36,6 @@ func (r *UseExportedNamePatternRule) Targets() []ast.Node {
 // struct fields and interface methods. Declarations inside functions, parameters and type
 // parameters are not exported, so they are skipped.
 func (r *UseExportedNamePatternRule) Run(runner *rules.Runner, node ast.Node) {
-	if r.Pattern == nil {
-		return
-	}
-
 	switch n := node.(type) {
 	case *ast.FuncDecl:
 		// go test finds tests, benchmarks, fuzz targets and examples by name, and examples

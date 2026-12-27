@@ -8,30 +8,12 @@ import (
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/rules"
-	"github.com/serenitysz/serenity/internal/utils"
 )
 
 const brokenSource = "package sample\n\nfunc Broken( {\n"
 
-func magicNumbersConfig(caching bool) *rules.LinterOptions {
-	cfg := &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use: true,
-			Rules: rules.LinterRulesGroup{
-				BestPractices: &rules.BestPracticesRulesGroup{
-					Use:            true,
-					NoMagicNumbers: &rules.LinterBaseRule{Severity: "warn"},
-				},
-			},
-			Issues: &rules.LinterIssuesOptions{},
-		},
-	}
-
-	if caching {
-		cfg.Performance = &rules.PerformanceOptions{Use: true, Caching: utils.Ptr(true)}
-	}
-
-	return cfg
+func magicNumbersConfig(caching bool) *rules.Config {
+	return newConfig(warn("no-magic-numbers"), caching)
 }
 
 // A file that does not parse must come back as a parse-error issue, in every code path,
@@ -147,10 +129,7 @@ func Magic() int { return 42 }
 			}
 
 			cfg := magicNumbersConfig(caching)
-			cfg.Linter.Rules.Errors = &rules.ErrorHandlingRulesGroup{
-				Use:             true,
-				ErrorNotWrapped: &rules.LinterBaseRule{Severity: "error"},
-			}
+			cfg.Linter.Rules["no-unwrapped-errors"] = rules.RuleConfig{Severity: "error"}
 
 			for _, target := range []string{dir, path} {
 				if err := os.WriteFile(path, []byte(src), 0o644); err != nil {

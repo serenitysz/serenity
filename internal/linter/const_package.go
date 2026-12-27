@@ -55,7 +55,7 @@ func fileCandidates(runner *rules.Runner) (map[*ast.Ident]struct{}, []packageCan
 	return found, atPackageLevel
 }
 
-// withIssue returns the candidates that have an issue: the rule may be off for the file.
+// withIssue returns the candidates that have an issue.
 func withIssue(candidates []packageCandidate, issues []rules.Issue) []packageCandidate {
 	return slices.DeleteFunc(candidates, func(c packageCandidate) bool {
 		return !slices.ContainsFunc(issues, c.reported)

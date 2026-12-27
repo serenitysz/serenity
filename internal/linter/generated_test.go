@@ -173,7 +173,7 @@ func BenchmarkIsGenerated(b *testing.B) {
 // generatedCase lints a directory the way check does.
 type generatedCase struct {
 	dir   string
-	group rules.LinterRulesGroup
+	group rules.RuleSet
 	cache bool
 	mode  string
 }
@@ -181,11 +181,8 @@ type generatedCase struct {
 func (c generatedCase) run(t *testing.T, target string, opts Options) []rules.Issue {
 	t.Helper()
 
-	cfg := &rules.LinterOptions{
-		File:        &rules.GoFileOptions{Generated: c.mode},
-		Linter:      rules.LinterRules{Use: true, Rules: c.group, Issues: &rules.LinterIssuesOptions{}},
-		Performance: &rules.PerformanceOptions{Use: true, Caching: &c.cache},
-	}
+	cfg := newConfig(c.group, c.cache)
+	cfg.Files.Generated = c.mode
 
 	issues, err := New(cfg, opts).ProcessPath(filepath.Join(c.dir, target))
 	if err != nil {
@@ -225,12 +222,6 @@ func issueFiles(issues []rules.Issue) []string {
 	return slices.Compact(names)
 }
 
-func incDecRules() rules.LinterRulesGroup {
-	return rules.LinterRulesGroup{Style: &rules.StyleRulesGroup{
-		Use: true, PreferIncDec: &rules.LinterBaseRule{Severity: "warn"},
-	}}
-}
-
 const incSource = "package p\n\nfunc %(x int) int {\n	x += 1\n	return x\n}\n"
 
 func incFile(name string) string { return strings.Replace(incSource, "%", name, 1) }
@@ -248,7 +239,7 @@ func TestGeneratedFilesAreSkippedUnlessLinted(t *testing.T) {
 	for _, cache := range []bool{false, true} {
 		for _, mode := range []string{"", rules.GeneratedSkip} {
 			for _, opts := range []Options{{}, {MaxIssues: 5}} {
-				c := generatedCase{dir: dir, group: incDecRules(), cache: cache, mode: mode}
+				c := generatedCase{dir: dir, group: warn("use-inc-dec"), cache: cache, mode: mode}
 
 				// Twice: the second run answers from the cache when it is on.
 				for range 2 {
@@ -264,7 +255,7 @@ func TestGeneratedFilesAreSkippedUnlessLinted(t *testing.T) {
 		}
 
 		// The same cache directory: the setting has to be part of the key.
-		c := generatedCase{dir: dir, group: incDecRules(), cache: cache, mode: rules.GeneratedLint}
+		c := generatedCase{dir: dir, group: warn("use-inc-dec"), cache: cache, mode: rules.GeneratedLint}
 		want := []string{"broken.go", "gen.go", "hand.go"}
 
 		for range 2 {
@@ -283,7 +274,7 @@ func TestGeneratedPackageIsCachedAndRechecked(t *testing.T) {
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
 
 	dir := writeFiles(t, map[string]string{"gen.go": generatedHeader + incFile("Gen")})
-	c := generatedCase{dir: dir, group: incDecRules(), cache: true}
+	c := generatedCase{dir: dir, group: warn("use-inc-dec"), cache: true}
 
 	if got := c.run(t, "", Options{}); len(got) != 0 {
 		t.Fatalf("want no issues, got %v", got)
@@ -313,7 +304,7 @@ func TestGeneratedFilesAreNeverFixed(t *testing.T) {
 		for _, mode := range []string{rules.GeneratedSkip, rules.GeneratedLint} {
 			for _, target := range []string{"", "gen.go"} {
 				dir := writeFiles(t, map[string]string{"gen.go": gen, "hand.go": incFile("Hand")})
-				c := generatedCase{dir: dir, group: incDecRules(), cache: cache, mode: mode}
+				c := generatedCase{dir: dir, group: warn("use-inc-dec"), cache: cache, mode: mode}
 				issues := append(c.run(t, target, Options{}), c.run(t, target, Options{Write: true})...)
 
 				if data, err := os.ReadFile(filepath.Join(dir, "gen.go")); err != nil || string(data) != gen {
@@ -339,10 +330,7 @@ func TestGeneratedFilesAreNeverFixed(t *testing.T) {
 func TestUseConst_SeesUsesInGeneratedFiles(t *testing.T) {
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
 
-	group := incDecRules()
-	group.BestPractices = &rules.BestPracticesRulesGroup{
-		Use: true, AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
-	}
+	group := warn("use-inc-dec", "use-const")
 
 	for _, cache := range []bool{false, true} {
 		for _, opts := range []Options{{}, {MaxIssues: 50}, {Write: true}} {

@@ -153,7 +153,7 @@ func TestReadRejectsOtherFormats(t *testing.T) {
 func TestCreateRoundTrips(t *testing.T) {
 	t.Parallel()
 
-	for _, preset := range []Preset{Recommended, Strict} {
+	for _, preset := range []string{Recommended, Strict} {
 		path := filepath.Join(t.TempDir(), "serenity.jsonc")
 		if err := Create(path, preset); err != nil {
 			t.Fatal(err)
@@ -164,8 +164,8 @@ func TestCreateRoundTrips(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if cfg.Schema == "" || *cfg.Linter.Rules.UseRecommended != (preset == Recommended) {
-			t.Errorf("preset %d: got %+v", preset, cfg)
+		if cfg.Schema == "" || cfg.Linter.Preset != preset {
+			t.Errorf("%s: got %+v", preset, cfg)
 		}
 	}
 

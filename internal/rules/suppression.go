@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -194,9 +193,10 @@ func (s *Suppression) issue(id uint16, arg string) Issue {
 var lintRules = sync.OnceValue(func() map[string]uint16 {
 	ids := make(map[string]uint16, len(registry))
 
-	for id, meta := range registry {
-		if id != UnusedSuppressionID && id != InvalidSuppressionID && id != ParseErrorID {
-			ids[meta.Name] = id
+	for id := range uint16(len(registry)) {
+		name := registry[id].Name
+		if name != "" && id != UnusedSuppressionID && id != InvalidSuppressionID && id != ParseErrorID {
+			ids[name] = id
 		}
 	}
 
@@ -215,29 +215,8 @@ func LintRules() []string {
 	return names
 }
 
-// ClosestRule returns the rule that a wrong name most likely stands for, or "". The key of a
-// rule in the config counts as its name.
-func ClosestRule(name string) string {
-	groups := reflect.TypeFor[LinterRulesGroup]()
-
-	for i := range groups.NumField() {
-		group := groups.Field(i).Type.Elem()
-		if group.Kind() != reflect.Struct {
-			continue
-		}
-
-		for j := range group.NumField() {
-			tag := group.Field(j).Tag
-
-			key, _, _ := strings.Cut(tag.Get("json"), ",")
-			if rule := tag.Get("rule"); rule != "" && suggest.Distance(name, key) == 0 {
-				return rule
-			}
-		}
-	}
-
-	return suggest.Closest(name, LintRules())
-}
+// ClosestRule returns the rule that a wrong name most likely stands for, or "".
+func ClosestRule(name string) string { return suggest.Closest(name, LintRules()) }
 
 // ParseSuppressions returns the suppressions in the comments of a file, or nil without any. src
 // is the source of the file, parsed with its comments.
@@ -374,7 +353,7 @@ func (p *suppressionParser) add(at place, sup Suppression, d directive) {
 
 		switch closest := ClosestRule(name); {
 		case name == "all":
-			p.report(at, `"all" is not a rule; name the rules, or skip the file with go.exclude in the config`)
+			p.report(at, `"all" is not a rule; name the rules, or skip the file with files.exclude in the config`)
 		case name == registry[UnusedSuppressionID].Name, name == registry[InvalidSuppressionID].Name,
 			name == registry[ParseErrorID].Name:
 			p.report(at, "%q cannot be suppressed", name)

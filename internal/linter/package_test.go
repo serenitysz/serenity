@@ -201,9 +201,7 @@ func TestTheRestOfThePackageDecides(t *testing.T) {
 			}
 		}
 
-		cfg := &rules.LinterOptions{Linter: rules.LinterRules{Use: true, Rules: rules.LinterRulesGroup{
-			BestPractices: &rules.BestPracticesRulesGroup{Use: true, AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"}},
-		}}}
+		cfg := newConfig(warn("use-const"), false)
 
 		for _, workers := range []int{1, 4} {
 			l := New(cfg, Options{})
@@ -252,8 +250,7 @@ func TestRun_FilesOfAPackageOnSeveralWorkers(t *testing.T) {
 		}
 	}
 
-	cfg := magicNumbersConfig(false)
-	cfg.Linter.Rules.BestPractices.AlwaysPreferConst = &rules.LinterBaseRule{Severity: "warn"}
+	cfg := newConfig(warn("no-magic-numbers", "use-const"), false)
 
 	var want []rules.Issue
 

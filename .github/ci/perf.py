@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Compares two serenity binaries on the same tree.
 
-    perf.py [--allow-changes] <base binary> <head binary> <directory> <runs> <config>
+    perf.py [--allow-changes] <base binary> <head binary> <directory> <runs> <base config> <head config>
+
+Each binary has a config of its own, since the format can change between them.
 
 Every diagnostic of both binaries is compared: path, line, column, end column, rule and
 message. Any difference fails the run, unless --allow-changes says that the change is meant;
@@ -42,13 +44,15 @@ parser.add_argument("--allow-changes", action="store_true", help="report changed
 for name in ("base", "head", "target"):
     parser.add_argument(name, type=os.path.abspath)
 parser.add_argument("runs", type=int)
-parser.add_argument("config", type=os.path.abspath)
+for name in ("base_config", "head_config"):
+    parser.add_argument(name, type=os.path.abspath)
 args = parser.parse_args()
 paths = {"base": args.base, "head": args.head}
+configs = {"base": args.base_config, "head": args.head_config}
 
 
 def start(name, cache, threads, output=os.devnull):
-    cmd = [paths[name], "check", "-c", args.config, "--max-issues", "0", "--fail-on", "never",
+    cmd = [paths[name], "check", "-c", configs[name], "--max-issues", "0", "--fail-on", "never",
            "-f", "json=" + output, "./..."]
     env = dict(os.environ, SERENITY_CACHE_DIR=cache, GOMAXPROCS=str(threads))
     return subprocess.Popen(cmd, cwd=args.target, env=env, stdout=subprocess.DEVNULL)

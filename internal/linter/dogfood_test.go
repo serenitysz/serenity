@@ -9,16 +9,12 @@ import (
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/rules"
-	"github.com/serenitysz/serenity/internal/utils"
 )
 
 // Regression tests for false positives found by running Serenity on its own code.
 
-func sliceCapacityRules() rules.LinterRulesGroup {
-	return rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
-		Use:              true,
-		UseSliceCapacity: &rules.LinterBaseRule{Severity: "warn"},
-	}}
+func sliceCapacityRules() rules.RuleSet {
+	return warn("use-slice-capacity")
 }
 
 func TestUseSliceCapacity_ReportsOnlySlicesGrownOncePerIteration(t *testing.T) {
@@ -174,10 +170,7 @@ func Structs() (struct{ a int }, struct{ a int }) { return struct{ a int }{}, st
 func Errors() (error, error) { return nil, nil }
 `
 
-	group := rules.LinterRulesGroup{Correctness: &rules.CorrectnessRulesGroup{
-		Use:              true,
-		AmbiguousReturns: &rules.AmbiguousReturnsRule{Severity: "warn", MaxUnnamedSameType: utils.Ptr(1)},
-	}}
+	group := warn("no-ambiguous-returns")
 
 	got := messages(lintFile(t, src, group, Options{}).issues, rules.NoAmbiguousReturnsID)
 	want := []string{
@@ -207,13 +200,7 @@ func Helper_Thing()                    {}
 	dir := t.TempDir()
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
 
-	pattern := "^[A-Z][A-Za-z0-9]*$"
-	cfg := &rules.LinterOptions{Linter: rules.LinterRules{Use: true, Issues: &rules.LinterIssuesOptions{},
-		Rules: rules.LinterRulesGroup{Naming: &rules.NamingRulesGroup{
-			Use:                 true,
-			ExportedIdentifiers: &rules.AnyPatternBasedRule{Severity: "warn", Pattern: &pattern},
-		}},
-	}}
+	cfg := newConfig(warn("use-exported-name-pattern"), false)
 
 	for file, want := range map[string]string{
 		// Testable_Thing is not a test: after Test comes a lowercase letter.
@@ -244,7 +231,7 @@ func Helper_Thing()                    {}
 	}
 }
 
-func TestRuleExclude_SkipsMatchingFilesOnly(t *testing.T) {
+func TestOverrides_ChangeMatchingFilesOnly(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
 
@@ -263,7 +250,9 @@ func TestRuleExclude_SkipsMatchingFilesOnly(t *testing.T) {
 	for _, caching := range []bool{false, true} {
 		cfg := magicNumbersConfig(caching)
 		cfg.Root = root
-		cfg.Linter.Rules.BestPractices.NoMagicNumbers.Exclude = &[]string{"*_test.go", "gen/**"}
+		cfg.Linter.Overrides = []rules.Override{
+			{Files: []string{"*_test.go", "gen/**"}, Rules: rules.RuleSet{"no-magic-numbers": {Off: true}}},
+		}
 
 		issues, err := New(cfg, Options{}).ProcessPath(root)
 		if err != nil {
@@ -284,7 +273,7 @@ func TestRuleExclude_SkipsMatchingFilesOnly(t *testing.T) {
 	}
 }
 
-func TestMatchExclude(t *testing.T) {
+func TestGlob(t *testing.T) {
 	for _, tc := range []struct {
 		pattern, path string
 		want          bool
@@ -316,18 +305,18 @@ func TestMatchExclude(t *testing.T) {
 		{"mocks", "a/mocks/m.go", true},
 		{"mocks", "a/mocksx/m.go", false},
 	} {
-		if got := rules.MatchExclude(tc.pattern, tc.path); got != tc.want {
-			t.Errorf("MatchExclude(%q, %q) = %v, want %v", tc.pattern, tc.path, got, tc.want)
+		if got := rules.CompileGlob(tc.pattern).Match(strings.Split(tc.path, "/")); got != tc.want {
+			t.Errorf("%q on %q: got %v, want %v", tc.pattern, tc.path, got, tc.want)
 		}
 	}
 
-	if rules.ValidateExclude("gen/[a-") == nil {
+	if rules.ValidateGlob("gen/[a-") == nil {
 		t.Error("a malformed pattern must be rejected")
 	}
 
 	for _, pattern := range []string{"../shared/**", "a/../b", "/", "./"} {
-		if rules.ValidateExclude(pattern) == nil {
-			t.Errorf("ValidateExclude(%q) accepted a pattern that can match nothing", pattern)
+		if rules.ValidateGlob(pattern) == nil {
+			t.Errorf("ValidateGlob(%q) accepted a pattern that can match nothing", pattern)
 		}
 	}
 }
@@ -372,10 +361,7 @@ var region = "eu-west-1"
 func Use() string { return Version + region }
 `
 
-	group := rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
-		Use:               true,
-		AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
-	}}
+	group := warn("use-const")
 
 	got := messages(lintFile(t, src, group, Options{}).issues, rules.UseConstID)
 	if strings.Join(got, "|") != `replace variable "region" with a constant` {

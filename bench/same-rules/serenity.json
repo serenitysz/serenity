@@ -1,25 +1,14 @@
 {
   "linter": {
-    "use": true,
+    "preset": "none",
     "rules": {
-      "recommended": false,
-      "imports": {
-        "use": true,
-        "noDotImports": { "severity": "warn" }
-      },
-      "bestPractices": {
-        "use": true,
-        "useContextInFirstParam": { "severity": "warn" },
-        "maxParams": { "severity": "warn", "max": 5 },
-        "noMagicNumbers": { "severity": "warn" },
-        "noDeferInLoop": { "severity": "warn" },
-        "noBareReturns": { "severity": "warn" }
-      },
-      "complexity": {
-        "use": true,
-        "maxFuncLines": { "severity": "warn", "max": 20 }
-      }
+      "max-func-lines": { "severity": "warn", "max": 20 },
+      "max-params": { "severity": "warn", "max": 5 },
+      "no-bare-returns": "warn",
+      "no-defer-in-loop": "warn",
+      "no-dot-imports": "warn",
+      "no-magic-numbers": "warn",
+      "use-context-first": "warn"
     }
-  },
-  "performance": { "use": true, "caching": true }
+  }
 }

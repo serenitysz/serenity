@@ -56,20 +56,23 @@ func (l *Linter) lintTree(p *pkg, i int, fset *token.FileSet, tree *ast.File) {
 	f.suppressions = rules.ParseSuppressions(tree, fset, f.src)
 	f.fixesNothing = l.lintGenerated && ast.IsGenerated(tree)
 
+	active := l.rulesFor(f.path)
 	runner := rules.Runner{
 		File:         tree,
 		Src:          f.src,
 		Declaring:    l.declaring(p, i, tree),
 		Fset:         fset,
-		Cfg:          l.Config,
 		Issues:       &issues,
 		Suppressions: f.suppressions,
-		FixFlags:     l.ActiveRules.fixFlags,
+		FixFlags:     active.fixFlags,
 	}
 
 	var waiting []packageCandidate
-	if l.ActiveRules.NeedsConstAnalysis {
+	if active.set.On(constRule) {
 		runner.ConstCandidates, waiting = fileCandidates(&runner)
+	}
+
+	if l.anyConst {
 		f.importsUnsafe = importsUnsafe(tree)
 
 		if len(p.files) > 1 {
@@ -77,7 +80,7 @@ func (l *Linter) lintTree(p *pkg, i int, fset *token.FileSet, tree *ast.File) {
 		}
 	}
 
-	l.runFile(&runner, tree, l.ActiveRules.ForFile(f.path))
+	l.runFile(&runner, tree, active)
 
 	f.found, f.waiting = nil, withIssue(waiting, issues)
 	if len(f.waiting) > 0 {

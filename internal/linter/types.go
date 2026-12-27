@@ -1,12 +1,14 @@
 package linter
 
 import (
+	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
+// ActiveRules are the rules that check a file, by the kind of node each one looks at.
 type ActiveRules struct {
 	File       []rules.Rule
 	FuncDecl   []rules.Rule
@@ -25,137 +27,48 @@ type ActiveRules struct {
 	AssignStmt []rules.Rule
 	DeferStmt  []rules.Rule
 
-	NeedsConstAnalysis bool
-	// fixFlags has, by rule id, the flag that the config gives to the fixes of a rule. anyFix has
-	// the flags that a fix can have, of any rule.
+	// fixFlags has, by rule id, the flag that the config gives to the fixes of a rule.
 	fixFlags map[uint16]uint8
-	anyFix   uint8
 
-	// root and excludes hold the rules' exclude patterns, matched against paths relative to
-	// root. byMask caches the rule set for each combination of excluded rules.
-	root     string
-	excludes []ruleExclude
-	byMask   *sync.Map
+	// set is what the rules come from. next has, by override, the rules with it on top, once a file
+	// needs them.
+	set  rules.RuleSet
+	next []atomic.Pointer[ActiveRules]
 }
 
-// maskBits is how many rules with exclude patterns a uint64 mask tells apart.
-const maskBits = 64
-
-type ruleExclude struct {
-	rule     rules.Rule
-	patterns []rules.ExcludePattern
+// override is a part of linter.overrides.
+type override struct {
+	files []rules.Glob
+	rules rules.RuleSet
 }
 
-// add registers rule under one node kind, with the paths it must skip.
-func (a *ActiveRules) add(slot *[]rules.Rule, rule rules.Rule, exclude *[]string) {
-	*slot = append(*slot, rule)
-	a.excludeFor(rule, exclude)
+// with returns the rules with those of override i on top.
+func (a *ActiveRules) with(i int, over rules.RuleSet) *ActiveRules {
+	next := a.next[i].Load()
+	if next == nil {
+		// Two files may get here at once. Their rules are the same, so either can stay.
+		next = newActiveRules(a.set.With(over), len(a.next))
+		a.next[i].Store(next)
+	}
+
+	return next
 }
 
-// excludeFor records the paths a registered rule must skip.
-func (a *ActiveRules) excludeFor(rule rules.Rule, exclude *[]string) {
-	if exclude == nil || len(*exclude) == 0 {
-		return
+// rulesFor returns the rules for the file at path: those of every file, with each override that
+// covers it on top, in order.
+func (l *Linter) rulesFor(path string) *ActiveRules {
+	active := l.ActiveRules
+	if len(l.overrides) == 0 {
+		return active
 	}
 
-	// A mask bit per rule: there are far fewer rules than bits.
-	if len(a.excludes) == maskBits {
-		panic("linter: more than 64 rules with exclude patterns")
-	}
+	segments := strings.Split(rules.RelPath(l.Config.Root, path), "/")
 
-	a.excludes = append(a.excludes, ruleExclude{rule: rule, patterns: rules.CompileExcludes(*exclude)})
-
-	if a.byMask == nil {
-		a.byMask = new(sync.Map)
-	}
-}
-
-// The flags of a fix, as a rule reports it.
-const (
-	safeFix   = rules.IssueFixableFlag
-	unsafeFix = rules.IssueUnsafeFixableFlag
-)
-
-// fixFor records that a rule reports fixes with those flags, unless the config sets another.
-func (a *ActiveRules) fixFor(id uint16, flags uint8, setting string) {
-	if setting != "" {
-		flags = rules.FixFlag(setting)
-		a.fixFlags[id] = flags
-	}
-
-	a.anyFix |= flags
-}
-
-// ForFile returns the rules that apply to path: all of them, unless some exclude it.
-func (a *ActiveRules) ForFile(path string) *ActiveRules {
-	if a == nil || len(a.excludes) == 0 {
-		return a
-	}
-
-	file := strings.Split(rules.ExcludePath(a.root, path), "/")
-
-	var mask uint64
-
-	for i, ex := range a.excludes {
-		for _, pattern := range ex.patterns {
-			if pattern.Match(file) {
-				mask |= 1 << i
-				break
-			}
+	for i, over := range l.overrides {
+		if slices.ContainsFunc(over.files, func(g rules.Glob) bool { return g.Match(segments) }) {
+			active = active.with(i, over.rules)
 		}
 	}
 
-	if mask == 0 {
-		return a
-	}
-
-	if cached, ok := a.byMask.Load(mask); ok {
-		return cached.(*ActiveRules)
-	}
-
-	cached, _ := a.byMask.LoadOrStore(mask, a.without(mask))
-
-	return cached.(*ActiveRules)
-}
-
-// without returns a copy of a minus the rules whose bit is set in mask.
-func (a *ActiveRules) without(mask uint64) *ActiveRules {
-	excluded := make(map[rules.Rule]bool, len(a.excludes))
-	for i, ex := range a.excludes {
-		if mask&(1<<i) != 0 {
-			excluded[ex.rule] = true
-		}
-	}
-
-	keep := func(list []rules.Rule) []rules.Rule {
-		out := make([]rules.Rule, 0, len(list))
-		for _, rule := range list {
-			if !excluded[rule] {
-				out = append(out, rule)
-			}
-		}
-
-		return out
-	}
-
-	return &ActiveRules{
-		File:       keep(a.File),
-		FuncDecl:   keep(a.FuncDecl),
-		FuncLit:    keep(a.FuncLit),
-		TypeSpec:   keep(a.TypeSpec),
-		ValueSpec:  keep(a.ValueSpec),
-		Field:      keep(a.Field),
-		ImportSpec: keep(a.ImportSpec),
-		ReturnStmt: keep(a.ReturnStmt),
-		BasicLit:   keep(a.BasicLit),
-		CallExpr:   keep(a.CallExpr),
-		BlockStmt:  keep(a.BlockStmt),
-		BinaryExpr: keep(a.BinaryExpr),
-		ForStmt:    keep(a.ForStmt),
-		RangeStmt:  keep(a.RangeStmt),
-		AssignStmt: keep(a.AssignStmt),
-		DeferStmt:  keep(a.DeferStmt),
-
-		NeedsConstAnalysis: a.NeedsConstAnalysis,
-	}
+	return active
 }
