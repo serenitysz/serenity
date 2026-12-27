@@ -1041,7 +1041,8 @@ jobs:
   It uses the version of your project, from <code>go.mod</code> or from the
   <code>$schema</code> of <code>serenity.json</code>. See its
   <a href="https://github.com/serenitysz/action#inputs">inputs</a> to choose the version,
-  the arguments or the folder.
+  the arguments or the folder. In a project that already has issues,
+  <code>only-new: true</code> reports only those that a pull request adds.
 </p>
 
 <p>
