@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/serenitysz/serenity/internal/changes"
 	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/linter"
@@ -79,21 +80,21 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 		return err
 	}
 
-	options, err := resolveOptions(cmd, opts, cfg)
-	if err != nil {
-		return err
-	}
-
 	if cfg.Linter.Off {
 		render.Warnf("nothing was checked: the config sets linter.use to false")
 
 		targets = nil
 	}
 
+	options, err := resolveOptions(cmd, opts, cfg, targets)
+	if err != nil {
+		return err
+	}
+
 	l := linter.New(cfg, options)
 
 	rep := newReport(failOn)
-	rep.writeMode = opts.Write
+	rep.writeMode, rep.changes = opts.Write, options.Changes
 	docs := newDocuments(rep, outs)
 
 	if err := l.Run(targets, docs.newRenderer); err != nil {
@@ -101,7 +102,7 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 	}
 
 	// The linter lifts the limit when fixes can rewrite files; report against the one it used.
-	rep.suppressed, rep.fixPasses = l.Suppressed(), l.FixPasses()
+	rep.suppressed, rep.fixPasses, rep.changedFiles = l.Suppressed(), l.FixPasses(), l.ChangedFiles()
 	rep.limitReached = l.MaxIssues > 0 && rep.total >= l.MaxIssues
 
 	if err := docs.close(); err != nil {
@@ -139,9 +140,11 @@ func resolveFailOn(flag string, cfg *rules.Config) (rules.FailOn, error) {
 	return failOn, nil
 }
 
-// resolveOptions returns the options of the run. The limits of the flags come before those of the
-// config.
-func resolveOptions(cmd *cobra.Command, opts *CheckOptions, cfg *rules.Config) (linter.Options, error) {
+// resolveOptions returns the options of a run over targets. The limits of the flags come before those
+// of the config.
+func resolveOptions(
+	cmd *cobra.Command, opts *CheckOptions, cfg *rules.Config, targets []string,
+) (linter.Options, error) {
 	maxIssues, err := cmd.Flags().GetInt("max-issues")
 	if err != nil {
 		return linter.Options{}, exception.InternalError("could not read --max-issues: %w", err)
@@ -156,7 +159,30 @@ func resolveOptions(cmd *cobra.Command, opts *CheckOptions, cfg *rules.Config) (
 		maxFileSize = cfg.Files.MaxSize
 	}
 
-	return linter.Options{Write: opts.Write, Unsafe: opts.Unsafe, MaxIssues: maxIssues, MaxFileSize: maxFileSize}, nil
+	set, err := findChanges(cmd, opts, cfg, targets)
+
+	return linter.Options{
+		Write: opts.Write, Unsafe: opts.Unsafe, MaxIssues: maxIssues, MaxFileSize: maxFileSize, Changes: set,
+	}, err
+}
+
+// findChanges returns the changes that the run is about, nil when it is about all the code.
+func findChanges(cmd *cobra.Command, opts *CheckOptions, cfg *rules.Config, targets []string) (*changes.Set, error) {
+	since := opts.Since
+
+	switch {
+	case len(targets) == 0 || !opts.Changed && !cmd.Flags().Changed("since"):
+		return nil, nil
+	case cmd.Flags().Changed("since") && since == "":
+		return nil, exception.WithHint(
+			exception.CommandError("--since is empty"),
+			"name a branch or a commit, such as --since origin/main; a variable that is not set gives an empty one",
+		)
+	case since == "":
+		since = cfg.Git.Base
+	}
+
+	return changes.Find(targets, since)
 }
 
 // ResolveTargets turns the command's arguments into absolute paths to lint: it accepts Go

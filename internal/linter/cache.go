@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	// v13: issues have the edits of their fix.
-	cacheSchemaVersion = "v13"
+	// v14: files tell whether their issues depend on the package.
+	cacheSchemaVersion = "v14"
 	cacheHashSize      = sha256.Size
 	// racyWindow is how long before a run a file must have last changed for the run to store
 	// its stamps, like git's racy index entries: another change within the same clock tick
@@ -69,8 +69,9 @@ type packageInput struct {
 	FastPathSupported  bool
 	Src                []byte
 	Hash               [cacheHashSize]byte
-	Issues             int // how many the cache holds for the file
-	Suppressed         int // how many more its comments suppress
+	Issues             int  // how many the cache holds for the file
+	Suppressed         int  // how many more its comments suppress
+	Depends            bool // on the rest of the package, for its issues
 }
 
 // errCacheDamaged is what reading an entry that is not whole gives.
@@ -319,7 +320,7 @@ func (c *cacheStore) save(key string, inputs []packageInput, issues [][]rules.Is
 			buf = binary.AppendUvarint(buf, uint64(issue.Line-line))
 			buf = binary.AppendUvarint(buf, uint64(issue.Column))
 			buf = binary.AppendUvarint(buf, uint64(issue.ID))
-			buf = append(buf, issue.Flags, byte(issue.Severity))
+			buf = append(buf, issue.Flags&^rules.IssueOldFlag, byte(issue.Severity))
 			buf = binary.AppendUvarint(buf, uint64(issue.ArgInt1))
 			buf = binary.AppendUvarint(buf, uint64(issue.ArgInt2))
 			buf = binary.AppendUvarint(buf, uint64(issue.EndColumn))
@@ -430,11 +431,12 @@ func (c *cacheStore) encodeInputs(inputs []packageInput, others *otherFiles, iss
 	buf = c.appendInputs(buf, inputs)
 
 	// None at all is not the same as not having looked: one may appear.
+	buf = appendBool(buf, others != nil)
 	if others == nil {
-		return append(buf, 0)
+		return buf
 	}
 
-	return c.appendInputs(append(buf, 1), others.inputs)
+	return c.appendInputs(buf, others.inputs)
 }
 
 func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {
@@ -458,6 +460,7 @@ func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {
 		buf = append(buf, input.Hash[:]...)
 		buf = binary.AppendUvarint(buf, uint64(input.Issues))
 		buf = binary.AppendUvarint(buf, uint64(input.Suppressed))
+		buf = appendBool(buf, input.Depends)
 	}
 
 	return buf
@@ -502,6 +505,7 @@ func (d *cacheDecoder) takeInput() packageInput {
 		Hash:               d.takeHash(),
 		Issues:             int(d.takeUvarint()),
 		Suppressed:         int(d.takeUvarint()),
+		Depends:            d.takeByte() != 0,
 	}
 }
 
@@ -513,7 +517,7 @@ func checkCachedInput(input, cached *packageInput) bool {
 		return false
 	}
 
-	input.Issues, input.Suppressed = cached.Issues, cached.Suppressed
+	input.Issues, input.Suppressed, input.Depends = cached.Issues, cached.Suppressed, cached.Depends
 
 	if input.FastPathSupported && matchesFastPath(input, cached) {
 		input.Hash = cached.Hash
@@ -546,6 +550,14 @@ func (d *cacheDecoder) takeIssue(issues *[]rules.Issue, path string, line uint32
 	}
 
 	return line
+}
+
+func appendBool(dst []byte, value bool) []byte {
+	if value {
+		return append(dst, 1)
+	}
+
+	return append(dst, 0)
 }
 
 func appendString(dst []byte, value string) []byte {

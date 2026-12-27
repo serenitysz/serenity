@@ -77,6 +77,7 @@ func TestRunPretty(t *testing.T) {
 			"  files.generated        default           skip\n" +
 			"  issues.max             default           20\n" +
 			"  issues.failOn          default           warn\n" +
+			"  git.base               default           the default branch of origin\n" +
 			"  cache                  default           on\n\n" +
 			"  max-params             serenity.json:6   warn   max 6\n" +
 			"  no-restricted-imports  serenity.json:8   info   packages log, unsafe • fix none\n" +

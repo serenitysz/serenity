@@ -519,6 +519,21 @@
       },
       "type": "object"
     },
+    "git": {
+      "additionalProperties": false,
+      "description": "How serenity check --changed uses git.",
+      "properties": {
+        "use": {
+          "const": false,
+          "description": "Set it to false to ignore this block."
+        },
+        "base": {
+          "description": "The branch that --changed compares with, such as \"origin/develop\". Without it, that is the default branch of origin.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "cache": {
       "additionalProperties": false,
       "description": "The results that Serenity keeps between runs.",

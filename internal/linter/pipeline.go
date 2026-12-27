@@ -44,19 +44,27 @@ func (l *Linter) openPackage(
 		return p, nil
 	}
 
-	if !l.mutating || !slices.ContainsFunc(issues, l.fixes) {
+	fixes := l.mutating && slices.ContainsFunc(issues, l.fixes)
+
+	if !fixes && (l.changes == nil || len(issues) == 0) {
 		first.addAll(issues)
 		return nil, &cachedIssues{issues: issues, suppressed: suppressedIn(inputs)}
 	}
 
+	switch {
+	case !fixes:
+		p.inputs = nil // the cache has the package already
+	case !sameText(inputs):
+		return p, nil
+	}
+
 	// The fixes are for these issues, so the files are not linted to find them again. Those of a file
 	// without fixes stay as they are: no fix changes how a variable of another file is used.
-	if sameText(inputs) {
-		p.known, p.others = true, others
+	p.known, p.others = true, others
 
-		for i, issues := range issuesByFile(files, issues) {
-			p.files[i].issues, p.files[i].suppressed = slices.Clone(issues), inputs[i].Suppressed
-		}
+	for i, issues := range issuesByFile(files, issues) {
+		f := p.files[i]
+		f.issues, f.suppressed, f.depends = slices.Clone(issues), inputs[i].Suppressed, inputs[i].Depends
 	}
 
 	return p, nil
@@ -78,6 +86,7 @@ func sameText(inputs []packageInput) bool {
 // it in the cache.
 func (l *Linter) closePackage(p *pkg) error {
 	l.settle(p)
+	l.markOld(p)
 
 	if l.mutating {
 		if err := l.applyFixes(p); err != nil {
@@ -90,7 +99,7 @@ func (l *Linter) closePackage(p *pkg) error {
 
 		for i, f := range p.files {
 			perFile[i] = f.issues
-			p.inputs[i].Suppressed = f.suppressed
+			p.inputs[i].Suppressed, p.inputs[i].Depends = f.suppressed, f.depends
 		}
 
 		l.Cache.save(p.job.path, p.inputs, perFile, p.others)
@@ -100,7 +109,7 @@ func (l *Linter) closePackage(p *pkg) error {
 }
 
 // fixedAndLeft returns the issues that fixes solved, where they were found, and those that are
-// left, in output order.
+// left, in output order, without the old ones.
 func (p *pkg) fixedAndLeft() []rules.Issue {
 	var issues []rules.Issue
 
@@ -111,7 +120,11 @@ func (p *pkg) fixedAndLeft() []rules.Issue {
 			issues = append(issues, f.fix.issues...)
 		}
 
-		issues = append(issues, f.issues...)
+		for _, issue := range f.issues {
+			if issue.Flags&rules.IssueOldFlag == 0 {
+				issues = append(issues, issue)
+			}
+		}
 
 		if f.fix != nil {
 			rules.SortByPosition(issues[start:])

@@ -114,6 +114,9 @@ serenity check --write ./...
 
 # Apply safe fixes and explicitly allowed unsafe fixes.
 serenity check --write --unsafe ./...
+
+# Report only the issues that this branch adds.
+serenity check --changed
 ```
 
 <div align="center">
@@ -218,6 +221,16 @@ serenity config internal/api/handler.go
     <td>Enable additional diagnostics where supported.</td>
   </tr>
   <tr>
+    <td><code>--changed</code></td>
+    <td>check</td>
+    <td>Report only the issues that this branch adds. See <a href="#changed">Only new issues</a>.</td>
+  </tr>
+  <tr>
+    <td><code>--since ref</code></td>
+    <td>check</td>
+    <td>Same as <code>--changed</code>, compared with another branch or commit.</td>
+  </tr>
+  <tr>
     <td><code>--max-issues n</code></td>
     <td>check</td>
     <td>Report only the first <code>n</code> issues, by path and then by position. <code>0</code> means unlimited. The default is <code>issues.max</code>.</td>
@@ -253,6 +266,41 @@ serenity config internal/api/handler.go
     <td>Use at most <code>n</code> threads instead of one for each CPU.</td>
   </tr>
 </table>
+
+<h3 id="changed">Only new issues</h3>
+
+<p>
+  In a project that already has issues, <code>--changed</code> reports only those
+  that your branch adds, and only they make the command fail. It compares the files
+  as they are now, with the work not committed yet and the files that git does not
+  track, with the commit where the branch left the default branch of
+  <code>origin</code>, or <code>git.base</code>.
+</p>
+
+</div>
+
+```sh
+# What the branch adds.
+serenity check --changed
+
+# Against another branch, or only the work not committed yet.
+serenity check --since origin/develop
+serenity check --since HEAD
+
+# Fix the new issues and leave the old ones alone.
+serenity check --changed --write
+```
+
+<div align="center">
+
+<p>
+  An issue is new when the package did not have it before. A function that passes
+  its limit counts, even when the line that is reported did not change, and one that
+  was over it already does not, even when that line did. Code that moves inside its
+  package, or that gets another indentation, brings nothing new. When git cannot tell,
+  such as in a shallow clone without that commit, the command exits with
+  <code>2</code> and says what to do.
+</p>
 
 <h2 id="output">Output</h2>
 
@@ -345,8 +393,10 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   where the problem ends. <code>source</code> is the line's text, left out for
   lines over 1 KiB. <code>limitReached</code> means <code>--max-issues</code>
   may have cut the list. <code>fixPasses</code>, how many passes the fixes
-  took, appears when something was fixed. <code>version</code> changes only when a field changes
-  meaning or goes away.
+  took, appears when something was fixed. With <code>--changed</code> or
+  <code>--since</code>, <code>changes</code> has the name and the commit that the code
+  was compared with, and how many changed <code>files</code> were checked.
+  <code>version</code> changes only when a field changes meaning or goes away.
 </p>
 
 </div>
@@ -389,7 +439,8 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   <code>-f concise</code> to save tokens), read <code>summary.failed</code> or
   the exit code, apply safe fixes with <code>serenity check --write ./...</code>,
   and edit the rest using <code>path</code>, <code>line</code> and
-  <code>source</code>. Each diagnostic links its rule's documentation in
+  <code>source</code>. With <code>--changed</code>, they only get the issues of their
+  own work, and not those that the project already had. Each diagnostic links its rule's documentation in
   <code>docs</code>, and <code>serenity explain -f json &lt;rule&gt;</code> has what
   they need to know of it without the network.
 </p>
@@ -493,6 +544,11 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
     <td><code>issues.failOn</code></td>
     <td><code>"warn"</code></td>
     <td>The lowest severity that makes <code>serenity check</code> exit with <code>1</code>: <code>"error"</code>, <code>"warn"</code>, <code>"info"</code> or <code>"never"</code>.</td>
+  </tr>
+  <tr>
+    <td><code>git.base</code></td>
+    <td></td>
+    <td>The branch that <code>--changed</code> compares with, such as <code>"origin/develop"</code>. Without it, that is the default branch of <code>origin</code>.</td>
   </tr>
   <tr>
     <td><code>cache.use</code></td>

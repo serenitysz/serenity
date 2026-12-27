@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"sync/atomic"
 
+	"github.com/serenitysz/serenity/internal/changes"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
@@ -32,6 +33,10 @@ type Linter struct {
 	mutating bool
 	// lintGenerated lints generated files instead of skipping them.
 	lintGenerated bool
+	// changes are those that the run is about, nil when it is about all the code.
+	changes *changes.Set
+	// changed counts the files with changes that the last Run linted.
+	changed atomic.Int64
 }
 
 // Suppressed is how many issues comments suppressed in the last Run. A run that reaches its limit
@@ -41,6 +46,10 @@ func (l *Linter) Suppressed() int { return int(l.suppressed.Load()) }
 // FixPasses is how many times the last Run fixed the package that took the most, 0 when it fixed
 // none.
 func (l *Linter) FixPasses() int { return int(l.passes.Load()) }
+
+// ChangedFiles is how many files with changes the last Run linted, when it was about changes. A run
+// that reaches its limit does not get to all of them.
+func (l *Linter) ChangedFiles() int { return int(l.changed.Load()) }
 
 // constRule is the rule that looks at the whole package.
 var constRule = rules.GetRuleName(rules.UseConstID)
@@ -55,6 +64,8 @@ type Options struct {
 	MaxIssues int
 	// MaxFileSize skips larger files; 0 means no limit.
 	MaxFileSize int64
+	// Changes leaves out the issues that the code had before them, unless it is nil.
+	Changes *changes.Set
 }
 
 func New(config *rules.Config, opts Options) *Linter {
@@ -72,6 +83,7 @@ func New(config *rules.Config, opts Options) *Linter {
 
 		exclude:       rules.CompileGlobs(config.Files.Exclude),
 		lintGenerated: config.Files.Generated == rules.GeneratedLint,
+		changes:       opts.Changes,
 	}
 
 	// The defaults fill in what a config that was not read from a file leaves out.

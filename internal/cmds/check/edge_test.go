@@ -44,10 +44,17 @@ func writeFile(t *testing.T, path, content string) {
 // runCheck runs the check command in dir and returns stdout, stderr and the error.
 func runCheck(t *testing.T, dir string, opts *CheckOptions, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
+
 	chdir(t, dir)
 
 	cmd := &cobra.Command{}
 	cmd.Flags().Int("max-issues", 0, "")
+
+	return runCommand(t, cmd, opts, args...)
+}
+
+func runCommand(t *testing.T, cmd *cobra.Command, opts *CheckOptions, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
 
 	outR, outW, _ := os.Pipe()
 	errR, errW, _ := os.Pipe()

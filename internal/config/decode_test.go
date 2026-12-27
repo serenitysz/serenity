@@ -36,7 +36,7 @@ func TestReadReportsProblems(t *testing.T) {
 		"another option":     {inRules(`"max-params":{"pattern":"a"}`), `unknown key "pattern"; the keys here are "use", "severity", "fix", "max"`, ""},
 		"typo in an option":  {inRules(`"no-magic-numbers":{"sevrity":"warn"}`), `did you mean "severity"?`, "severity"},
 		"exclude of a rule":  {inRules(`"no-magic-numbers":{"exclude":["a"]}`), `unknown key "exclude"; to change a rule for some files, use linter.overrides`, ""},
-		"nothing close":      {`{"plugins":[1,{"a":"}"}]}`, `unknown key "plugins"; the keys here are "$schema", "linter", "files", "issues", "cache"`, ""},
+		"nothing close":      {`{"plugins":[1,{"a":"}"}]}`, `unknown key "plugins"; the keys here are "$schema", "linter", "files", "issues", "git", "cache"`, ""},
 		"in many objects":    {`{"use":false}`, `unknown key "use"; the keys here are`, ""},
 		"field without key":  {`{"-":true}`, `unknown key "-"`, ""},
 		"use":                {`{"cache":{"use":true}}`, `cache.use can only be false: what the config has is on, so delete this key`, ""},

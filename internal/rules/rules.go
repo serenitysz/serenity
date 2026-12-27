@@ -277,6 +277,8 @@ const (
 	IssueFixedFlags
 	IssueFixableFlag
 	IssueUnsafeFixableFlag
+	// IssueOldFlag marks an issue that was there before the changes that a run is about.
+	IssueOldFlag
 )
 
 // The ids are in the output, so they never change: a blank one belonged to a rule that is gone.

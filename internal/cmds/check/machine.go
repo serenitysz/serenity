@@ -279,6 +279,17 @@ func jsonFormat(r *report) format {
 			buf = append(buf, `,"limitReached":`...)
 			buf = strconv.AppendBool(buf, r.limitReached)
 
+			if r.changes != nil {
+				buf = appendJSONString(append(buf, `,"changes":{"since":`...), r.changes.Since)
+				buf = appendJSONString(append(buf, `,"commit":`...), r.changes.Commit)
+
+				if !r.limitReached { // it did not look at them all
+					buf = appendJSONIntField(buf, "files", r.changedFiles)
+				}
+
+				buf = append(buf, '}')
+			}
+
 			return append(buf, "}}\n"...)
 		},
 	}

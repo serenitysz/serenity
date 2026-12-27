@@ -21,6 +21,7 @@ type Config struct {
 	Linter LinterConfig `json:"linter" doc:"The rules that run, and where."`
 	Files  FilesConfig  `json:"files" doc:"The files that are checked."`
 	Issues IssuesConfig `json:"issues" doc:"What a run does with the issues that it finds."`
+	Git    GitConfig    `json:"git,omitzero" doc:"How serenity check --changed uses git."`
 	Cache  CacheConfig  `json:"cache,omitzero" doc:"The results that Serenity keeps between runs."`
 
 	// Root is the directory of the config file, which the globs are relative to. It is empty
@@ -63,6 +64,12 @@ type IssuesConfig struct {
 	Off    Off    `json:"use,omitempty" doc:"Set it to false to ignore this block."`
 	Max    uint16 `json:"max" doc:"The most issues that a run reports. 0 means no limit."`
 	FailOn string `json:"failOn,omitempty" enum:"error,warn,info,never" doc:"The lowest severity that makes serenity check exit with 1."`
+}
+
+// GitConfig says what a run about changes compares the code with.
+type GitConfig struct {
+	Off  Off    `json:"use,omitempty" doc:"Set it to false to ignore this block."`
+	Base string `json:"base,omitempty" doc:"The branch that --changed compares with, such as \"origin/develop\". Without it, that is the default branch of origin."`
 }
 
 // CacheConfig has only its use key: a run keeps its results unless it is false.
