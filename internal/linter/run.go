@@ -118,6 +118,7 @@ func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 	l.Cache.open()
 	l.suppressed.Store(0)
 	l.passes.Store(0)
+	l.changed.Store(0)
 
 	workers := max(l.Workers, 1)
 	r := l.newRun(workers, l.MaxIssues)
@@ -179,8 +180,8 @@ func (r *run) sendTargets(targets []string, dirs []bool) {
 	for i, target := range targets {
 		if dirs[i] {
 			r.walk(target, true)
-		} else if job := newPackageJob(target, []string{target}); !r.first.excludes(target) {
-			r.send(job, 0)
+		} else if !r.first.excludes(target) && r.l.changes.Has(target) {
+			r.send(newPackageJob(target, []string{target}), 0)
 		}
 	}
 }
@@ -280,7 +281,19 @@ func (w *worker) lint(job *packageJob) (cached bool) {
 
 	job.chunks = make([][]chunk, len(job.files))
 
-	p, hit := l.openPackage(job, files, r.first, w.scratch[:0])
+	first := r.first
+
+	if l.changes != nil {
+		first = nil // it is about the issues to show, which finish knows
+
+		for _, path := range files {
+			if l.changes.Has(path) {
+				l.changed.Add(1)
+			}
+		}
+	}
+
+	p, hit := l.openPackage(job, files, first, w.scratch[:0])
 
 	switch {
 	case hit != nil:
@@ -320,7 +333,7 @@ func (w *worker) lintFiles(p *pkg) {
 
 		w.run.l.lintFile(p, i)
 
-		if f := p.files[i]; len(f.waiting) == 0 && !w.run.l.mutating {
+		if f := p.files[i]; len(f.waiting) == 0 && !w.run.l.needsWhole() {
 			w.renderFile(p.job, f)
 		}
 
@@ -339,8 +352,10 @@ func (w *worker) finish(p *pkg) {
 	case err != nil:
 		render.Warnf("%s  %s", p.job.path, exception.Message(err))
 		clear(p.job.chunks)
-	case l.mutating:
-		w.renderAll(p.job, p.fixedAndLeft())
+	case l.needsWhole():
+		issues := p.fixedAndLeft()
+		w.run.first.addAll(issues)
+		w.renderAll(p.job, issues)
 	default:
 		for _, f := range p.files {
 			p.job.issues += len(f.issues)
@@ -357,6 +372,10 @@ func (w *worker) finish(p *pkg) {
 
 	w.end(p.job)
 }
+
+// needsWhole reports whether only a whole package tells which issues to show: fixes change them, and
+// the old ones of a run about changes come out.
+func (l *Linter) needsWhole() bool { return l.mutating || l.changes != nil }
 
 // end marks a job as done.
 func (w *worker) end(job *packageJob) {
@@ -557,9 +576,10 @@ func newPackageJob(path string, files []string) *packageJob {
 }
 
 // walk sends the packages under dir in output order. It skips a directory it cannot read, one
-// the issue limit or files.exclude rules out, and, below the target, other modules.
+// the issue limit, files.exclude or a run about changes rules out, and, below the target, other
+// modules.
 func (r *run) walk(dir string, target bool) {
-	if r.first.excludesDir(dir) || r.l.skipsDir(dir) {
+	if r.first.excludesDir(dir) || r.l.skipsDir(dir) || !r.l.changes.Below(dir) {
 		return
 	}
 
@@ -573,7 +593,7 @@ func (r *run) walk(dir string, target bool) {
 	for _, item := range items {
 		if item.subdir != "" {
 			r.walk(item.subdir, false)
-		} else {
+		} else if r.l.changes.In(dir) {
 			r.send(job, item.segment)
 		}
 	}

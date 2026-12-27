@@ -53,6 +53,10 @@ func resolve(cfg *rules.Config) *rules.Config {
 		cfg.Issues = base().Issues
 	}
 
+	if cfg.Git.Off {
+		cfg.Git = base().Git
+	}
+
 	cfg.Linter.Rules = PresetRules(cfg.Linter.Preset).With(cfg.Linter.Rules)
 
 	return cfg

@@ -101,6 +101,7 @@ func (l *Linter) fixPass(p *pkg, changed []int) error {
 	each(func(k int) { l.lintTree(p, changed[k], parsed[k].fset, parsed[k].tree) })
 
 	l.settle(p)
+	l.markOld(p)
 
 	return nil
 }
@@ -159,7 +160,7 @@ func (p *pkg) writeFixes() error {
 
 // fixes reports whether this run fixes issue.
 func (l *Linter) fixes(issue rules.Issue) bool {
-	return issue.IsFixable() && (l.Unsafe || !issue.RequiresUnsafeFix())
+	return issue.IsFixable() && issue.Flags&rules.IssueOldFlag == 0 && (l.Unsafe || !issue.RequiresUnsafeFix())
 }
 
 // parsedFile is a file ready to be linted.

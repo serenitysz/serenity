@@ -38,7 +38,8 @@ func (a *answer) Print(s render.Screen) {
 
 	if a.file == "" {
 		for _, key := range []string{
-			"linter.preset", "files.exclude", "files.maxSize", "files.generated", "issues.max", "issues.failOn", "cache",
+			"linter.preset", "files.exclude", "files.maxSize", "files.generated", "issues.max", "issues.failOn",
+			"git.base", "cache",
 		} {
 			rows = append(rows, a.setting(s, key))
 		}
@@ -87,7 +88,7 @@ func (a *answer) setting(s render.Screen, key string) []render.Cell {
 	block, _, _ := strings.Cut(key, ".")
 	where := cmp.Or(a.at(key), "default")
 
-	if a.lines[block+".use"] > 0 && (block == "files" || block == "issues") {
+	if a.lines[block+".use"] > 0 && (block == "files" || block == "issues" || block == "git") {
 		where = "default" // what a block that is off has does not count
 	}
 
@@ -118,6 +119,8 @@ func (a *answer) value(key string) string {
 		return limit(int64(a.Issues.Max))
 	case "issues.failOn":
 		return a.Issues.FailOn
+	case "git.base":
+		return cmp.Or(a.Git.Base, "the default branch of origin")
 	case "cache":
 		return map[bool]string{false: "on", true: "off"}[bool(a.Cache.Off)]
 	}

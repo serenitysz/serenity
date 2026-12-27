@@ -25,6 +25,8 @@ Exit codes:
   3  internal error`,
 		Example: `  serenity check ./...
   serenity check --write ./...
+  serenity check --changed                         # only the issues that this branch adds
+  serenity check --since HEAD                      # only the issues of the work not committed yet
   serenity check -f json ./...                     # one JSON document for scripts and agents
   serenity check -f concise ./...                  # one line per issue
   serenity check -f markdown=report.md ./...       # a table for a comment or a wiki
@@ -47,6 +49,10 @@ Exit codes:
 
 	cmd.Flags().Int("max-issues", 0,
 		"Most issues to report, 0 for no limit (default 20, all in GitHub Actions, or issues.max)")
+	cmd.Flags().BoolVar(&opts.Changed, "changed", false,
+		"Report only the issues that this branch adds, compared with the default one of origin or git.base")
+	cmd.Flags().StringVar(&opts.Since, "since", "",
+		"Same as --changed, compared with another branch or commit, such as origin/develop or HEAD")
 	cmd.Flags().BoolVarP(&opts.Unsafe, "unsafe", "u", false, "Apply unsafe fixes (requires --write)")
 	cmd.Flags().BoolVarP(&opts.Write, "write", "w", false, "Write changes to files")
 	cmd.Flags().Int64VarP(&opts.MaxFileSize, "max-file-size", "m", 0,

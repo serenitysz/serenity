@@ -84,6 +84,7 @@ func (l *Linter) lintTree(p *pkg, i int, fset *token.FileSet, tree *ast.File) {
 
 	f.found, f.waiting = nil, withIssue(waiting, issues)
 	if len(f.waiting) > 0 {
+		f.depends = true
 		f.found = slices.Clone(issues)
 	} else {
 		f.settle(issues)

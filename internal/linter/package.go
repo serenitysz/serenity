@@ -32,6 +32,10 @@ type pkg struct {
 
 	// others are the files, not of the run, that the issues depend on. Nil when they do not.
 	others *otherFiles
+	// added are the files of the folder that the package did not have yet, when it is an old version.
+	added []string
+	// before is where the package had issues before the changes, nil until markOld needs it.
+	before []spot
 
 	next, left atomic.Int64 // the file to lint next, and how many are not done
 }
@@ -42,8 +46,8 @@ type file struct {
 	index int // in the files of the job, some of which the run may leave out
 
 	reading sync.Once
-	src     []byte
-	err     error // it could not be read
+	src     []byte // set before it is read when the text is not the one on the disk
+	err     error  // it could not be read
 	// generated is set for a generated file that the run does not lint.
 	generated bool
 
@@ -57,9 +61,11 @@ type file struct {
 	suppressed int
 	// broken is set when it could not be read or does not parse, and skipped when the limit of the
 	// run leaves it out.
-	broken       bool
-	skipped      bool
-	linted       bool
+	broken  bool
+	skipped bool
+	linted  bool
+	// depends is set when a rule looked at the rest of the package for its issues.
+	depends      bool
 	lines        []int // the offset of the start of each line
 	suppressions *rules.Suppressions
 	fixesNothing bool // no fix is offered: it is a generated file
@@ -100,10 +106,12 @@ func (l *Linter) read(p *pkg, i int) bool {
 	f := p.files[i]
 
 	f.reading.Do(func() {
-		if p.inputs != nil {
+		switch {
+		case f.src != nil:
+		case p.inputs != nil:
 			f.err = loadSourceIntoInput(&p.inputs[i])
 			f.src = p.inputs[i].Src
-		} else {
+		default:
 			f.src, f.err = readfile.Into(nil, f.path)
 		}
 
@@ -139,6 +147,8 @@ func (l *Linter) declaring(p *pkg, own int, tree *ast.File) func(name string) it
 			if !yield(tree) {
 				return
 			}
+
+			p.files[own].depends = true
 
 			for i, f := range p.files {
 				if i == own || !l.read(p, i) || !mayDeclare(f.src, []byte(name)) {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/render"
+	"github.com/serenitysz/serenity/internal/version"
 )
 
 // footer is the summary the pretty format prints after the issues.
@@ -18,7 +19,8 @@ func (r *report) footer() string {
 		details += fmt.Sprintf("; %d suppressed", n)
 	}
 
-	text := fmt.Sprintf("%s found (%s)", pluralize(r.total, "issue"), details)
+	noun, since := r.about()
+	text := fmt.Sprintf("%s found%s (%s)", pluralize(r.total, noun), since, details)
 
 	if fixes := r.fixes(); fixes != "" {
 		text += ", " + fixes
@@ -29,6 +31,21 @@ func (r *report) footer() string {
 	}
 
 	return text
+}
+
+// about returns what the issues of the run are called, and since when they are there: "new issue" and
+// " since origin/main" in a run about changes.
+func (r *report) about() (noun, since string) {
+	if r.changes == nil {
+		return "issue", ""
+	}
+
+	since = r.changes.Since
+	if len(since) == len(r.changes.Commit) && strings.Trim(since, "0123456789abcdef") == "" {
+		since = version.ShortCommit(since)
+	}
+
+	return "new issue", " since " + since
 }
 
 // limit says that the run stopped at its limit, or nothing. Only a run without a limit can tell how
@@ -79,10 +96,6 @@ func (r *report) describe() string {
 		parts = append(parts, pluralize(r.infos, "info diagnostic"))
 	}
 
-	if len(parts) == 0 {
-		return "no issues"
-	}
-
 	return joinSummaryParts(parts)
 }
 
@@ -95,6 +108,16 @@ func (r *report) finish(outs []*output) error {
 	switch {
 	case onStderr && !r.failed() && r.total > 0:
 		writeFooter(os.Stderr, r.footer(), false)
+	case onStderr && r.changes != nil && r.total == 0:
+		// Without a word, a run that compared with the wrong branch would look the same.
+		_, since := r.about()
+		text := "No changed Go files to check" + since
+
+		if r.changedFiles > 0 {
+			text = "No new issues in " + pluralize(r.changedFiles, "changed file") + since
+		}
+
+		fmt.Fprintln(os.Stderr, render.Paint(text, render.Green, false))
 	case !onStderr && r.limitReached && slices.ContainsFunc(outs, isConcise):
 		// concise has only issues, so nothing else tells that there can be more.
 		writeFooter(os.Stderr, r.limit(), false)

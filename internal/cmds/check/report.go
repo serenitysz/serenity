@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/serenitysz/serenity/internal/changes"
 	"github.com/serenitysz/serenity/internal/linter"
 	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/rules"
@@ -27,13 +28,17 @@ type report struct {
 	limitReached bool
 	suppressed   int // see suppressedTotal
 	fixPasses    int // how many times it fixed the package that took the most
+	// changes are those that the run is about, nil when it is about all the code, and changedFiles is how
+	// many files it linted because of them.
+	changes      *changes.Set
+	changedFiles int
 	counts
 }
 
-// suppressedTotal returns how many issues comments suppress. ok is false in a run that reached its
-// limit, which did not look at every file.
+// suppressedTotal returns how many issues comments suppress. ok is false in a run that did not look
+// at every file: one that reached its limit, or that is about changes.
 func (r *report) suppressedTotal() (n int, ok bool) {
-	return r.suppressed, !r.limitReached
+	return r.suppressed, !r.limitReached && r.changes == nil
 }
 
 // counts sums up issues.
