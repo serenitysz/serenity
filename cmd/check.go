@@ -44,10 +44,11 @@ Exit codes:
 		},
 	}
 
-	cmd.Flags().Int("max-issues", 0, "Maximum number of issues")
+	cmd.Flags().Int("max-issues", 0, "Most issues to report, 0 for no limit (default 20, or issues.max)")
 	cmd.Flags().BoolVarP(&opts.Unsafe, "unsafe", "u", false, "Apply unsafe fixes (requires --write)")
 	cmd.Flags().BoolVarP(&opts.Write, "write", "w", false, "Write changes to files")
-	cmd.Flags().Int64VarP(&opts.MaxFileSize, "max-file-size", "m", 0, "Maximum file size")
+	cmd.Flags().Int64VarP(&opts.MaxFileSize, "max-file-size", "m", 0,
+		"Skip files with more bytes, 0 for no limit (default 0, or files.maxSize)")
 	cmd.Flags().StringArrayVarP(&opts.Formats, "format", "f", nil,
 		"Output format: pretty (default, stderr), concise, json, sarif or github (stdout).\n"+
 			"Add =<file> to write to a file. Repeat to emit several, e.g. -f github -f sarif=serenity.sarif.\n"+

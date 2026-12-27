@@ -1,9 +1,13 @@
 package config
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -25,8 +29,6 @@ const newFile = `{
 	}
 }
 `
-
-const schemaURL = version.DocsURL + "schema.json"
 
 // removedNames are the names of the formats that Serenity used to read.
 var removedNames = [...]string{"serenity.yaml", "serenity.yml", "serenity.toml"}
@@ -102,6 +104,23 @@ func InDir(dir string) (string, error) {
 	return path, nil
 }
 
+// OtherInDir returns the config file in the folder of path that a second one, at path, would leave
+// Serenity with two of, or "". One with a name of its own is only read by --config, so it can stay
+// next to any.
+func OtherInDir(path string) (string, error) {
+	name := filepath.Base(path)
+	if name != jsonName && name != jsoncName {
+		return "", nil
+	}
+
+	existing, err := InDir(filepath.Dir(path))
+	if filepath.Base(existing) == name {
+		existing = ""
+	}
+
+	return existing, err
+}
+
 // IsConfigFile reports whether path is an existing file with the name of a config, in a format
 // that Serenity reads or used to read.
 func IsConfigFile(path string) bool {
@@ -141,21 +160,47 @@ func CheckFormat(path string) error {
 func removedFormatError(path string) error {
 	return exception.WithHint(
 		exception.ConfigError("config file %q is not JSON, the only format Serenity reads", path),
-		"convert it to "+jsonName+", which can have comments; its schema is "+schemaURL,
+		"convert it to "+jsonName+", which can have comments; its schema is "+version.SchemaURL(version.Published()),
 	)
 }
 
-// Create writes a config file with a preset.
+// Create writes a config file with a preset, and the schema of this Serenity.
 func Create(path, preset string) error {
 	if err := CheckFormat(path); err != nil {
 		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
-	if err := os.WriteFile(path, fmt.Appendf(nil, newFile, schemaURL, preset), 0o644); err != nil {
+	data := fmt.Appendf(nil, newFile, version.SchemaURL(version.Published()), preset)
+	if err := os.WriteFile(path, data, 0o644); errors.Is(err, fs.ErrNotExist) {
+		return exception.CommandError("the folder %q does not exist", filepath.Dir(path))
+	} else if err != nil {
 		return exception.InternalError("could not write config file %q: %w", path, err)
 	}
 
 	return nil
+}
+
+// SchemaNotice says which line of the config at path names the schema of another version than
+// wanted, and what to put there. It is "" when none does.
+func SchemaNotice(path, wanted string) string {
+	data, err := os.ReadFile(path)
+	if err != nil || wanted == "" {
+		return ""
+	}
+
+	blankComments(data)
+
+	key := regexp.MustCompile(`"\$schema"\s*:\s*"` + regexp.QuoteMeta(version.DocsURL) + `v([^/"]+)/schema\.json"`)
+
+	found := key.FindSubmatch(data)
+	if found == nil || string(found[1]) == wanted {
+		return ""
+	}
+
+	before, _, _ := bytes.Cut(data, found[0])
+
+	return fmt.Sprintf("The $schema of %s is for Serenity %s. Change line %d to:\n\n  \"$schema\": %q,\n",
+		filepath.Base(path), found[1], bytes.Count(before, []byte("\n"))+1, version.SchemaURL(wanted))
 }
 
 func getFromEnv() (string, error) {

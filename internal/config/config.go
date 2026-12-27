@@ -12,7 +12,17 @@ import (
 // Read reads a config file, ready to use: with the rules of its preset. What the file leaves out
 // has the value of Default. Everything wrong with the file comes in one error, whose
 // exception.Problems have the positions.
-func Read(path string) (*rules.Config, error) {
+func Read(path string) (*rules.Config, error) { return load(path, nil) }
+
+// ReadLines is Read, and also returns where the keys are.
+func ReadLines(path string) (*rules.Config, Lines, error) {
+	lines := Lines{}
+	cfg, err := load(path, lines)
+
+	return cfg, lines, err
+}
+
+func load(path string, lines Lines) (*rules.Config, error) {
 	if err := CheckFormat(path); err != nil {
 		return nil, err
 	}
@@ -25,7 +35,7 @@ func Read(path string) (*rules.Config, error) {
 	cfg := base()
 	wd, _ := os.Getwd()
 
-	if err := exception.ConfigProblems(decode(rules.RelPath(wd, path), data, cfg)); err != nil {
+	if err := exception.ConfigProblems(decode(rules.RelPath(wd, path), data, cfg, lines)); err != nil {
 		return nil, exception.WithHint(err, "every key and its values: "+version.DocsURL+"docs/configuration#reference")
 	}
 

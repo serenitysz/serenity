@@ -2,12 +2,12 @@
 
 Thanks for your interest in contributing to Serenity.
 
-This repository contains a Go linter and migration tool focused on
-performance, correctness, and explicit configuration.
+This repository contains a Go linter focused on performance, correctness, and a
+config that is easy to read.
 
 ## Requirements
 
-- Go >= 1.22
+- The Go version of `go.mod`, or a newer one
 - Linux, macOS or Windows
 - Git
 
@@ -40,8 +40,21 @@ go run .
   - fast (no unnecessary allocations)
   - well-scoped
 
-- Migration logic must be explicit and reversible
-- Avoid magic defaults
+- The name says what the rule wants: `no-` forbids something, `use-` asks for it and `max-` limits it.
+
+A new rule needs:
+
+1. An id, and an entry in the registry of `internal/rules/messages.go`: its name, its group, a
+   sentence that says what to do, its message, its fixes and its defaults. `serenity explain`, the
+   JSON Schema and the documentation take their texts from there.
+2. The rule itself, in the folder of its group in `internal/rules/`, and a case in the `add`
+   function of `internal/linter/map.go`.
+3. Test files in `internal/linter/testdata/rules/<name>/`, with a `// want` comment on each line that
+   has an issue. `go test ./internal/linter -run Golden -update` writes the files with the fixes.
+4. A line in `.github/ci/corpus.json`, so that CI runs it on real code.
+5. `go test ./internal/config -update`, which writes `schema.json` again. Do it after any change to the
+   keys of the config or to their descriptions too: CI fails when the file is out of date.
+6. A row in the rules table of the README.
 
 ## Diagnostics and performance in CI
 
@@ -76,7 +89,7 @@ Conventional Commits are recommended but not required.
 Examples:
 
 - `feat: add new rule for max params`
-- `fix: handle empty revive config`
+- `fix: keep the comments of a parameter list`
 - `chore: update dependencies`
 
 ## Pull requests

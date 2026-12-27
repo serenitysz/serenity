@@ -1,6 +1,11 @@
 package rules
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestFormatMessageUsesReadableTemplates(t *testing.T) {
 	t.Parallel()
@@ -72,5 +77,21 @@ func TestFormatMessageUsesReadableTemplates(t *testing.T) {
 				t.Fatalf("unexpected message: got %q want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// The README lists every rule.
+func TestReadmeHasEveryRule(t *testing.T) {
+	t.Parallel()
+
+	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range LintRules() {
+		if !strings.Contains(string(readme), "<td><code>"+name+"</code></td>") {
+			t.Errorf("the rules table of README.md does not have %s", name)
+		}
 	}
 }

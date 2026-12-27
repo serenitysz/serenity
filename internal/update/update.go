@@ -9,10 +9,13 @@ import (
 	"os"
 	"runtime"
 
+	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/version"
 )
+
+var stdout = render.Stdout
 
 // Run puts a release, or the latest one with "", in the place of the running binary. With check it
 // only tells whether there is a newer one. A binary that Homebrew or the go command installed is
@@ -28,20 +31,25 @@ func Run(ctx context.Context, wanted string, check bool) error {
 	}
 
 	to, err := findTarget(ctx, wanted)
-	if err != nil || to == "" {
+	if err != nil {
 		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
-	stdout.title(stdout.paint(version.Version, render.Gray), "→", stdout.paint(to, render.Green))
+	if to == "" {
+		tellSchema(version.Published())
+		return nil
+	}
+
+	stdout.Title(stdout.Paint(version.Version, render.Gray), "→", stdout.Paint(to, render.Green))
 
 	if kind == fromRelease && !check {
 		return installRelease(ctx, exe, to)
 	}
 
-	stdout.describe(ctx, to)
+	describe(ctx, stdout, to)
 
 	if check {
-		fmt.Printf("Run %s to install it.\n", stdout.paint(kind.command(""), render.Bold))
+		fmt.Printf("Run %s to install it.\n", stdout.Paint(kind.command(""), render.Bold))
 		return nil
 	}
 
@@ -51,16 +59,16 @@ func Run(ctx context.Context, wanted string, check bool) error {
 // refuseSource tells how to get a release in the place of a binary built from source. That is an
 // error for an update, and the answer of a check.
 func refuseSource(check bool) error {
-	s := screen{os.Stderr}
+	s := render.Stderr
 	if check {
 		s = stdout
 	}
 
-	s.title("• built from source" + s.paint(builtAt(), render.Gray))
+	s.Title("• " + version.BuiltAt())
 	fmt.Fprintln(s)
 
 	if check {
-		fromSourceError.WriteCLI(s.File, false)
+		fromSourceError.WriteCLI(os.Stdout, false)
 		return nil
 	}
 
@@ -77,7 +85,7 @@ func findTarget(ctx context.Context, wanted string) (string, error) {
 		}
 
 		if to == version.Version {
-			stdout.done("Serenity %s is already installed", to)
+			stdout.Done("Serenity %s is already installed", to)
 			return "", nil
 		}
 
@@ -90,10 +98,10 @@ func findTarget(ctx context.Context, wanted string) (string, error) {
 	case err != nil:
 		return "", exception.InternalError("could not look for a new version: %w", err)
 	case latest == "":
-		stdout.title(stdout.paint(version.Version, render.Gray), "• no version has been released yet")
+		stdout.Title(stdout.Paint(version.Version, render.Gray), "• no version has been released yet")
 		return "", nil
 	case !isNewer(latest):
-		stdout.done("Serenity %s is up to date", version.Version)
+		stdout.Done("Serenity %s is up to date", version.Version)
 		return "", nil
 	}
 
@@ -115,8 +123,8 @@ func installRelease(ctx context.Context, exe, to string) error {
 		return exception.InternalError("could not download Serenity %s: %w", to, err)
 	}
 
-	stdout.describe(ctx, to)
-	stdout.done("the archive has the checksum of the release")
+	describe(ctx, stdout, to)
+	stdout.Done("the archive has the checksum of the release")
 
 	if err := replace(exe, data); err != nil {
 		err = exception.InternalError("could not replace %s: %w", exe, err)
@@ -127,7 +135,17 @@ func installRelease(ctx context.Context, exe, to string) error {
 		return err // @serenity-ignore no-unwrapped-errors: wrapped above
 	}
 
-	stdout.done("replaced %s", exe)
+	stdout.Done("replaced %s", exe)
+	tellSchema(to)
 
 	return nil
+}
+
+// tellSchema prints what to change in the config of this directory, if it names the schema of
+// another version.
+func tellSchema(to string) {
+	path, _ := config.SearchConfigPath()
+	if notice := config.SchemaNotice(path, to); notice != "" {
+		fmt.Print("\n" + notice)
+	}
 }

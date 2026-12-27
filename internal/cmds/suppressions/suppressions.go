@@ -2,28 +2,22 @@
 package suppressions
 
 import (
-	"encoding/json"
+	"cmp"
 	"fmt"
 	"io"
 	"os"
 	"slices"
-	"strings"
-	"text/tabwriter"
 
 	"github.com/serenitysz/serenity/internal/cmds/check"
-	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/cmds/document"
 	"github.com/serenitysz/serenity/internal/linter"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/version"
 )
 
 // schemaVersion changes when a field of the JSON document is renamed or removed.
 const schemaVersion = 1
-
-const (
-	formatPretty = "pretty"
-	formatJSON   = "json"
-)
 
 // Options are the flags of serenity suppressions.
 type Options struct {
@@ -32,7 +26,7 @@ type Options struct {
 	Rules      []string
 }
 
-type document struct {
+type answer struct {
 	Version      int           `json:"version"`
 	Serenity     string        `json:"serenity"`
 	Suppressions []suppression `json:"suppressions"`
@@ -58,35 +52,21 @@ type summary struct {
 
 // Run writes the suppressions in the files that args name to w.
 func Run(w io.Writer, args []string, opts Options) error {
-	if opts.Format != formatPretty && opts.Format != formatJSON {
-		return exception.WithHint(exception.CommandError("unknown output format %q", opts.Format), "use pretty or json")
-	}
-
-	doc, err := list(args, opts)
-	if err != nil {
-		if opts.Format == formatJSON {
-			_ = check.WriteJSONError(w, err)
+	return document.Write(w, opts.Format, "", func() (document.Document, error) {
+		doc, err := list(args, opts)
+		if err != nil {
+			return nil, err
 		}
 
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
-	}
-
-	if opts.Format == formatJSON {
-		err = json.NewEncoder(w).Encode(doc)
-	} else {
-		err = doc.write(w)
-	}
-
-	if err != nil {
-		return exception.InternalError("could not write the output: %w", err)
-	}
-
-	return nil
+		return doc, nil
+	})
 }
 
-func list(args []string, opts Options) (*document, error) {
-	if err := checkRules(opts.Rules); err != nil {
-		return nil, err
+func list(args []string, opts Options) (*answer, error) {
+	for _, name := range opts.Rules {
+		if _, err := check.FindRule(name); err != nil {
+			return nil, err
+		}
 	}
 
 	targets, err := check.ResolveTargets(args)
@@ -104,32 +84,12 @@ func list(args []string, opts Options) (*document, error) {
 		return nil, err
 	}
 
-	return newDocument(files, opts.Rules), nil
+	return newAnswer(files, opts.Rules), nil
 }
 
-// checkRules returns an error for a name that is not a rule.
-func checkRules(names []string) error {
-	known := rules.LintRules()
-
-	for _, name := range names {
-		if slices.Contains(known, name) {
-			continue
-		}
-
-		hint := "the rules are in " + version.DocsURL + "docs/rules"
-		if closest := rules.ClosestRule(name); closest != "" {
-			hint = "did you mean " + closest + "?"
-		}
-
-		return exception.WithHint(exception.CommandError("unknown rule %q in --rule", name), hint)
-	}
-
-	return nil
-}
-
-// newDocument keeps the suppressions of only the rules named, or of all without any.
-func newDocument(files []linter.FileSuppressions, only []string) *document {
-	doc := &document{Version: schemaVersion, Serenity: version.Version, Suppressions: []suppression{}}
+// newAnswer keeps the suppressions of only the rules named, or of all without any.
+func newAnswer(files []linter.FileSuppressions, only []string) *answer {
+	doc := &answer{Version: schemaVersion, Serenity: version.Version, Suppressions: []suppression{}}
 	cwd, _ := os.Getwd()
 
 	for _, file := range files {
@@ -161,48 +121,35 @@ func newDocument(files []linter.FileSuppressions, only []string) *document {
 	return doc
 }
 
-// write writes the suppressions of each file under its path, and their total.
-func (d *document) write(w io.Writer) error {
+// Print writes the suppressions of each file under its path, and their total.
+func (d *answer) Print(s render.Screen) {
 	if d.Summary.Total == 0 {
-		_, err := io.WriteString(w, "No suppressions found\n")
-		return err // @serenity-ignore no-unwrapped-errors: the caller says what failed
+		fmt.Fprintln(s, "No suppressions found")
+		return
 	}
 
-	var b strings.Builder
+	for i := 0; i < len(d.Suppressions); {
+		path := d.Suppressions[i].Path
+		fmt.Fprintln(s, path)
 
-	const columnGap = 2
+		var rows [][]render.Cell
 
-	table := tabwriter.NewWriter(&b, 0, 0, columnGap, ' ', 0)
-	path := ""
-
-	for i := range d.Suppressions {
-		sup := &d.Suppressions[i]
-		if sup.Path != path {
-			path = sup.Path
-			fmt.Fprintf(table, "%s\n", path)
+		for ; i < len(d.Suppressions) && d.Suppressions[i].Path == path; i++ {
+			sup := &d.Suppressions[i]
+			at, reason := fmt.Sprintf("%d:%d", sup.Line, sup.Column), cmp.Or(sup.Reason, "(no reason)")
+			rows = append(rows, []render.Cell{{Text: at}, {Text: sup.Rule}, {Text: sup.Scope}, {Text: reason}})
 		}
 
-		reason := sup.Reason
-		if reason == "" {
-			reason = "(no reason)"
-		}
-
-		fmt.Fprintf(table, "  %d:%d\t%s\t%s\t%s\n", sup.Line, sup.Column, sup.Rule, sup.Scope, reason)
+		s.Table(rows)
 	}
 
-	_ = table.Flush() // a strings.Builder takes everything
-
-	fmt.Fprintf(&b, "\n%s in %s", count(d.Summary.Total, "suppression"), count(d.Summary.Files, "file"))
+	fmt.Fprintf(s, "\n%s in %s", count(d.Summary.Total, "suppression"), count(d.Summary.Files, "file"))
 
 	if d.Summary.WithoutReason > 0 {
-		fmt.Fprintf(&b, ", %d without a reason", d.Summary.WithoutReason)
+		fmt.Fprintf(s, ", %d without a reason", d.Summary.WithoutReason)
 	}
 
-	b.WriteByte('\n')
-
-	_, err := io.WriteString(w, b.String())
-
-	return err // @serenity-ignore no-unwrapped-errors: the caller says what failed
+	fmt.Fprintln(s)
 }
 
 func count(n int, name string) string {

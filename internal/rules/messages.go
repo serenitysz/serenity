@@ -3,30 +3,43 @@ package rules
 // RuleMetadata is what is known of a rule without running it.
 type RuleMetadata struct {
 	Name string
+	// Group and Summary are what explain, the schema and the documentation say of a lint rule.
+	Group   string
+	Summary string
 	// Template is the message of an issue without details.
 	Template string
-	// Fixes has the flags of the fixes that the rule reports.
-	Fixes uint8
+	// Fixes has the flags of the fixes that the rule reports, and Unsafe says why some are unsafe.
+	Fixes  uint8
+	Unsafe string
 	// Recommended is whether the recommended preset has the rule.
 	Recommended bool
 	// Defaults has what the config can leave out, but the severity where it is warn. Of max,
-	// pattern and packages, a rule takes the one that is set here.
+	// pattern and packages, a rule takes the one that is set here, and Option describes it.
 	Defaults RuleConfig
+	Option   string
+}
+
+// Setting returns the key of the setting that only some rules have, or "" when this one does not.
+func (m *RuleMetadata) Setting() string {
+	switch {
+	case m.Defaults.Max != nil:
+		return "max"
+	case m.Defaults.Pattern != "":
+		return "pattern"
+	case m.Defaults.Packages != nil:
+		return "packages"
+	default:
+		return ""
+	}
 }
 
 // Takes reports whether the config of the rule can have a key.
 func (m *RuleMetadata) Takes(key string) bool {
-	switch key {
-	case "max":
-		return m.Defaults.Max != nil
-	case "pattern":
-		return m.Defaults.Pattern != ""
-	case "packages":
-		return m.Defaults.Packages != nil
-	default:
-		return true
-	}
+	return key != "max" && key != "pattern" && key != "packages" || key == m.Setting()
 }
+
+// AlwaysOn is the group of the diagnostics that no config has, since nothing turns them off.
+const AlwaysOn = "Always on"
 
 // What the rules with a limit allow, but for those that allow one.
 const (
@@ -37,155 +50,209 @@ const (
 
 // registry has the rules by id.
 var registry = [...]RuleMetadata{
-	// --- ERRORS ---
 	UseErrorStringFormatID: {
 		Name:     "use-error-string-format",
+		Group:    "Errors",
+		Summary:  "Start error messages in lower case and end them without punctuation, to read well inside longer ones.",
 		Template: "error message should start with a lowercase letter and should not end with punctuation",
 		Fixes:    IssueFixableFlag,
 	},
 	NoUnwrappedErrorsID: {
 		Name:     "no-unwrapped-errors",
+		Group:    "Errors",
+		Summary:  "Wrap an error with fmt.Errorf and %w before returning it, so that its message can say where it came from.",
 		Template: "error should be wrapped before it is returned",
-		// Wrapping changes the error's identity.
-		Fixes: IssueUnsafeFixableFlag,
+		Fixes:    IssueUnsafeFixableFlag,
+		Unsafe:   "a wrapped error is no longer equal to the original, only errors.Is and errors.As find it",
 	},
 
-	// --- IMPORTS ---
 	NoDotImportsID: {
 		Name:        "no-dot-imports",
+		Group:       "Imports",
+		Summary:     "Keep the package name at each call, so that readers can tell where a name comes from.",
 		Template:    "dot import is not allowed",
 		Recommended: true,
 		Defaults:    RuleConfig{Severity: "error"},
 	},
 	NoRestrictedImportsID: {
 		Name:     "no-restricted-imports",
+		Group:    "Imports",
+		Summary:  "Block the imports that your team agreed not to use.",
 		Template: "package %q is disallowed by configuration",
 		Defaults: RuleConfig{Packages: []string{}},
+		Option:   "The import paths to block, each in full: log does not block log/slog.",
 	},
 	NoRedundantImportAliasID: {
 		Name:     "no-redundant-import-alias",
+		Group:    "Imports",
+		Summary:  "Remove an import alias that repeats the name of the package.",
 		Template: "import alias is redundant",
-		// Outside the standard library, a package may have another name than its path.
-		Fixes: IssueFixableFlag | IssueUnsafeFixableFlag,
+		Fixes:    IssueFixableFlag | IssueUnsafeFixableFlag,
+		Unsafe:   "outside the standard library, a package can have another name than its path",
 	},
 
-	// --- BEST PRACTICES ---
 	NoDeferInLoopID: {
 		Name:        "no-defer-in-loop",
+		Group:       "Best practices",
+		Summary:     "Do not defer inside a loop: the calls only run when the function returns, not after each turn.",
 		Template:    "avoid defer inside loops",
 		Recommended: true,
 		Defaults:    RuleConfig{Severity: "error"},
 	},
 	UseContextFirstID: {
-		Name:     "use-context-first",
-		Template: "context.Context should be the first parameter",
-		// Nothing updates the callers.
+		Name:        "use-context-first",
+		Group:       "Best practices",
+		Summary:     "Put context.Context first among the parameters, as the standard library does.",
+		Template:    "context.Context should be the first parameter",
 		Fixes:       IssueUnsafeFixableFlag,
+		Unsafe:      "nothing updates the callers",
 		Recommended: true,
 	},
 	NoBareReturnsID: {
 		Name:        "no-bare-returns",
+		Group:       "Best practices",
+		Summary:     "Write the values of each return, even when the results have names.",
 		Template:    "avoid bare returns",
 		Recommended: true,
 		Defaults:    RuleConfig{Severity: "error"},
 	},
 	NoMagicNumbersID: {
 		Name:     "no-magic-numbers",
+		Group:    "Best practices",
+		Summary:  "Give numbers a name that says what they mean.",
 		Template: "extract magic number into a named constant",
 	},
 	UseSliceCapacityID: {
-		Name:     "use-slice-capacity",
-		Template: "provide slice capacity when the length is known upfront",
-		// Preallocating a slice declared with var makes it non-nil.
+		Name:        "use-slice-capacity",
+		Group:       "Best practices",
+		Summary:     "Create a slice with its final capacity when a loop appends one element per turn.",
+		Template:    "provide slice capacity when the length is known upfront",
 		Fixes:       IssueFixableFlag | IssueUnsafeFixableFlag,
+		Unsafe:      "a slice declared with var is no longer nil when the loop does not run",
 		Recommended: true,
 	},
 	MaxParamsID: {
 		Name:        "max-params",
+		Group:       "Best practices",
+		Summary:     "Group parameters in a struct when a function takes too many.",
 		Template:    "function exceeds the parameter limit",
 		Recommended: true,
 		Defaults:    RuleConfig{Max: new(uint16(defaultMaxParams))},
+		Option:      "The most parameters that a function can have.",
 	},
 	NoEmptyStructsID: {
 		Name:        "no-empty-structs",
+		Group:       "Best practices",
+		Summary:     "Question named types that hold no data.",
 		Template:    "empty struct declarations are not allowed",
 		Recommended: true,
 	},
 	UseConstID: {
 		Name:        "use-const",
+		Group:       "Best practices",
+		Summary:     "Declare a value as a constant when nothing changes it.",
 		Template:    "replace variable with a constant",
 		Recommended: true,
 	},
 	UseGetterReturnID: {
 		Name:     "use-getter-return",
+		Group:    "Best practices",
+		Summary:  "Return something other than an error from a function named Get.",
 		Template: `functions whose names start with "Get" should return at least one non-error value`,
 	},
 
-	// --- CORRECTNESS ---
 	NoEmptyBlocksID: {
 		Name:     "no-empty-blocks",
+		Group:    "Correctness",
+		Summary:  "Remove empty blocks, or write what they were meant to do.",
 		Template: "empty block; remove it or add a clarifying comment",
 	},
 	NoAmbiguousReturnsID: {
 		Name:     "no-ambiguous-returns",
+		Group:    "Correctness",
+		Summary:  "Name results that share a type, so that callers can tell them apart.",
 		Template: "function returns too many unnamed values of the same type",
 		Defaults: RuleConfig{Max: new(uint16(1))},
+		Option:   "The most results of one type that can go without names.",
 	},
 	NoBoolLiteralCompareID: {
 		Name:     "no-bool-literal-compare",
+		Group:    "Correctness",
+		Summary:  "Drop comparisons with true and false.",
 		Template: "simplify boolean literal expressions",
-		// An operand may not be a plain bool.
-		Fixes: IssueFixableFlag | IssueUnsafeFixableFlag,
+		Fixes:    IssueFixableFlag | IssueUnsafeFixableFlag,
+		Unsafe:   "the operand may not be a plain bool",
 	},
 
-	// --- COMPLEXITY ---
 	MaxFuncLinesID: {
 		Name:     "max-func-lines",
+		Group:    "Complexity",
+		Summary:  "Split long functions into steps with clear names.",
 		Template: "function exceeds the line limit",
 		Defaults: RuleConfig{Max: new(uint16(defaultMaxFuncLines))},
+		Option:   "The most lines that a function can have.",
 	},
 	MaxLineLengthID: {
 		Name:     "max-line-length",
+		Group:    "Complexity",
+		Summary:  "Wrap long lines, so that they fit in reviews and split panes.",
 		Template: "line has %d characters; limit is %d",
 		Defaults: RuleConfig{Max: new(uint16(defaultMaxLineLength))},
+		Option:   "The most characters that a line can have.",
 	},
 
-	// --- NAMING ---
 	MaxReceiverNameLengthID: {
 		Name:     "max-receiver-name-length",
+		Group:    "Naming",
+		Summary:  "Use short receiver names, as is usual in Go.",
 		Template: "receiver name does not follow the configured convention",
 		Defaults: RuleConfig{Max: new(uint16(1))},
+		Option:   "The most characters that a receiver name can have.",
 	},
 	UseExportedNamePatternID: {
 		Name:     "use-exported-name-pattern",
+		Group:    "Naming",
+		Summary:  "Use exported names that match a pattern.",
 		Template: "exported identifier does not match the configured naming pattern",
 		Defaults: RuleConfig{Pattern: "^[A-Z][A-Za-z0-9]*$"},
+		Option:   "The regular expression that each name must match.",
 	},
 	UseImportAliasPatternID: {
 		Name:     "use-import-alias-pattern",
+		Group:    "Naming",
+		Summary:  "Use import aliases that match a pattern.",
 		Template: "import alias does not match the configured naming rule",
 		Defaults: RuleConfig{Pattern: "^[a-z][a-z0-9]*$"},
+		Option:   "The regular expression that each alias must match.",
 	},
 
-	// ---- STYLE ---
 	UseIncDecID: {
 		Name:     "use-inc-dec",
+		Group:    "Style",
+		Summary:  "Use ++ and -- to change a value by one.",
 		Template: "use ++ or -- instead of += 1 or -= 1",
 		Fixes:    IssueFixableFlag,
 	},
 
-	// ---- SUPPRESSION ----
 	UnusedSuppressionID: {
 		Name:     "unused-suppression",
+		Group:    AlwaysOn,
+		Summary:  "Delete a comment that ignores a rule without issues there.",
 		Template: "suppression for rule %q does not match any issue",
 	},
 	InvalidSuppressionID: {
 		Name:     "invalid-suppression",
+		Group:    AlwaysOn,
+		Summary:  "Fix a comment that Serenity cannot follow: it ignores nothing, or has no reason.",
 		Template: "suppression comment has a mistake",
 	},
 
-	// ---- PARSING ----
-	ParseErrorID: {Name: "parse-error", Template: "file is not valid Go and was not linted"},
+	ParseErrorID: {
+		Name:     "parse-error",
+		Group:    AlwaysOn,
+		Summary:  "Fix the syntax of the file: no rule can check it before.",
+		Template: "file is not valid Go and was not linted",
+	},
 }
 
 // GetMetadata returns what is known of a rule, or false when no rule has the id.

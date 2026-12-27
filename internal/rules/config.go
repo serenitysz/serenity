@@ -2,22 +2,26 @@ package rules
 
 import (
 	"cmp"
+	"encoding/json"
+	"fmt"
 	"maps"
+	"strings"
 )
 
-// Config is a config file. internal/config reads files by these types and their tags:
+// Config is a config file. internal/config reads files and writes their JSON Schema by these types
+// and their tags:
 //
-//   - json is the key.
+//   - json is the key, and doc says what it is for.
 //   - enum lists the values that a string can have.
 //   - check is glob or regexp, for strings that must be one.
 //   - min is the lowest value of a number.
 //   - required is on the keys that an object does nothing without.
 type Config struct {
-	Schema string       `json:"$schema,omitempty"`
-	Linter LinterConfig `json:"linter"`
-	Files  FilesConfig  `json:"files"`
-	Issues IssuesConfig `json:"issues"`
-	Cache  CacheConfig  `json:"cache"`
+	Schema string       `json:"$schema,omitempty" doc:"The JSON Schema of this file, for editors."`
+	Linter LinterConfig `json:"linter" doc:"The rules that run, and where."`
+	Files  FilesConfig  `json:"files" doc:"The files that are checked."`
+	Issues IssuesConfig `json:"issues" doc:"What a run does with the issues that it finds."`
+	Cache  CacheConfig  `json:"cache,omitzero" doc:"The results that Serenity keeps between runs."`
 
 	// Root is the directory of the config file, which the globs are relative to. It is empty
 	// without a file.
@@ -26,29 +30,26 @@ type Config struct {
 
 // LinterConfig says which rules run. Once a config is read, Rules has those of the preset too.
 type LinterConfig struct {
-	Off       Off        `json:"use,omitempty"`
-	Preset    string     `json:"preset,omitempty" enum:"recommended,strict,none"`
-	Rules     RuleSet    `json:"rules,omitempty"`
-	Overrides []Override `json:"overrides,omitempty"`
+	Off       Off        `json:"use,omitempty" doc:"Set it to false to check nothing."`
+	Preset    string     `json:"preset,omitempty" enum:"recommended,strict,none" doc:"The rules to start from. \"recommended\" has those that most projects want, \"strict\" has every one but no-restricted-imports as an error, and \"none\" is empty."`
+	Rules     RuleSet    `json:"rules,omitempty" doc:"Rules on top of the preset, by name. Each one is a severity, a number for its limit, or an object."`
+	Overrides []Override `json:"overrides,omitempty" doc:"Other rules for some files. All that match a file apply, in order."`
 }
 
 // Override changes the rules for the files that one of its globs matches. When several match, they
 // apply in order.
 type Override struct {
-	Off   Off      `json:"use,omitempty"`
-	Files []string `json:"files" check:"glob" required:"true"`
-	Rules RuleSet  `json:"rules" required:"true"`
+	Off   Off      `json:"use,omitempty" doc:"Set it to false to ignore this override."`
+	Files []string `json:"files" check:"glob" required:"true" doc:"The files that it is for: patterns as in .gitignore, relative to the folder of the config."`
+	Rules RuleSet  `json:"rules" required:"true" doc:"The rules to change. One that is here is on, unless it says \"off\"."`
 }
 
 // FilesConfig says which files are linted.
 type FilesConfig struct {
-	Off Off `json:"use,omitempty"`
-	// Exclude has globs of files that no rule checks.
-	Exclude []string `json:"exclude,omitempty" check:"glob"`
-	// MaxSize skips larger files, in bytes; 0 means no limit.
-	MaxSize int64 `json:"maxSize,omitempty"`
-	// Generated is what to do with generated files: GeneratedSkip or GeneratedLint.
-	Generated string `json:"generated,omitempty" enum:"skip,lint"`
+	Off       Off      `json:"use,omitempty" doc:"Set it to false to ignore this block."`
+	Exclude   []string `json:"exclude,omitempty" check:"glob" doc:"Files that are not checked, even when the command line names them: patterns as in .gitignore, relative to the folder of the config."`
+	MaxSize   int64    `json:"maxSize,omitempty" doc:"Skip the files with more bytes than this. 0 means no limit."`
+	Generated string   `json:"generated,omitempty" enum:"skip,lint" doc:"What to do with files that have a \"// Code generated ... DO NOT EDIT.\" line. No fix changes them."`
 }
 
 // Values of files.generated.
@@ -59,16 +60,14 @@ const (
 
 // IssuesConfig says what a run makes of the issues.
 type IssuesConfig struct {
-	Off Off `json:"use,omitempty"`
-	// Max is how many issues a run reports; 0 means no limit.
-	Max uint16 `json:"max"`
-	// FailOn is the lowest severity that makes serenity check exit with 1.
-	FailOn string `json:"failOn,omitempty" enum:"error,warn,info,never"`
+	Off    Off    `json:"use,omitempty" doc:"Set it to false to ignore this block."`
+	Max    uint16 `json:"max" doc:"The most issues that a run reports. 0 means no limit."`
+	FailOn string `json:"failOn,omitempty" enum:"error,warn,info,never" doc:"The lowest severity that makes serenity check exit with 1."`
 }
 
 // CacheConfig has only its use key: a run keeps its results unless it is false.
 type CacheConfig struct {
-	Off Off `json:"use,omitempty"`
+	Off Off `json:"use,omitempty" doc:"Set it to false to run without a cache."`
 }
 
 // Off is whether the config turns something off. What a config has is on, so its key, use, can only
@@ -79,15 +78,12 @@ type Off bool
 func (Off) MarshalJSON() ([]byte, error) { return []byte("false"), nil }
 
 // RuleConfig is the settings of a rule. Every rule takes the first three, and RuleMetadata.Takes
-// says which of the others.
-//
-// Fix is what the config makes of the fixes of the rule: with safe, --write applies them; with
-// unsafe, only --write --unsafe does; with none, nothing does. Without it, each fix is what the
+// says which of the others, which RuleMetadata.Option describes. Without Fix, each fix is what the
 // rule says. A rule that has no fix takes it too, and it changes nothing.
 type RuleConfig struct {
-	Off      Off      `json:"use,omitempty"`
-	Severity string   `json:"severity,omitempty" enum:"error,warn,info,off"`
-	Fix      string   `json:"fix,omitempty" enum:"none,safe,unsafe"`
+	Off      Off      `json:"use,omitempty" doc:"Set it to false to turn the rule off and keep its settings."`
+	Severity string   `json:"severity,omitempty" enum:"error,warn,info,off" doc:"How serious an issue is. \"off\" turns the rule off."`
+	Fix      string   `json:"fix,omitempty" enum:"none,safe,unsafe" doc:"What applies the fixes of the rule: \"safe\" means --write, \"unsafe\" means --write --unsafe, and \"none\" means nothing."`
 	Max      *uint16  `json:"max,omitempty" min:"1"`
 	Pattern  string   `json:"pattern,omitempty" check:"regexp"`
 	Packages []string `json:"packages,omitempty"`
@@ -96,6 +92,40 @@ type RuleConfig struct {
 // SeverityOff is the severity that a config turns a rule off with. No RuleConfig has it: reading
 // one sets Off instead, so that the rule keeps the severity it has when it is on.
 const SeverityOff = "off"
+
+// MarshalJSON writes a rule as a config has it: one with nothing but a severity is a string.
+func (r RuleConfig) MarshalJSON() ([]byte, error) {
+	if !bool(r.Off) && r.Severity != "" && r.Settings() == "" {
+		return []byte(`"` + r.Severity + `"`), nil
+	}
+
+	type object RuleConfig
+
+	return json.Marshal(object(r))
+}
+
+// Settings returns what the rule has besides its severity, such as "max 5 • fix none", or "".
+func (r RuleConfig) Settings() string {
+	var all []string
+
+	if r.Max != nil {
+		all = append(all, fmt.Sprintf("max %d", *r.Max))
+	}
+
+	if r.Pattern != "" {
+		all = append(all, "pattern "+r.Pattern)
+	}
+
+	if len(r.Packages) > 0 {
+		all = append(all, "packages "+strings.Join(r.Packages, ", "))
+	}
+
+	if r.Fix != "" {
+		all = append(all, "fix "+r.Fix)
+	}
+
+	return strings.Join(all, " • ")
+}
 
 // RuleSet has the settings of rules, by name. A rule that it does not have is off.
 type RuleSet map[string]RuleConfig

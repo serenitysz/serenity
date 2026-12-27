@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -644,22 +645,24 @@ func byteAfter(entry os.DirEntry, n int) int {
 	}
 }
 
-// skipsFile reports whether files.exclude covers a file or it is over the size limit.
-func (l *Linter) skipsFile(path string) bool {
+func (l *Linter) skipsFile(path string) bool { return l.skippedBy(path) != "" }
+
+// skippedBy returns the key of the config that leaves a file out by its path or its size, or "".
+func (l *Linter) skippedBy(path string) string {
 	if len(l.exclude) > 0 {
 		segments := strings.Split(rules.RelPath(l.Config.Root, path), "/")
-		if slices.ContainsFunc(l.exclude, func(g rules.Glob) bool { return g.Match(segments) }) {
-			return true
+		if i := slices.IndexFunc(l.exclude, func(g rules.Glob) bool { return g.Match(segments) }); i >= 0 {
+			return "files.exclude[" + strconv.Itoa(i) + "]"
 		}
 	}
 
-	if l.MaxFileSize == 0 {
-		return false
+	if l.MaxFileSize > 0 {
+		if info, err := os.Stat(path); err == nil && info.Size() > l.MaxFileSize {
+			return "files.maxSize"
+		}
 	}
 
-	info, err := os.Stat(path)
-
-	return err == nil && info.Size() > l.MaxFileSize
+	return ""
 }
 
 // skipsDir reports whether files.exclude covers a whole directory, which is then not even read.

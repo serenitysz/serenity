@@ -35,3 +35,39 @@ func init() {
 		Commit = "unknown"
 	}
 }
+
+// shortHash is how many digits of a commit are shown, as git does.
+const shortHash = 7
+
+// ShortCommit returns the first digits of a commit.
+func ShortCommit(commit string) string { return commit[:min(shortHash, len(commit))] }
+
+// BuiltAt says what this binary was built from: a release, or source, with the commit when it is
+// known.
+func BuiltAt() (at string) {
+	switch {
+	case BuiltBy == Release:
+		return "commit " + ShortCommit(Commit)
+	case BuiltBy == Module:
+		return "installed by the go command"
+	}
+
+	at = "built from source"
+
+	info, _ := debug.ReadBuildInfo()
+	if info == nil {
+		return at
+	}
+
+	// The revision comes before whether it was modified.
+	for _, s := range info.Settings {
+		switch {
+		case s.Key == "vcs.revision":
+			at += " at " + ShortCommit(s.Value)
+		case s.Key == "vcs.modified" && s.Value == "true":
+			at += ", with changes"
+		}
+	}
+
+	return at
+}

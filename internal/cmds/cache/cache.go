@@ -2,7 +2,7 @@
 package cache
 
 import (
-	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,19 +10,15 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/serenitysz/serenity/internal/cmds/check"
+	"github.com/serenitysz/serenity/internal/cmds/document"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/linter"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/version"
 )
 
 // schemaVersion changes when a field of the JSON documents is renamed or removed.
 const schemaVersion = 1
-
-const (
-	formatPretty = "pretty"
-	formatJSON   = "json"
-)
 
 // CleanOptions are the flags of serenity cache clean.
 type CleanOptions struct {
@@ -65,12 +61,16 @@ func Dir(w io.Writer) error {
 		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
-	return write(w, dir+"\n")
+	if _, err := fmt.Fprintln(w, dir); err != nil {
+		return exception.InternalError("could not write the output: %w", err)
+	}
+
+	return nil
 }
 
 // Info writes how much the cache holds.
 func Info(w io.Writer, format string) error {
-	return run(w, format, func() (document, error) {
+	return document.Write(w, format, "", func() (document.Document, error) {
 		dir, err := cacheDir()
 		if err != nil {
 			return nil, err
@@ -87,7 +87,7 @@ func Info(w io.Writer, format string) error {
 
 // Clean removes the packages at or below paths from the cache, or everything without paths.
 func Clean(w io.Writer, paths []string, opts CleanOptions) error {
-	return run(w, opts.Format, func() (document, error) {
+	return document.Write(w, opts.Format, "", func() (document.Document, error) {
 		dir, err := cacheDir()
 		if err != nil {
 			return nil, err
@@ -113,45 +113,6 @@ func Clean(w io.Writer, paths []string, opts CleanOptions) error {
 
 		return doc, nil
 	})
-}
-
-// document is what a command answers: its fields in JSON, or text.
-type document interface{ text() string }
-
-// run writes what a command returns in the format asked for. In JSON, an error leaves a
-// document too, as in serenity check.
-func run(w io.Writer, format string, command func() (document, error)) error {
-	if format != formatPretty && format != formatJSON {
-		return exception.WithHint(exception.CommandError("unknown output format %q", format), "use pretty or json")
-	}
-
-	doc, err := command()
-	if err != nil {
-		if format == formatJSON {
-			_ = check.WriteJSONError(w, err)
-		}
-
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
-	}
-
-	if format == formatPretty {
-		return write(w, doc.text())
-	}
-
-	data, err := json.Marshal(doc)
-	if err != nil {
-		return exception.InternalError("could not encode the output: %w", err)
-	}
-
-	return write(w, string(data)+"\n")
-}
-
-func write(w io.Writer, text string) error {
-	if _, err := io.WriteString(w, text); err != nil {
-		return exception.InternalError("could not write the output: %w", err)
-	}
-
-	return nil
 }
 
 // cacheDir returns the cache directory. It is an error if there is something else there.
@@ -234,7 +195,7 @@ func newInfoDocument(dir string, info linter.CacheInfo) *infoDocument {
 	return doc
 }
 
-func (d *infoDocument) text() string {
+func (d *infoDocument) Print(s render.Screen) {
 	const minute = "2006-01-02 15:04"
 
 	text := "Directory:  " + d.Dir +
@@ -252,10 +213,10 @@ func (d *infoDocument) text() string {
 			" (serenity cache clean removes them)\n"
 	}
 
-	return text
+	fmt.Fprint(s, text)
 }
 
-func (d *cleanDocument) text() string {
+func (d *cleanDocument) Print(s render.Screen) {
 	verb := "Removed "
 	if d.DryRun {
 		verb = "Would remove "
@@ -276,7 +237,7 @@ func (d *cleanDocument) text() string {
 		text += "Nothing cached for " + path + "\n"
 	}
 
-	return text
+	fmt.Fprint(s, text)
 }
 
 func count(n int, noun string) string {

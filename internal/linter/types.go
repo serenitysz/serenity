@@ -1,6 +1,8 @@
 package linter
 
 import (
+	"iter"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -54,21 +56,53 @@ func (a *ActiveRules) with(i int, over rules.RuleSet) *ActiveRules {
 	return next
 }
 
+// covering yields the overrides that cover the file at path, in order.
+func (l *Linter) covering(path string) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		if len(l.overrides) == 0 {
+			return
+		}
+
+		segments := strings.Split(rules.RelPath(l.Config.Root, path), "/")
+		covers := func(g rules.Glob) bool { return g.Match(segments) }
+
+		for i, over := range l.overrides {
+			if slices.ContainsFunc(over.files, covers) && !yield(i) {
+				return
+			}
+		}
+	}
+}
+
 // rulesFor returns the rules for the file at path: those of every file, with each override that
-// covers it on top, in order.
+// covers it on top.
 func (l *Linter) rulesFor(path string) *ActiveRules {
 	active := l.ActiveRules
-	if len(l.overrides) == 0 {
-		return active
-	}
-
-	segments := strings.Split(rules.RelPath(l.Config.Root, path), "/")
-
-	for i, over := range l.overrides {
-		if slices.ContainsFunc(over.files, func(g rules.Glob) bool { return g.Match(segments) }) {
-			active = active.with(i, over.rules)
-		}
+	for i := range l.covering(path) {
+		active = active.with(i, l.overrides[i].rules)
 	}
 
 	return active
+}
+
+// Settings are what a run does with a file.
+type Settings struct {
+	Rules rules.RuleSet
+	// Overrides has the places in linter.overrides of those that cover the file.
+	Overrides []int
+	// SkippedBy is the key of the config that leaves the file out, such as files.exclude[0], or "".
+	SkippedBy string
+}
+
+// Settings returns what a run does with the file at path.
+func (l *Linter) Settings(path string) Settings {
+	s := Settings{l.rulesFor(path).set, slices.Collect(l.covering(path)), l.skippedBy(path)}
+
+	if l.Config.Linter.Off {
+		s.SkippedBy = "linter.use"
+	} else if src, err := os.ReadFile(path); s.SkippedBy == "" && err == nil && !l.lintGenerated && isGenerated(src) {
+		s.SkippedBy = "files.generated"
+	}
+
+	return s
 }

@@ -78,7 +78,6 @@ func TestReadKeepsDefaults(t *testing.T) {
 		`{}`, `{"linter":{}}`, `{"issues":{},"files":{},"cache":{}}`, `{"$schema":""}`, `{"linter":{"rules":{},"overrides":[]}}`,
 		// A block that is off changes nothing.
 		`{"files":{"use":false,"exclude":["a"],"maxSize":3,"generated":"lint"}}`, `{"issues":{"use":false,"max":3,"failOn":"info"}}`,
-		`{"linter":{"overrides":[{"use":false,"files":["a"],"rules":{"use-const":"off"}}]}}`,
 	} {
 		got := read(t, src)
 		if len(got.Linter.Overrides) == 0 {

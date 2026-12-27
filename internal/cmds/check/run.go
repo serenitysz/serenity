@@ -137,22 +137,11 @@ func resolveFailOn(flag string, cfg *rules.Config) (rules.FailOn, error) {
 	if !ok {
 		return failOn, exception.WithHint(
 			exception.CommandError("unknown --fail-on value %q", flag),
-			didYouMean(flag, "error", "warn", "info", "never"),
+			suggest.Hint(flag, "error", "warn", "info", "never"),
 		)
 	}
 
 	return failOn, nil
-}
-
-// didYouMean is the hint for a flag value that is none of values.
-func didYouMean(value string, values ...string) string {
-	use := "use " + strings.Join(values[:len(values)-1], ", ") + " or " + values[len(values)-1]
-
-	if closest := suggest.Closest(value, values); closest != "" {
-		return "did you mean " + closest + "? " + use
-	}
-
-	return use
 }
 
 // resolveOptions returns the options of the run. The limits of the flags come before those of the

@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const cacheFormatUsage = "Output format: pretty or json"
+const formatUsage = "Output format: pretty or json"
 
 func newCacheCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -41,7 +41,7 @@ func newCacheInfoCmd() *cobra.Command {
 		RunE:  func(cmd *cobra.Command, args []string) error { return cache.Info(os.Stdout, format) },
 	}
 
-	cmd.Flags().StringVarP(&format, "format", "f", "pretty", cacheFormatUsage)
+	cmd.Flags().StringVarP(&format, "format", "f", "pretty", formatUsage)
 
 	return cmd
 }
@@ -66,7 +66,7 @@ Only files that Serenity wrote are removed.`,
 	cmd.Flags().StringArrayVar(&opts.Projects, "project", nil,
 		"Directory to remove from the cache, like a path argument. Can be repeated")
 	cmd.Flags().BoolVar(&opts.DryRun, "dry-run", false, "Show what would be removed without removing it")
-	cmd.Flags().StringVarP(&opts.Format, "format", "f", "pretty", cacheFormatUsage)
+	cmd.Flags().StringVarP(&opts.Format, "format", "f", "pretty", formatUsage)
 
 	return cmd
 }

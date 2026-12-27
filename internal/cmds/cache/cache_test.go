@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/serenitysz/serenity/internal/cmds/document"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/linter"
 	"github.com/serenitysz/serenity/internal/rules"
@@ -58,7 +59,7 @@ func info(t *testing.T) infoDocument {
 	t.Helper()
 
 	var out bytes.Buffer
-	if err := Info(&out, formatJSON); err != nil {
+	if err := Info(&out, document.JSON); err != nil {
 		t.Fatal(err)
 	}
 
@@ -72,10 +73,12 @@ func info(t *testing.T) infoDocument {
 
 func TestPathAndProjectCleanTheSame(t *testing.T) {
 	for name, run := range map[string]func(t *testing.T, dir string) string{
-		"path":    func(t *testing.T, dir string) string { return clean(t, CleanOptions{Format: formatPretty}, dir) },
-		"pattern": func(t *testing.T, dir string) string { return clean(t, CleanOptions{Format: formatPretty}, dir+"/...") },
+		"path": func(t *testing.T, dir string) string { return clean(t, CleanOptions{Format: document.Pretty}, dir) },
+		"pattern": func(t *testing.T, dir string) string {
+			return clean(t, CleanOptions{Format: document.Pretty}, dir+"/...")
+		},
 		"project": func(t *testing.T, dir string) string {
-			return clean(t, CleanOptions{Format: formatPretty, Projects: []string{dir}})
+			return clean(t, CleanOptions{Format: document.Pretty, Projects: []string{dir}})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -101,7 +104,7 @@ func TestCleanReportsInJSON(t *testing.T) {
 	missing := filepath.Join(root, "missing")
 
 	for _, dryRun := range []bool{true, false} {
-		out := clean(t, CleanOptions{Format: formatJSON, DryRun: dryRun}, filepath.Join(root, "a"), missing)
+		out := clean(t, CleanOptions{Format: document.JSON, DryRun: dryRun}, filepath.Join(root, "a"), missing)
 
 		var doc cleanDocument
 		if err := json.Unmarshal([]byte(out), &doc); err != nil {
@@ -113,7 +116,7 @@ func TestCleanReportsInJSON(t *testing.T) {
 		}
 	}
 
-	if out := clean(t, CleanOptions{Format: formatJSON}); !strings.Contains(out, `"notCached":[]`) {
+	if out := clean(t, CleanOptions{Format: document.JSON}); !strings.Contains(out, `"notCached":[]`) {
 		t.Fatalf("got %s", out)
 	}
 }
@@ -131,7 +134,7 @@ func TestInfoDescribesTheCache(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := Info(&out, formatPretty); err != nil {
+	if err := Info(&out, document.Pretty); err != nil {
 		t.Fatal(err)
 	}
 
@@ -141,13 +144,13 @@ func TestInfoDescribesTheCache(t *testing.T) {
 		}
 	}
 
-	clean(t, CleanOptions{Format: formatPretty})
+	clean(t, CleanOptions{Format: document.Pretty})
 
 	if got := info(t); got.Bytes != 0 || got.Oldest != nil || got.Newest != nil {
 		t.Fatalf("got %+v", got)
 	}
 
-	if got, want := clean(t, CleanOptions{Format: formatPretty}), "The cache is empty: "+doc.Dir+"\n"; got != want {
+	if got, want := clean(t, CleanOptions{Format: document.Pretty}), "The cache is empty: "+doc.Dir+"\n"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
@@ -158,10 +161,10 @@ func TestUsageErrors(t *testing.T) {
 	for name, run := range map[string]func(out *bytes.Buffer) error{
 		"format": func(out *bytes.Buffer) error { return Info(out, "xml") },
 		"empty path": func(out *bytes.Buffer) error {
-			return Clean(out, []string{""}, CleanOptions{Format: formatPretty})
+			return Clean(out, []string{""}, CleanOptions{Format: document.Pretty})
 		},
 		"file": func(out *bytes.Buffer) error {
-			return Clean(out, []string{filepath.Join(root, "a", "x.go")}, CleanOptions{Format: formatPretty})
+			return Clean(out, []string{filepath.Join(root, "a", "x.go")}, CleanOptions{Format: document.Pretty})
 		},
 	} {
 		var out bytes.Buffer
@@ -170,12 +173,12 @@ func TestUsageErrors(t *testing.T) {
 		}
 	}
 
-	if got := clean(t, CleanOptions{Format: formatPretty}, root+"x", root+"x/..."); got != "Nothing cached for "+root+"x\n" {
+	if got := clean(t, CleanOptions{Format: document.Pretty}, root+"x", root+"x/..."); got != "Nothing cached for "+root+"x\n" {
 		t.Errorf("got %q for the same path twice", got)
 	}
 
 	var out bytes.Buffer
-	if err := Clean(&out, []string{""}, CleanOptions{Format: formatJSON}); err == nil || !strings.Contains(out.String(), `"kind":"usage"`) {
+	if err := Clean(&out, []string{""}, CleanOptions{Format: document.JSON}); err == nil || !strings.Contains(out.String(), `"kind":"usage"`) {
 		t.Errorf("got %v and %q", err, out.String())
 	}
 
@@ -193,7 +196,7 @@ func TestCacheDirThatIsAFile(t *testing.T) {
 	t.Setenv("SERENITY_CACHE_DIR", path)
 
 	var out bytes.Buffer
-	for _, err := range []error{Info(&out, formatPretty), Clean(&out, nil, CleanOptions{Format: formatPretty})} {
+	for _, err := range []error{Info(&out, document.Pretty), Clean(&out, nil, CleanOptions{Format: document.Pretty})} {
 		if exception.ExitCode(err) != exception.ExitUsage || !strings.Contains(exception.Hint(err), "SERENITY_CACHE_DIR") {
 			t.Errorf("got %v, hint %q", err, exception.Hint(err))
 		}

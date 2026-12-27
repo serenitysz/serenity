@@ -194,9 +194,8 @@ var lintRules = sync.OnceValue(func() map[string]uint16 {
 	ids := make(map[string]uint16, len(registry))
 
 	for id := range uint16(len(registry)) {
-		name := registry[id].Name
-		if name != "" && id != UnusedSuppressionID && id != InvalidSuppressionID && id != ParseErrorID {
-			ids[name] = id
+		if rule := &registry[id]; rule.Name != "" && rule.Group != AlwaysOn {
+			ids[rule.Name] = id
 		}
 	}
 

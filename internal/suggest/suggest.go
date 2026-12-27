@@ -24,6 +24,17 @@ func Closest(name string, candidates []string) string {
 	return best
 }
 
+// Hint is the hint for a value that is none of those that there are.
+func Hint(value string, values ...string) string {
+	use := "use " + strings.Join(values[:len(values)-1], ", ") + " or " + values[len(values)-1]
+
+	if closest := Closest(value, values); closest != "" {
+		return "did you mean " + closest + "? " + use
+	}
+
+	return use
+}
+
 // Distance returns how many typos name is away from candidate, or -1 when they are too
 // different for one to stand for the other. 0 means they are the same but for their style.
 func Distance(name, candidate string) int {
