@@ -92,8 +92,10 @@ go build -o serenity .
 <div align="center">
 
 <p>
-  Release archives are produced with GoReleaser for Linux, macOS and Windows on
-  <code>amd64</code> and <code>arm64</code>.
+  The <a href="https://github.com/serenitysz/serenity/releases">releases</a> have archives
+  for Linux, macOS and Windows, on <code>amd64</code> and <code>arm64</code>. To see where
+  one was built, run
+  <code>gh attestation verify &lt;archive&gt; -R serenitysz/serenity</code>.
 </p>
 
 <h2 id="quick-start">Quick Start</h2>
@@ -904,8 +906,8 @@ var extra = []int{0, 0, 0, 0, 1, 1, 2, 2}
 <h2 id="ci">CI</h2>
 
 <p>
-  Serenity works well as a focused CI gate. A minimal GitHub Actions job can
-  install the CLI and run it against the repository:
+  The <a href="https://github.com/serenitysz/action">GitHub Action</a> installs a
+  release and runs <code>serenity check ./...</code>. It needs neither Go nor a token:
 </p>
 
 </div>
@@ -916,31 +918,39 @@ name: Serenity
 on:
   pull_request:
   push:
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: stable
-      - run: go install github.com/serenitysz/serenity@latest
-      - run: serenity check ./...
+      - uses: actions/checkout@v7
+      - uses: serenitysz/action@v0
 ```
 
 <div align="center">
 
 <p>
-  In GitHub Actions, <code>serenity check</code> writes all issues to the log, annotates
-  the lines of the pull request and adds a table with links to the page of the run.
-  GitHub shows up to 10 annotations of each severity for a step; the log and the table
-  have the others. With <code>-f</code> or <code>SERENITY_FORMAT</code>, it writes only the
-  formats that they name.
+  It uses the version of your project, from <code>go.mod</code> or from the
+  <code>$schema</code> of <code>serenity.json</code>. See its
+  <a href="https://github.com/serenitysz/action#inputs">inputs</a> to choose the version,
+  the arguments or the folder.
 </p>
 
 <p>
-  To send the results to GitHub code scanning, write SARIF in the same run and upload it:
+  In GitHub Actions, with or without the action, <code>serenity check</code> writes all
+  issues to the log, annotates the lines of the pull request and adds a table with links
+  to the page of the run. GitHub shows up to 10 annotations of each severity for a step;
+  the log and the table have the others. With <code>-f</code> or
+  <code>SERENITY_FORMAT</code>, it writes only the formats that they name.
+</p>
+
+<p>
+  To send the results to GitHub code scanning, which then decides whether the pull request
+  passes, write SARIF and upload it:
 </p>
 
 </div>
@@ -950,10 +960,11 @@ jobs:
       contents: read
       security-events: write
     steps:
-      # ...checkout, setup-go and install as above
-      - run: serenity check -f github -f sarif=serenity.sarif ./...
-      - if: always()
-        uses: github/codeql-action/upload-sarif@v3
+      - uses: actions/checkout@v7
+      - uses: serenitysz/action@v0
+        with:
+          args: check --fail-on never -f sarif=serenity.sarif ./...
+      - uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: serenity.sarif
           category: serenity
