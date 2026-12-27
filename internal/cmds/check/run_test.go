@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/exception"
@@ -61,5 +62,48 @@ func TestNormalizeTargetsFollowsOutputOrder(t *testing.T) {
 
 	if len(got) != 4 {
 		t.Fatalf("got %d targets, want 4", len(got))
+	}
+}
+
+func TestResolveTargets_LeavesOutWhatAnotherOneCovers(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+
+	for _, file := range []string{"a/x.go", "a/x.go.go", "a/in/y.go", "a-b/z.go", "a.go"} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(file, []byte("package p\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for args, want := range map[string]string{
+		"":                              ".",
+		"a a/x.go a/in/y.go ./a/... a/": "a",
+		"a/x.go . a-b":                  ".",
+		"a/in/y.go a/in a":              "a",
+		"a/x.go.go a/x.go a/x.go":       "a/x.go a/x.go.go",
+		"a.go a a-b/z.go":               "a-b/z.go a.go a",
+	} {
+		paths, err := ResolveTargets(strings.Fields(args))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for i, path := range paths {
+			if paths[i], err = filepath.Rel(root, path); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if got := filepath.ToSlash(strings.Join(paths, " ")); got != want {
+			t.Errorf("%q: got %q, want %q", args, got, want)
+		}
+	}
+
+	if paths, err := ResolveTargets([]string{"/", "a"}); err != nil || len(paths) != 1 || paths[0] != filepath.VolumeName(root)+string(filepath.Separator) {
+		t.Errorf("the whole disk: got %q and %v", paths, err)
 	}
 }

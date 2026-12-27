@@ -210,7 +210,7 @@ func ResolveTargets(args []string) ([]string, error) {
 		args = []string{"."}
 	}
 
-	targets := make([]lintTarget, 0, len(args))
+	targets := make([]string, 0, len(args))
 
 	for _, arg := range args {
 		p := arg
@@ -247,67 +247,38 @@ func ResolveTargets(args []string) ([]string, error) {
 			)
 		}
 
-		targets = append(targets, lintTarget{path: abs, isDir: info.IsDir()})
-	}
-
-	return targetPaths(targets), nil
-}
-
-// targetPaths returns the paths of targets that no other target covers, in output order: an
-// issue limit then keeps the first issues of the whole run whatever the order of the arguments.
-func targetPaths(targets []lintTarget) []string {
-	kept := make([]lintTarget, 0, len(targets))
-
-	for i := range targets {
-		if !targets[i].coveredBy(targets, i) {
-			kept = append(kept, targets[i])
+		if info.IsDir() {
+			abs = withTrailingSeparator(abs)
 		}
+
+		targets = append(targets, abs)
 	}
 
-	slices.SortFunc(kept, func(a, b lintTarget) int {
-		return strings.Compare(a.sortKey(), b.sortKey())
-	})
-
-	paths := make([]string, len(kept))
-	for i := range kept {
-		paths[i] = kept[i].path
-	}
-
-	return paths
+	return widest(targets), nil
 }
 
-type lintTarget struct {
-	path  string
-	isDir bool
-}
+// widest returns the targets that no other one covers, in output order: an issue limit then keeps the
+// first issues of the whole run whatever the order of the arguments. A directory comes with a separator
+// at its end, and so sorts as the prefix that its files share: a-b comes before a.
+func widest(targets []string) []string {
+	slices.Sort(targets)
 
-// sortKey orders targets like the paths of the files in them: a directory sorts as the prefix
-// its files share, so a-b comes before a.
-func (t lintTarget) sortKey() string {
-	if t.isDir {
-		return withTrailingSeparator(t.path)
-	}
+	var (
+		kept []string
+		last string
+	)
 
-	return t.path
-}
-
-// coveredBy reports whether t repeats an earlier target or lies inside another directory
-// target, so overlapping arguments keep only the widest one.
-func (t lintTarget) coveredBy(all []lintTarget, self int) bool {
-	for j, other := range all {
-		switch {
-		case j == self:
+	for _, target := range targets {
+		inside := strings.HasSuffix(last, string(os.PathSeparator)) && strings.HasPrefix(target, last)
+		if inside || target == last {
 			continue
-		case other.path == t.path:
-			if j < self {
-				return true
-			}
-		case other.isDir && strings.HasPrefix(t.path, withTrailingSeparator(other.path)):
-			return true
 		}
+
+		last = target
+		kept = append(kept, filepath.Clean(target))
 	}
 
-	return false
+	return kept
 }
 
 // output is one opened destination of a --format value. Output comes
