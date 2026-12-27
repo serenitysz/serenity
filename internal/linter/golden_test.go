@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"go/format"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -369,4 +370,48 @@ func subdirs(t *testing.T, root string) []string {
 	}
 
 	return dirs
+}
+
+// A run that writes after another filled the cache gives what one without a cache does, and leaves
+// in the cache what a new run would find.
+func TestGolden_FixesOfTheCache(t *testing.T) {
+	cfg, err := config.Read("../../.github/ci/corpus.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cached := *cfg
+	cfg.Performance = nil
+
+	for _, dir := range append(subdirs(t, goldenRules), subdirs(t, goldenEngine)...) {
+		t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
+
+		src, opts := readSources(t, dir), Options{Write: true, Unsafe: true}
+		wantIssues, want := lintSources(t, src, cfg, opts)
+
+		work := t.TempDir()
+		for name, text := range src {
+			if err := os.WriteFile(filepath.Join(work, name), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		run := func(cfg *rules.LinterOptions, opts Options) []string {
+			issues, err := New(cfg, opts).ProcessPath(work)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			return issueLines(issues)
+		}
+
+		run(&cached, Options{})
+		compareLines(t, run(&cached, opts), issueLines(wantIssues))
+
+		if got := readSources(t, work); !maps.Equal(got, want) {
+			t.Errorf("%s: got\n%s\nwant\n%s", dir, got, want)
+		}
+
+		compareLines(t, run(&cached, Options{}), run(cfg, Options{}))
+	}
 }

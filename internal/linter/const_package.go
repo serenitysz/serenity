@@ -69,8 +69,6 @@ func (c *packageCandidate) reported(issue rules.Issue) bool {
 // settle decides about the candidates that waited for the rest of the package, once every file is
 // linted. It can run again after files changed.
 func (l *Linter) settle(p *pkg) {
-	p.others = nil
-
 	var names []string
 
 	for _, f := range p.files {
@@ -161,9 +159,8 @@ func (l *Linter) usesInOtherFiles(p *pkg, names []string) map[string]constUse {
 
 	used := make([][]string, len(p.files))
 
-	// The other workers have nothing left to do when the largest package comes last, as in the
-	// standard library.
-	parallel.For(l.searchers(p), len(p.files), func(i int) {
+	// Few packages get here, but when a large one is the last of the run, nothing else is left to do.
+	parallel.For(l.Workers, len(p.files), func(i int) {
 		if f := p.files[i]; l.read(p, i) && !f.broken {
 			// In a file that declares one of the names, it means that declaration.
 			used[i] = slices.DeleteFunc(set.in(f.src), f.declaresCandidate)
@@ -181,22 +178,6 @@ func (l *Linter) usesInOtherFiles(p *pkg, names []string) map[string]constUse {
 	}
 
 	return w.pkgUses
-}
-
-// searchers is how many goroutines search the text of the package: one unless it is large.
-func (l *Linter) searchers(p *pkg) int {
-	const largePackage = 1 << 20
-
-	size := 0
-	for _, f := range p.files {
-		size += len(f.src)
-	}
-
-	if size < largePackage {
-		return 1
-	}
-
-	return l.Workers
 }
 
 func (f *file) declaresCandidate(name string) bool {

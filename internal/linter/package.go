@@ -2,7 +2,6 @@ package linter
 
 import (
 	"bytes"
-	"cmp"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -34,10 +33,7 @@ type pkg struct {
 	// others are the files, not of the run, that the issues depend on. Nil when they do not.
 	others *otherFiles
 
-	// order has the files as they are linted, nil for that of their paths. next is the place in it
-	// of the one to start next, and left how many are not done.
-	order      []int
-	next, left atomic.Int64
+	next, left atomic.Int64 // the file to lint next, and how many are not done
 }
 
 // file is one file of a package.
@@ -97,33 +93,6 @@ func newPackage(job *packageJob, paths []string) *pkg {
 	p.left.Store(int64(len(paths)))
 
 	return p
-}
-
-// largestFirst makes a large file start early, so that the package does not end with one worker on
-// it and the others idle. The cache asks for the sizes anyway; without it, they are not known yet.
-func (p *pkg) largestFirst() {
-	p.order = make([]int, len(p.files))
-	for i := range p.order {
-		p.order[i] = i
-	}
-
-	slices.SortStableFunc(p.order, func(a, b int) int { return cmp.Compare(p.inputs[b].Size, p.inputs[a].Size) })
-}
-
-// start returns the next file to lint. more tells whether another comes after it, and ok is false
-// when none is left.
-func (p *pkg) start() (i int, more, ok bool) {
-	i = int(p.next.Add(1)) - 1
-	if i >= len(p.files) {
-		return 0, false, false
-	}
-
-	more = i+1 < len(p.files)
-	if p.order != nil {
-		i = p.order[i]
-	}
-
-	return i, more, true
 }
 
 // read reads file i, unless something did already, and reports whether it can be linted.
@@ -212,7 +181,7 @@ func declaresAt(before, after []byte) bool {
 		before = bytes.TrimRightFunc(list, isIdentRune)
 
 		if len(before) == len(list) {
-			return false // an argument that is more than a name
+			return bytes.HasSuffix(list, []byte("*/")) // or else an argument that is more than a name
 		}
 
 		before = bytes.TrimRight(before, blanks)

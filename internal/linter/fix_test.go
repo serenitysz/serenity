@@ -310,6 +310,18 @@ func TestWrite_LeavesAFileThatChangedMeanwhile(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != "edited" {
 		t.Errorf("the file now has %q", got)
 	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.writeFixes(); err == nil {
+		t.Error("no error for a file that is gone")
+	}
+
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("a file that was removed is back: %v", err)
+	}
 }
 
 func TestChooseFixes(t *testing.T) {

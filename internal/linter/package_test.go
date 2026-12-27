@@ -47,6 +47,7 @@ func TestDeclaringFindsADeclarationHoweverItIsWritten(t *testing.T) {
 		"func (r T) Name/* a */() {}":                   true,
 		"func /* a */ Name() {}":                        true,
 		"func (\n\tr T,\n)\tName() {}":                  true,
+		"var a /* c */, Name int":                       true,
 		"type Name struct{}":                            true,
 		"type Name = int":                               true,
 		"type (\n\tA int\n\tName int\n)":                true,

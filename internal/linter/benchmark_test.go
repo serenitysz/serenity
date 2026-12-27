@@ -294,7 +294,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 
 		for b.Loop() {
 			var ok bool
-			if issues, ok = fixture.store.load(fixture.key, clonePackageInputs(fixture.probedInputs), issues[:0]); !ok {
+			if issues, _, ok = fixture.store.load(fixture.key, clonePackageInputs(fixture.probedInputs), issues[:0]); !ok {
 				b.Fatal("expected cache hit")
 			}
 		}

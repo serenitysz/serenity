@@ -22,9 +22,6 @@ const (
 	// maxPendingIssues is how many rendered issues may wait for a slow package or a slow reader
 	// before the walker stops handing out work. It bounds the memory of the output.
 	maxPendingIssues = 64 << 10
-	// maxPendingCached is maxPendingIssues when the cache has the issues: no package is slow then,
-	// and all that waits is output.
-	maxPendingCached = 32 << 10
 	// issuesPerChunk makes a chunk about 200 KB of output: large writes, and buffers that fit a
 	// core's cache.
 	issuesPerChunk = 1024
@@ -77,8 +74,6 @@ type run struct {
 	mu      sync.Mutex
 	settled sync.Cond // signaled when pending drops or the run stops
 	pending int       // issues rendered and not yet written
-
-	maxPending int
 }
 
 // packageJob is one package to lint, or a file linted alone.
@@ -154,11 +149,6 @@ func (l *Linter) newRun(workers, limit int) *run {
 	}
 	r.open.Store(1)
 	r.settled.L = &r.mu
-	r.maxPending = maxPendingIssues
-
-	if l.Cache.filled() {
-		r.maxPending = maxPendingCached
-	}
 
 	return r
 }
@@ -315,12 +305,12 @@ func (w *worker) lint(job *packageJob) (cached bool) {
 // core has the file at hand. The worker that ends the last one finishes the package.
 func (w *worker) lintFiles(p *pkg) {
 	for {
-		i, more, ok := p.start()
-		if !ok {
+		i := int(p.next.Add(1)) - 1
+		if i >= len(p.files) {
 			return
 		}
 
-		if more {
+		if i+1 < len(p.files) {
 			select {
 			case w.run.files <- p:
 			default: // every worker is busy
@@ -376,9 +366,12 @@ func (w *worker) end(job *packageJob) {
 
 // renderFile renders the issues of one file of a job.
 func (w *worker) renderFile(job *packageJob, f *file) {
-	if len(f.issues) > 0 {
-		job.chunks[f.index] = w.renderChunks(f.issues, Sources{{Path: f.path, Data: f.src, Lines: f.lines}})
+	var sources Sources
+	if f.linted { // the lines of one that does not parse are not known
+		sources = Sources{{Path: f.path, Data: f.src, Lines: f.lines}}
 	}
+
+	job.chunks[f.index] = w.renderChunks(f.issues, sources)
 }
 
 // renderAll renders the issues of all the files of a job, without their sources.
@@ -546,7 +539,7 @@ func (r *run) send(job *packageJob, index int) {
 	if index == 0 {
 		// The writer never waits for a package that is not handed out, so pending always drops.
 		r.mu.Lock()
-		for r.pending > r.maxPending && !r.l.mutating && !r.first.stopped() {
+		for r.pending > maxPendingIssues && !r.l.mutating && !r.first.stopped() {
 			r.settled.Wait()
 		}
 		r.mu.Unlock()

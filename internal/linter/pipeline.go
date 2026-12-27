@@ -25,62 +25,59 @@ type cachedIssues struct {
 func (l *Linter) openPackage(
 	job *packageJob, files []string, first *firstIssues, dst []rules.Issue,
 ) (p *pkg, hit *cachedIssues) {
-	var (
-		inputs []packageInput
-		issues []rules.Issue
-		ok     bool
-	)
+	p = newPackage(job, files)
+	p.first = first
 
-	if l.Cache.enabledForRun() {
-		var err error
-		if inputs, err = probePackageInputs(files); err != nil {
-			inputs = nil // linting the file says why it cannot be read
-		} else {
-			issues, ok = l.Cache.load(job.path, inputs, dst)
-		}
+	if !l.Cache.enabledForRun() {
+		return p, nil
 	}
 
-	if ok && !(l.mutating && slices.ContainsFunc(issues, l.fixes)) {
+	inputs, err := probePackageInputs(files)
+	if err != nil {
+		return p, nil // linting the file says why it cannot be read
+	}
+
+	p.inputs = inputs
+
+	issues, others, ok := l.Cache.load(job.path, inputs, dst)
+	if !ok {
+		return p, nil
+	}
+
+	if !l.mutating || !slices.ContainsFunc(issues, l.fixes) {
 		first.addAll(issues)
 		return nil, &cachedIssues{issues: issues, suppressed: suppressedIn(inputs)}
 	}
 
-	p = newPackage(job, files)
-	p.first, p.inputs, p.known = first, inputs, ok
+	// The fixes are for these issues, so the files are not linted to find them again. Those of a file
+	// without fixes stay as they are: no fix changes how a variable of another file is used.
+	if sameText(inputs) {
+		p.known, p.others = true, others
 
-	if inputs != nil {
-		p.largestFirst()
-	}
-
-	if ok {
-		// The fixes are for these issues, so the files are not linted to find them again.
 		for i, issues := range issuesByFile(files, issues) {
 			p.files[i].issues, p.files[i].suppressed = slices.Clone(issues), inputs[i].Suppressed
-			p.known = p.known && l.canFix(&inputs[i], issues)
 		}
 	}
 
 	return p, nil
 }
 
-// canFix reports whether a file is still the one that the cache has these issues for, when some of
-// them are to be fixed. The cache trusts its stamps, but a fix must not go into another text.
-func (l *Linter) canFix(input *packageInput, issues []rules.Issue) bool {
-	if !slices.ContainsFunc(issues, l.fixes) {
-		return true
+// sameText reports whether the files still have the text that the cache has the issues for. It
+// trusts their stamps, but a fix must not go into another text.
+func sameText(inputs []packageInput) bool {
+	for i := range inputs {
+		if hash := inputs[i].Hash; loadSourceIntoInput(&inputs[i]) != nil || inputs[i].Hash != hash {
+			return false
+		}
 	}
 
-	hash := input.Hash
-
-	return loadSourceIntoInput(input) == nil && input.Hash == hash
+	return true
 }
 
 // closePackage settles a package whose files are all linted, fixes it if the run does, and stores
 // it in the cache.
 func (l *Linter) closePackage(p *pkg) error {
-	if !p.known {
-		l.settle(p)
-	}
+	l.settle(p)
 
 	if l.mutating {
 		if err := l.applyFixes(p); err != nil {
@@ -93,7 +90,7 @@ func (l *Linter) closePackage(p *pkg) error {
 
 		for i, f := range p.files {
 			perFile[i] = f.issues
-			p.inputs[i].Suppressed, p.inputs[i].Waits = f.suppressed, len(f.waiting) > 0
+			p.inputs[i].Suppressed = f.suppressed
 		}
 
 		l.Cache.save(p.job.path, p.inputs, perFile, p.others)

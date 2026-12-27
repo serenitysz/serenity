@@ -42,8 +42,7 @@ type cacheStore struct {
 	// path names the index after the project and its config, so configs do not evict each other.
 	path string
 	// build identifies the executable. Another one may have other rules, so it starts over.
-	build    string
-	mutating bool
+	build string
 	// settledBefore: the stamps of files changed since, in Unix nanoseconds, are not stored.
 	settledBefore int64
 
@@ -72,8 +71,6 @@ type packageInput struct {
 	Hash               [cacheHashSize]byte
 	Issues             int // how many the cache holds for the file
 	Suppressed         int // how many more its comments suppress
-	// Waits is set when its issues depend on the rest of the package.
-	Waits bool
 }
 
 // errCacheDamaged is what reading an entry that is not whole gives.
@@ -88,14 +85,12 @@ type cacheDecoder struct {
 	data []byte
 	off  int
 	err  error
-	// fixes is set to read the edits of the issues, which only a run that writes needs. edits has
-	// those read so far, and size is that of the file they are for.
-	fixes bool
+	// edits are those read so far, and size is that of the file they are for.
 	edits []*rules.Edit
 	size  uint64
 }
 
-func newCacheStore(cfg *rules.LinterOptions, mutating bool) *cacheStore {
+func newCacheStore(cfg *rules.LinterOptions) *cacheStore {
 	if cfg == nil {
 		return &cacheStore{}
 	}
@@ -111,10 +106,9 @@ func newCacheStore(cfg *rules.LinterOptions, mutating bool) *cacheStore {
 	}
 
 	return &cacheStore{
-		enabled:  true,
-		path:     filepath.Join(dir, cacheConfigHash(cfg)+cacheIndexExt),
-		build:    version.Version + ":" + binaryIdentity(),
-		mutating: mutating,
+		enabled: true,
+		path:    filepath.Join(dir, cacheConfigHash(cfg)+cacheIndexExt),
+		build:   version.Version + ":" + binaryIdentity(),
 
 		settledBefore: time.Now().Add(-racyWindow).UnixNano(),
 	}
@@ -233,31 +227,33 @@ func (c *cacheStore) close() error {
 }
 
 // load appends the stored issues of key to dst when its files are still the ones in inputs, which
-// get the number of issues that their comments suppress.
-func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) (issues []rules.Issue, ok bool) {
+// get the number of issues that their comments suppress. others are the files that the issues also
+// depend on, nil when they do not.
+func (c *cacheStore) load(
+	key string, inputs []packageInput, dst []rules.Issue,
+) (issues []rules.Issue, others *otherFiles, ok bool) {
 	i, found := slices.BinarySearchFunc(c.entries, key, func(e cacheEntry, key string) int {
 		return strings.Compare(e.key, key)
 	})
 	if !found {
-		return dst, false
+		return dst, nil, false
 	}
 
-	dec := cacheDecoder{data: c.entries[i].body, fixes: c.mutating}
+	dec := cacheDecoder{data: c.entries[i].body}
 
 	if dec.takeUvarint() != uint64(len(inputs)) {
-		return dst, false
+		return dst, nil, false
 	}
 
 	for i := range inputs {
 		cached := dec.takeInput()
 		if dec.err != nil || !checkCachedInput(&inputs[i], &cached) {
-			return dst, false
+			return dst, nil, false
 		}
 	}
 
-	others, ok := dec.takeOthers(inputs)
-	if !ok {
-		return dst, false
+	if others, ok = dec.takeOthers(inputs); !ok {
+		return dst, nil, false
 	}
 
 	encoded := dec.data[dec.off:]
@@ -269,7 +265,7 @@ func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) 
 
 	// An issue takes at least a byte per field: a larger count is damage.
 	if total < 0 || total > len(encoded) {
-		return dst, false
+		return dst, nil, false
 	}
 
 	issues = slices.Grow(dst, total)
@@ -281,7 +277,7 @@ func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) 
 		for range inputs[i].Issues {
 			line = dec.takeIssue(&issues, inputs[i].Path, line)
 			if dec.err != nil {
-				return dst, false
+				return dst, nil, false
 			}
 		}
 	}
@@ -290,7 +286,7 @@ func (c *cacheStore) load(key string, inputs []packageInput, dst []rules.Issue) 
 		c.put(key, append(c.encodeInputs(inputs, others, len(encoded)), encoded...))
 	}
 
-	return issues, true
+	return issues, others, true
 }
 
 // hasNewStamps reports whether one of the files was read and is unchanged: storing its new
@@ -317,7 +313,7 @@ func (c *cacheStore) save(key string, inputs []packageInput, issues [][]rules.Is
 
 	buf := c.encodeInputs(inputs, others, total*cacheIssueSizeHint)
 
-	var fixes fixEncoder
+	edits := editEncoder{}
 
 	for _, issues := range issues {
 		line := uint32(0)
@@ -336,7 +332,7 @@ func (c *cacheStore) save(key string, inputs []packageInput, issues [][]rules.Is
 			line = issue.Line
 
 			if issue.IsFixable() {
-				buf = appendString(buf, fixes.encode(issue.Fix))
+				buf = edits.append(buf, issue.Fix)
 			}
 		}
 	}
@@ -451,11 +447,7 @@ func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {
 
 	for i := range inputs {
 		input := &inputs[i]
-		changed, waits := input.ChangeTimeUnixNano, 0
-
-		if input.Waits {
-			waits = 1
-		}
+		changed := input.ChangeTimeUnixNano
 
 		// No file has this stamp, so the next run reads the file.
 		if !c.settled(input) {
@@ -470,7 +462,7 @@ func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {
 		buf = binary.AppendUvarint(buf, input.Inode)
 		buf = append(buf, input.Hash[:]...)
 		buf = binary.AppendUvarint(buf, uint64(input.Issues))
-		buf = binary.AppendUvarint(buf, uint64(input.Suppressed)<<1|uint64(waits))
+		buf = binary.AppendUvarint(buf, uint64(input.Suppressed))
 	}
 
 	return buf
@@ -505,7 +497,7 @@ func (d *cacheDecoder) takeOthers(inputs []packageInput) (*otherFiles, bool) {
 
 // takeInput reads what appendInputs writes for one file. Its Path is only the base name.
 func (d *cacheDecoder) takeInput() packageInput {
-	input := packageInput{
+	return packageInput{
 		Path:               d.takeString(),
 		Size:               d.takeVarint(),
 		ModTimeUnixNano:    d.takeVarint(),
@@ -514,12 +506,8 @@ func (d *cacheDecoder) takeInput() packageInput {
 		Inode:              d.takeUvarint(),
 		Hash:               d.takeHash(),
 		Issues:             int(d.takeUvarint()),
+		Suppressed:         int(d.takeUvarint()),
 	}
-
-	suppressed := d.takeUvarint() // and whether it waits in the last bit
-	input.Suppressed, input.Waits = int(suppressed>>1), suppressed&1 != 0
-
-	return input
 }
 
 // checkCachedInput reports whether cached still describes input, and takes its hash and issue
@@ -530,7 +518,7 @@ func checkCachedInput(input, cached *packageInput) bool {
 		return false
 	}
 
-	input.Issues, input.Suppressed, input.Waits = cached.Issues, cached.Suppressed, cached.Waits
+	input.Issues, input.Suppressed = cached.Issues, cached.Suppressed
 
 	if input.FastPathSupported && matchesFastPath(input, cached) {
 		input.Hash = cached.Hash

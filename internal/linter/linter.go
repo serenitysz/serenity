@@ -84,7 +84,7 @@ func New(config *rules.LinterOptions, opts Options) *Linter {
 		Workers:     workers,
 		ParseMode:   parseMode,
 		ActiveRules: activeRules,
-		Cache:       newCacheStore(config, mutating),
+		Cache:       newCacheStore(config),
 
 		exclude:       exclude,
 		mutating:      mutating,
