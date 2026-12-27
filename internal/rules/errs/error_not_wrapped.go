@@ -54,34 +54,30 @@ func (r *ErrorNotWrappedRule) Run(runner *rules.Runner, node ast.Node) {
 		Severity: r.Severity,
 	}
 
-	if !nonNilAtReturn(runner, ret, ident.Name) || !canReferenceFmt(runner) {
-		runner.Report(ident.Pos(), issue)
-		return
+	runner.ReportUnsafeFixable(ident.Pos(), issue, wrapError(runner, ret, ident))
+}
+
+// wrapError returns the edits that wrap ident, the result of ret, or nil when it may be nil or
+// the function cannot call fmt.Errorf.
+func wrapError(runner *rules.Runner, ret *ast.ReturnStmt, ident *ast.Ident) *rules.Edit {
+	if !nonNilAtReturn(runner, ret, ident.Name) {
+		return nil
 	}
 
-	if !runner.CanFixUnsafe(rules.ErrorNotWrappedID, ident.Pos()) {
-		runner.ReportUnsafeFixable(ident.Pos(), issue)
-		return
+	fmtPkg := fmtReference(runner)
+	if !fmtPkg.ok {
+		return nil
 	}
 
-	name, ok := ensureImport(runner, "fmt", "fmt")
-	if !ok {
-		runner.Report(ident.Pos(), issue)
-		return
+	call := "Errorf(\"%w\", " + ident.Name + ")"
+	if fmtPkg.name != "" {
+		call = fmtPkg.name + "." + call
 	}
 
-	// The printer places comments by position, so the call takes that of the identifier: a
-	// comment before or after the identifier stays outside the call.
-	pos := ident.Pos()
-	ret.Results[0] = &ast.CallExpr{
-		Fun:    selectorForImport(name, "Errorf", pos),
-		Lparen: pos,
-		Args:   []ast.Expr{&ast.BasicLit{ValuePos: pos, Kind: token.STRING, Value: `"%w"`}, ident},
-		Rparen: ident.End(),
-	}
+	fix := runner.Replace(ident.Pos(), ident.End(), call)
+	fix.Next = fmtPkg.edit // the same one for every error of the file
 
-	runner.Modified = true
-	runner.ReportFixedUnsafe(ident.Pos(), issue)
+	return fix
 }
 
 // isSentinelName reports whether name follows the Go convention for sentinel errors, ErrFoo
@@ -181,30 +177,25 @@ func mayChange(stmt ast.Stmt, name string) bool {
 	return changed
 }
 
-// canReferenceFmt reports whether the fix can call fmt.Errorf: no import other than "fmt"
-// takes the name fmt, and no declaration in the file or the enclosing function shadows it. It
-// changes nothing, and keeps its per-file and per-function answers.
-func canReferenceFmt(runner *rules.Runner) bool {
-	if runner.File == nil {
-		return false
-	}
+// fmtReference returns how the fix can call fmt.Errorf where the runner is: no other import takes
+// the name fmt, and no declaration in the file or the enclosing function shadows it. It keeps its
+// per-file and per-function answers.
+func fmtReference(runner *rules.Runner) reference {
+	inFile := rules.Remember(&runner.Memo, "fmt", func() reference {
+		if declaresTopLevel(runner.File, "fmt") {
+			return reference{}
+		}
 
-	// The answer for the file stands for the whole walk: the only import a fix adds is "fmt".
-	if !rules.Remember(&runner.Memo, "fmt-usable-in-file", func() bool {
-		_, _, ok := lookupImport(runner.File, "fmt", "fmt")
-		return ok && !declaresTopLevel(runner.File, "fmt")
-	}) {
-		return false
-	}
-
-	fn := runner.CurrentFunc
-	if fn == nil {
-		return true
-	}
-
-	return !rules.Remember(&fn.Memo, "fmt-declared-in-func", func() bool {
-		return declaresInFunc(enclosingFuncNode(runner), "fmt")
+		return referTo(runner, "fmt", "fmt")
 	})
+
+	if fn := runner.CurrentFunc; inFile.ok && fn != nil && rules.Remember(&fn.Memo, "fmt-declared", func() bool {
+		return declaresInFunc(enclosingFuncNode(runner), "fmt")
+	}) {
+		return reference{}
+	}
+
+	return inFile
 }
 
 // declaresInFunc reports whether name is declared anywhere in fn: as a parameter, result,
@@ -288,13 +279,4 @@ func enclosingFuncNode(runner *rules.Runner) ast.Node {
 	}
 
 	return nil
-}
-
-func selectorForImport(importName, ident string, pos token.Pos) ast.Expr {
-	sel := &ast.Ident{NamePos: pos, Name: ident}
-	if importName == "" {
-		return sel
-	}
-
-	return &ast.SelectorExpr{X: &ast.Ident{NamePos: pos, Name: importName}, Sel: sel}
 }

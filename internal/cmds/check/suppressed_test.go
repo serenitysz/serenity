@@ -34,7 +34,7 @@ func TestSummaryCountsSuppressedIssues(t *testing.T) {
 		{"cached", CheckOptions{}, `"suppressed":6,"failOn"`},
 		{"one worker", CheckOptions{ConfigPath: "one.json"}, `"suppressed":6,"failOn"`},
 		{"limit", CheckOptions{ConfigPath: "limit.json"}, `"fixed":0,"failOn"`},
-		{"fixes", CheckOptions{Write: true}, `"fixed":3,"suppressed":6,"failOn"`},
+		{"fixes", CheckOptions{Write: true}, `"fixed":3,"fixPasses":1,"suppressed":6,"failOn"`},
 		{"fixed", CheckOptions{}, `"total":0,"errors":0,"warnings":0,"infos":0,"fixable":0,"unsafeFixable":0,"fixed":0,"suppressed":6`},
 	} {
 		tt.opts.Formats = []string{"json", "pretty"}

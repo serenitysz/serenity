@@ -273,7 +273,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 
 		for b.Loop() {
 			fixture.store.saved = nil
-			fixture.store.save(fixture.key, fixture.loadedInputs, packageResult{issues: fixture.issues})
+			fixture.store.save(fixture.key, fixture.loadedInputs, fixture.issues, nil)
 		}
 
 		reportBenchmarkMetrics(b, work)
@@ -286,7 +286,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 
 		for b.Loop() {
 			var ok bool
-			if issues, _, ok = fixture.store.load(fixture.key, clonePackageInputs(fixture.probedInputs), issues[:0]); !ok {
+			if issues, ok = fixture.store.load(fixture.key, clonePackageInputs(fixture.probedInputs), issues[:0]); !ok {
 				b.Fatal("expected cache hit")
 			}
 		}
@@ -506,7 +506,7 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 	}
 
 	key := filepath.Dir(loadedInputs[0].Path)
-	l.Cache.save(key, loadedInputs, packageResult{issues: issues})
+	l.Cache.save(key, loadedInputs, issues, nil)
 
 	if err := l.Cache.close(); err != nil {
 		b.Fatal(err)

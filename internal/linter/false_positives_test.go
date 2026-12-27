@@ -43,7 +43,7 @@ func cacheHit(t *testing.T, l *Linter, path string) bool {
 	}
 
 	l.Cache.open()
-	_, _, hit := l.Cache.load(path, inputs, nil)
+	_, hit := l.Cache.load(path, inputs, nil)
 
 	return hit
 }

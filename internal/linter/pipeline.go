@@ -33,14 +33,21 @@ type linted struct {
 func (l *Linter) lintPackage(path string, files []string, first *firstIssues, dst []rules.Issue) (linted, error) {
 	if l.Cache.enabledForRun() {
 		if inputs, err := probePackageInputs(files); err == nil {
-			if issues, suppressed, ok := l.Cache.load(path, inputs, dst); ok {
+			issues, ok := l.Cache.load(path, inputs, dst)
+			toFix := ok && l.mutating && slices.ContainsFunc(issues, l.fixes)
+
+			if ok && !toFix {
 				first.addAll(issues)
-				return linted{issues: issues, cached: true, suppressed: suppressed}, nil
+				return linted{issues: issues, cached: true, suppressed: suppressedIn(inputs)}, nil
+			}
+
+			if !toFix {
+				issues = nil
 			}
 
 			// A file that cannot be read is reported below, like one that does not parse.
 			if loadPackageSources(inputs) == nil {
-				return l.lintInputs(path, inputs, first, dst)
+				return l.lintInputs(cachedPackage{path: path, inputs: inputs, known: issues}, first, dst)
 			}
 		}
 	}
@@ -60,21 +67,37 @@ func (l *Linter) lintPackage(path string, files []string, first *firstIssues, ds
 	return linted{issues: inOutputOrder(parseIssues, issues), suppressed: pkg.suppressed()}, err
 }
 
+// cachedPackage is a package that this run stores in the cache.
+type cachedPackage struct {
+	path   string
+	inputs []packageInput
+	// known are the issues that the cache has, when some of them are to be fixed.
+	known []rules.Issue
+}
+
 // lintInputs lints a package the cache has no answer for and stores its issues. It always lints
 // the whole package, even under a limit, so the entry it stores answers any later run.
-func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssues, dst []rules.Issue) (linted, error) {
+func (l *Linter) lintInputs(job cachedPackage, first *firstIssues, dst []rules.Issue) (linted, error) {
+	path, inputs := job.path, job.inputs
+
 	pkg, parseIssues := l.parsePackageInputs(inputs, first)
 	if len(pkg.pkgFiles)+len(pkg.generated)+len(parseIssues) == 0 {
 		return linted{}, nil // the limit excluded it
 	}
 
-	issues := l.analyzePackage(&pkg, nil, dst)
+	issues := job.known
+	if issues == nil {
+		issues = l.analyzePackage(&pkg, nil, dst)
+	} else {
+		l.recall(&pkg, inputs)
+	}
+
 	left := issues
 
 	var err error
 
 	if l.mutating {
-		var done []fixed
+		var done []*fixed
 
 		issues, left, done, err = l.applyFixes(&pkg, issues)
 		if err == nil {
@@ -85,7 +108,8 @@ func (l *Linter) lintInputs(path string, inputs []packageInput, first *firstIssu
 	// A package with a file that does not parse is never cached, nor is one that needed a file
 	// that could not be read.
 	if err == nil && len(parseIssues) == 0 && (pkg.others == nil || !pkg.others.incomplete) {
-		l.Cache.save(path, inputs, packageResult{issues: left, others: pkg.others, suppressed: pkg.suppressed()})
+		pkg.eachSuppressions(inputs, func(sups *rules.Suppressions, input *packageInput) { input.Suppressed = sups.Hidden })
+		l.Cache.save(path, inputs, left, pkg.others)
 	}
 
 	out := linted{issues: inOutputOrder(parseIssues, issues), suppressed: pkg.suppressed()}
@@ -130,9 +154,42 @@ func (l *Linter) analyzePackage(pkg *parsedPackage, first *firstIssues, dst []ru
 	return l.Analyze(params, dst)
 }
 
+// recall gives pkg what analyzing it would, besides the issues, which the cache has.
+func (l *Linter) recall(pkg *parsedPackage, inputs []packageInput) {
+	pkg.candidates, pkg.others = findConstCandidates(AnalysisParams{parsedPackage: *pkg, rules: l.ActiveRules})
+
+	pkg.eachSuppressions(inputs, func(sups *rules.Suppressions, input *packageInput) { sups.Hidden = input.Suppressed })
+}
+
+// eachSuppressions calls fn with the suppressions of each file of the package that has any.
+// inputs are its files, parsed or not, in the same order.
+func (p *parsedPackage) eachSuppressions(inputs []packageInput, fn func(*rules.Suppressions, *packageInput)) {
+	at := 0
+
+	for i, path := range p.pkgPaths {
+		for inputs[at].Path != path {
+			at++
+		}
+
+		if p.pkgSups[i] != nil {
+			fn(p.pkgSups[i], &inputs[at])
+		}
+	}
+}
+
+// suppressedIn is how many issues comments suppress in the files.
+func suppressedIn(inputs []packageInput) int {
+	n := 0
+	for i := range inputs {
+		n += inputs[i].Suppressed
+	}
+
+	return n
+}
+
 // refreshInputs updates the inputs of the files that fixes rewrote. paths are those of the
 // files that done indexes.
-func refreshInputs(inputs []packageInput, paths []string, done []fixed) error {
+func refreshInputs(inputs []packageInput, paths []string, done []*fixed) error {
 	for _, f := range done {
 		i := slices.IndexFunc(inputs, func(in packageInput) bool { return in.Path == paths[f.index] })
 

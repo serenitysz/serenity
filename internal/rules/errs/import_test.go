@@ -1,8 +1,6 @@
 package errs
 
 import (
-	"bytes"
-	"go/format"
 	"go/parser"
 	"go/token"
 	"strings"
@@ -11,80 +9,90 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-func ensureImportResult(t *testing.T, src string) string {
+// importFmt returns src with the import of fmt that the fix of an error adds.
+func importFmt(t *testing.T, src string) string {
 	t.Helper()
 
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "x.go", src, parser.ParseComments)
+	file, err := parser.ParseFile(fset, "x.go", src, 0)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
 
-	runner := &rules.Runner{File: file, Fset: fset}
-
-	if name, ok := ensureImport(runner, "fmt", "fmt"); !ok || name != "fmt" {
-		t.Fatalf("ensureImport returned %q, %v", name, ok)
+	ref := referTo(&rules.Runner{File: file, Fset: fset, Src: []byte(src)}, "fmt", "fmt")
+	if !ref.ok || ref.name != "fmt" {
+		t.Fatalf("got %+v", ref)
 	}
 
-	// A second call must reuse the pending import, not add another.
-	if name, ok := ensureImport(runner, "fmt", "fmt"); !ok || name != "fmt" {
-		t.Fatalf("second ensureImport returned %q, %v", name, ok)
+	var edits []*rules.Edit
+	for e := ref.edit; e != nil; e = e.Next {
+		edits = append(edits, e)
 	}
 
-	runner.FinishWalk()
+	out := string(rules.ApplyEdits([]byte(src), edits))
 
-	var buf bytes.Buffer
-	if err := format.Node(&buf, fset, file); err != nil {
-		t.Fatalf("format: %v", err)
-	}
-
-	out := buf.String()
-	if strings.Count(out, `"fmt"`) != 1 {
-		t.Fatalf("expected exactly one fmt import:\n%s", out)
-	}
-
-	if _, err := parser.ParseFile(token.NewFileSet(), "x.go", out, 0); err != nil {
+	parsed, err := parser.ParseFile(token.NewFileSet(), "x.go", out, 0)
+	if err != nil {
 		t.Fatalf("result does not parse: %v\n%s", err, out)
+	}
+
+	if got := len(parsed.Imports) - len(file.Imports); strings.Count(out, `"fmt"`) != 1 || got > 1 {
+		t.Fatalf("expected one more import, of fmt:\n%s", out)
 	}
 
 	return out
 }
 
-func TestEnsureImportJoinsExistingImportDecl(t *testing.T) {
+func TestImportEdit(t *testing.T) {
 	t.Parallel()
 
-	out := ensureImportResult(t, "package x\n\nimport \"os\"\n\nvar _ = os.Args\n")
-	if !strings.Contains(out, "import (\n\t\"fmt\"\n\t\"os\"\n)") {
-		t.Fatalf("expected fmt in the existing import group:\n%s", out)
+	for name, tt := range map[string]struct{ src, want string }{
+		"no imports":            {"package x\n\nfunc F() {}\n", "package x\n\nimport \"fmt\"\n\nfunc F() {}\n"},
+		"a comment after":       {"package x // c\n\nfunc F() {}\n", "package x // c\n\nimport \"fmt\"\n\nfunc F() {}\n"},
+		"only a package clause": {"package x", "package x\n\nimport \"fmt\""},
+		"one, after it":         {"package x\n\nimport \"errors\"\n", "package x\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n"},
+		"one, before it":        {"package x\n\nimport \"os\" // o\n", "package x\n\nimport (\n\t\"fmt\"\n\t\"os\" // o\n)\n"},
+		"one with an alias":     {"package x\n\nimport e \"errors\"\n", "package x\n\nimport (\n\te \"errors\"\n\t\"fmt\"\n)\n"},
+		"first of a group":      {"package x\n\nimport (\n\t\"os\"\n)\n", "package x\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n"},
+		"middle of a group": {
+			"package x\n\nimport (\n\t\"errors\" // e\n\t\"os\"\n\n\t\"a.b/c\"\n)\n",
+			"package x\n\nimport (\n\t\"errors\" // e\n\t\"fmt\"\n\t\"os\"\n\n\t\"a.b/c\"\n)\n",
+		},
+		"end of the first group": {
+			"package x\n\nimport (\n\t\"errors\"\n\n\t\"a.b/c\"\n)\n",
+			"package x\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n\n\t\"a.b/c\"\n)\n",
+		},
+		"the standard library comes last": {
+			"package x\n\nimport (\n\t\"a.b/c\"\n\n\t\"errors\"\n)\n",
+			"package x\n\nimport (\n\t\"a.b/c\"\n\n\t\"errors\"\n\t\"fmt\"\n)\n",
+		},
+		"a comment about the first": {
+			"package x\n\nimport (\n\t// about os\n\t\"os\"\n)\n",
+			"package x\n\nimport (\n\t// about os\n\t\"os\"\n\t\"fmt\"\n)\n",
+		},
+		"cgo": {
+			"package x\n\n// #include <stdio.h>\nimport \"C\"\n\nfunc F() {}\n",
+			"package x\n\n// #include <stdio.h>\nimport \"C\"\nimport \"fmt\"\n\nfunc F() {}\n",
+		},
+		"cgo and others": {
+			"package x\n\nimport \"C\"\nimport \"os\"\n",
+			"package x\n\nimport \"C\"\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n",
+		},
+		"blank":                  {"package x\n\nimport _ \"fmt\"\n", "package x\n\nimport \"fmt\"\n"},
+		"Windows line breaks":    {"package x\r\n\r\nimport \"os\" // o\r\n", "package x\r\n\r\nimport (\r\n\t\"fmt\"\r\n\t\"os\" // o\r\n)\r\n"},
+		"a group in a line":      {`package x; import ("errors"; "os"); var y int`, `package x; import ("errors"; "fmt"; "os"); var y int`},
+		"the last in its line":   {`package x; import ("errors"); var y int`, `package x; import ("errors"; "fmt"); var y int`},
+		"code after one":         {`package x; import "errors"; var y int`, "package x; import (\n\t\"errors\"; \"fmt\"); var y int"},
+		"code after the package": {`package x; var y int`, `package x; import "fmt"; var y int`},
+		"a comment of two lines": {"package x\n\nimport (\n\t\"errors\" /* a\n\tb */\n)\n", "package x\n\nimport (\n\t\"errors\"; \"fmt\" /* a\n\tb */\n)\n"},
+	} {
+		if got := importFmt(t, tt.src); got != tt.want {
+			t.Errorf("%s: got\n%s\nwant\n%s", name, got, tt.want)
+		}
 	}
 }
 
-func TestEnsureImportAddsDeclWithoutImports(t *testing.T) {
-	t.Parallel()
-
-	out := ensureImportResult(t, "package x\n\nfunc F() {}\n")
-	if !strings.HasPrefix(out, "package x\n\nimport \"fmt\"\n") {
-		t.Fatalf("expected a new import declaration after the package clause:\n%s", out)
-	}
-}
-
-// import "C" carries the cgo preamble and must stay a declaration of its own.
-func TestEnsureImportLeavesCgoImportAlone(t *testing.T) {
-	t.Parallel()
-
-	src := "package x\n\n// #include <stdio.h>\nimport \"C\"\n\nfunc F() {}\n"
-	out := ensureImportResult(t, src)
-
-	if !strings.Contains(out, "// #include <stdio.h>\nimport \"C\"\n") {
-		t.Fatalf("cgo import lost its preamble or was grouped:\n%s", out)
-	}
-
-	if strings.Contains(out, "import (\n\t\"C\"") {
-		t.Fatalf("fmt was grouped with import \"C\":\n%s", out)
-	}
-}
-
-func TestEnsureImportHandlesExistingImports(t *testing.T) {
+func TestReferToHandlesExistingImports(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
@@ -97,6 +105,7 @@ func TestEnsureImportHandlesExistingImports(t *testing.T) {
 		{"alias", `f "fmt"`, "f", true},
 		{"dot", `. "fmt"`, "", true},
 		{"blank", `_ "fmt"`, "fmt", true},
+		{"blank with a comment", `_ /* why */ "fmt"`, "", false},
 		{"other package named fmt", `fmt "example.com/fmt"`, "", false},
 		{"other package ending in fmt", `"example.com/x/fmt"`, "", false},
 	}
@@ -113,13 +122,9 @@ func TestEnsureImportHandlesExistingImports(t *testing.T) {
 				t.Fatalf("parse: %v", err)
 			}
 
-			name, ok := ensureImport(&rules.Runner{File: file, Fset: fset}, "fmt", "fmt")
-			if name != tc.wantName || ok != tc.wantOK {
-				t.Fatalf("got %q, %v; want %q, %v", name, ok, tc.wantName, tc.wantOK)
-			}
-
-			if !ok && len(file.Imports) != 1 {
-				t.Fatalf("a refused import must leave the file alone, got %d imports", len(file.Imports))
+			ref := referTo(&rules.Runner{File: file, Fset: fset, Src: []byte(src)}, "fmt", "fmt")
+			if ref.name != tc.wantName || ref.ok != tc.wantOK {
+				t.Fatalf("got %+v; want %q, %v", ref, tc.wantName, tc.wantOK)
 			}
 		})
 	}
