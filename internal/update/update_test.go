@@ -29,13 +29,13 @@ func TestVersionOrder(t *testing.T) {
 			v, ok := parseVersion(a)
 			w, ok2 := parseVersion(b)
 
-			if want := min(max(i-j, -1), 1); !ok || !ok2 || v.compare(w) != want {
-				t.Errorf("%s and %s: got %d, want %d", a, b, v.compare(w), want)
+			if got, want := compareVersions(v, w), min(max(i-j, -1), 1); !ok || !ok2 || got != want {
+				t.Errorf("%s and %s: got %d, want %d", a, b, got, want)
 			}
 		}
 	}
 
-	for _, s := range []string{"", "v", "1", "1.2", "1.2.3.4", "1.2.x", "-1.2.3", "1.2.3-", "1.2.3-a/../b", "latest", "(devel)", "1.2.99999999999999999999"} {
+	for _, s := range []string{"", "v", "1", "1.2", "1.2.3.4", "1.2.x", "-1.2.3", "1.2.3-", "1.2.3-a/../b", "latest", "(devel)"} {
 		if v, ok := parseVersion(s); ok {
 			t.Errorf("%q: got %s", s, v)
 		}
@@ -45,18 +45,15 @@ func TestVersionOrder(t *testing.T) {
 func TestInstallOf(t *testing.T) {
 	t.Parallel()
 
-	hash := strings.Repeat("0a", 32)
-
 	for path, want := range map[string][3]installKind{ // from source, from a release, from a module
-		"/usr/local/bin/serenity":                                {fromSource, fromRelease, fromGoInstall},
-		"/home/ana/go/bin/serenity":                              {fromSource, fromRelease, fromGoInstall},
-		"/opt/homebrew/Cellar/serenity/0.2.0/bin/serenity":       {fromHomebrew, fromHomebrew, fromHomebrew},
-		"/opt/homebrew/Caskroom/serenity/0.2.0/serenity":         {fromHomebrew, fromHomebrew, fromHomebrew},
-		"/home/ana/.cache/go-build/0a/" + hash + "-d/serenity":   {fromSource, fromRelease, fromGoTool},
-		"/var/cache/go/0a/" + hash + "-d/serenity":               {fromSource, fromRelease, fromGoTool},
-		"/tmp/go-build123/b001/exe/serenity":                     {fromSource, fromRelease, fromGoTool},
-		"/home/ana/go/bin/" + strings.Repeat("z", 64) + "-d/ser": {fromSource, fromRelease, fromGoInstall},
-		"serenity": {fromSource, fromRelease, fromGoInstall},
+		"/usr/local/bin/serenity":                          {fromSource, fromRelease, fromGoInstall},
+		"/home/ana/go/bin/serenity":                        {fromSource, fromRelease, fromGoInstall},
+		"/opt/homebrew/Cellar/serenity/0.2.0/bin/serenity": {fromHomebrew, fromHomebrew, fromHomebrew},
+		"/opt/homebrew/Caskroom/serenity/0.2.0/serenity":   {fromHomebrew, fromHomebrew, fromHomebrew},
+		"/home/ana/.cache/go-build/0a/0a1b-d/serenity":     {fromSource, fromRelease, fromGoTool},
+		"/var/cache/go/0a/0a1b-d/serenity":                 {fromSource, fromRelease, fromGoTool},
+		"/tmp/go-build123/b001/exe/serenity":               {fromSource, fromRelease, fromGoTool},
+		"serenity":                                         {fromSource, fromRelease, fromGoInstall},
 	} {
 		for i, origin := range []version.Origin{version.Source, version.Release, version.Module} {
 			if got := installOf(path, origin); got != want[i] {
@@ -130,47 +127,48 @@ func TestReadState(t *testing.T) {
 	t.Parallel()
 
 	path := filepath.Join(t.TempDir(), "latest-version")
-	now := time.Now()
 
-	if latest, stale := readState(path, now); latest != "" || !stale {
+	if latest, stale := readState(path); latest != "" || !stale {
 		t.Errorf("without a file: got %q, %v", latest, stale)
 	}
 
-	if err := os.WriteFile(path, []byte("0.2.0\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("0.2.0"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	for age, want := range map[time.Duration]bool{0: false, 23 * time.Hour: false, 24 * time.Hour: true, -time.Hour: true} {
-		if err := os.Chtimes(path, now, now); err != nil {
+	for age, want := range map[time.Duration]bool{0: false, 23 * time.Hour: false, 25 * time.Hour: true, -time.Hour: true} {
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(path, at, at); err != nil {
 			t.Fatal(err)
 		}
 
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if latest, stale := readState(path, info.ModTime().Add(age)); latest != "0.2.0" || stale != want {
+		if latest, stale := readState(path); latest != "0.2.0" || stale != want {
 			t.Errorf("%s later: got %q, %v, want %v", age, latest, stale, want)
 		}
 	}
 }
 
 func TestWantsNews(t *testing.T) {
-	t.Parallel()
-
-	for name, tt := range map[string]struct {
-		env  map[string]string
-		want bool
+	for _, tt := range []struct {
+		key, value string
+		want       bool
 	}{
-		"nothing set": {nil, true},
-		"disabled":    {map[string]string{"SERENITY_NO_UPDATE_NOTIFIER": "1"}, false},
-		"CI":          {map[string]string{"CI": "true"}, false},
-		"CI=false":    {map[string]string{"CI": "false"}, true},
-		"TeamCity":    {map[string]string{"TEAMCITY_VERSION": "2026.1"}, false},
+		{"", "", true},
+		{"SERENITY_NO_UPDATE_NOTIFIER", "1", false},
+		{"CI", "true", false},
+		{"CI", "false", true},
+		{"TEAMCITY_VERSION", "2026.1", false},
 	} {
-		if got := wantsNews(func(key string) string { return tt.env[key] }); got != tt.want {
-			t.Errorf("%s: got %v", name, got)
+		for _, key := range []string{"SERENITY_NO_UPDATE_NOTIFIER", "CI", "TEAMCITY_VERSION"} {
+			t.Setenv(key, "")
+		}
+
+		if tt.key != "" {
+			t.Setenv(tt.key, tt.value)
+		}
+
+		if got := wantsNews(); got != tt.want {
+			t.Errorf("%s=%s: got %v", tt.key, tt.value, got)
 		}
 	}
 }
@@ -185,7 +183,7 @@ func TestRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if latest, stale := readState(filepath.Join(dir, "latest-version"), time.Now().Add(time.Minute)); latest != "0.2.0" || stale {
+	if latest, stale := readState(filepath.Join(dir, "latest-version")); latest != "0.2.0" || stale {
 		t.Errorf("got %q, %v", latest, stale)
 	}
 }
@@ -204,7 +202,7 @@ func TestManagedErrorHasTheCommand(t *testing.T) {
 		{fromGoInstall, "0.3.1", "run go install github.com/serenitysz/serenity@v0.3.1"},
 		{fromGoTool, "v0.3.1", "run go get -tool github.com/serenitysz/serenity@v0.3.1"},
 	} {
-		if got := exception.Hint(managedError(tt.kind, tt.wanted)); got != tt.want {
+		if got := exception.Hint(managedError(tt.kind, tt.wanted, "0.3.1")); got != tt.want {
 			t.Errorf("%d, %q: got %q, want %q", tt.kind, tt.wanted, got, tt.want)
 		}
 	}

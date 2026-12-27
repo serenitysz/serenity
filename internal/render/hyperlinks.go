@@ -1,9 +1,30 @@
 package render
 
 import (
+	"os"
 	"strconv"
 	"strings"
 )
+
+// An OSC 8 hyperlink is LinkStart, the URI, LinkEnd, the text, and LinkClose: an empty link.
+const (
+	LinkStart = "\x1b]8;;"
+	LinkEnd   = "\x1b\\"
+	LinkClose = LinkStart + LinkEnd
+)
+
+// HyperlinksEnv turns hyperlinks on with 1 and off with 0, whatever the terminal is.
+const HyperlinksEnv = "SERENITY_HYPERLINKS"
+
+// Link returns text as a hyperlink when f shows them, and the URL when it does not.
+func Link(f *os.File, text, url string) string {
+	override := os.Getenv(HyperlinksEnv)
+	if override != "1" && (override == "0" || !IsTerminal(f) || !SupportsHyperlinks(os.Getenv)) {
+		return url
+	}
+
+	return LinkStart + url + LinkEnd + text + LinkClose
+}
 
 // SupportsHyperlinks reports whether the terminal that getenv describes shows OSC 8 hyperlinks.
 // There is no way to ask a terminal, so it knows them by the variables they set, and by the

@@ -2,83 +2,58 @@ package update
 
 import (
 	"cmp"
-	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
 
-// semver is a semantic version. Its build metadata, which does not order versions, is left out.
-type semver struct {
-	major, minor, patch uint64
-
-	pre string // such as rc.1, "" for a release
-}
-
-// parseVersion reads a version such as 0.3.1 or v0.4.0-rc.1.
-func parseVersion(s string) (v semver, ok bool) {
-	s, _, _ = strings.Cut(strings.TrimPrefix(s, "v"), "+")
-	core, pre, hasPre := strings.Cut(s, "-")
-
-	major, rest, _ := strings.Cut(core, ".")
-	minor, patch, _ := strings.Cut(rest, ".")
-
-	v.pre = pre
-	ok = !hasPre || isPrerelease(pre)
-
-	for _, part := range []struct {
-		text string
-		to   *uint64
-	}{{major, &v.major}, {minor, &v.minor}, {patch, &v.patch}} {
-		n, err := strconv.ParseUint(part.text, 10, 64)
-		*part.to, ok = n, ok && err == nil
+// parseVersion returns a version such as v0.3.1 or 0.4.0-rc.1 without the v and its build metadata,
+// which does not order versions. ok is false for anything else.
+func parseVersion(s string) (v string, ok bool) {
+	// Compiled here, since every command would pay for it at startup.
+	parts := regexp.MustCompile(`^v?(\d+\.\d+\.\d+(-[\w.-]+)?)(\+.*)?$`).FindStringSubmatch(s)
+	if parts == nil {
+		return "", false
 	}
 
-	return v, ok
+	return parts[1], true
 }
 
-// isPrerelease reports whether s has only what a version, and so a URL made of it, may have.
-func isPrerelease(s string) bool {
-	return s != "" && strings.Trim(s, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-.") == ""
-}
+// compareVersions orders versions that parseVersion returns.
+func compareVersions(a, b string) int {
+	a, preA, isPreA := strings.Cut(a, "-")
+	b, preB, isPreB := strings.Cut(b, "-")
 
-func (v semver) String() string {
-	s := fmt.Sprintf("%d.%d.%d", v.major, v.minor, v.patch)
-	if v.pre != "" {
-		s += "-" + v.pre
-	}
-
-	return s
-}
-
-func (v semver) compare(w semver) int {
-	c := cmp.Or(cmp.Compare(v.major, w.major), cmp.Compare(v.minor, w.minor), cmp.Compare(v.patch, w.patch))
-
-	switch {
-	case c != 0:
+	if c := compareParts(a, b); c != 0 {
 		return c
-	case v.pre == w.pre:
-		return 0
-	case v.pre == "":
-		return 1 // a release comes after its prereleases
-	case w.pre == "":
-		return -1
 	}
 
-	return comparePrereleases(strings.Split(v.pre, "."), strings.Split(w.pre, "."))
+	if isPreA != isPreB { // a release comes after its prereleases
+		if isPreA {
+			return -1
+		}
+
+		return 1
+	}
+
+	return compareParts(preA, preB)
 }
 
-func comparePrereleases(a, b []string) int {
-	for i := range min(len(a), len(b)) {
-		m, errM := strconv.ParseUint(a[i], 10, 64)
-		n, errN := strconv.ParseUint(b[i], 10, 64)
+// compareParts compares what is between the dots: numbers by value, and before words.
+func compareParts(a, b string) int {
+	x, y := strings.Split(a, "."), strings.Split(b, ".")
 
-		c := strings.Compare(a[i], b[i])
+	for i := range min(len(x), len(y)) {
+		m, errM := strconv.ParseUint(x[i], 10, 64)
+		n, errN := strconv.ParseUint(y[i], 10, 64)
+
+		c := strings.Compare(x[i], y[i])
 
 		switch {
 		case errM == nil && errN == nil:
 			c = cmp.Compare(m, n)
 		case errM == nil:
-			c = -1 // numbers come before words
+			c = -1
 		case errN == nil:
 			c = 1
 		}
@@ -88,5 +63,5 @@ func comparePrereleases(a, b []string) int {
 		}
 	}
 
-	return cmp.Compare(len(a), len(b))
+	return cmp.Compare(len(x), len(y))
 }

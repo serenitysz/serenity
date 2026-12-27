@@ -6,12 +6,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"path"
 	"runtime"
@@ -19,31 +20,34 @@ import (
 	"time"
 )
 
-// site is where the releases are. A test build can link another one.
-var site = "https://" + module
+// site is where the releases are, and api tells about their commits. A test build can link others.
+var (
+	site = "https://" + module
+	api  = "https://api.github.com/repos/serenitysz/serenity"
+)
 
 const (
 	// checkTimeout bounds looking for the latest release, which is one small request.
 	checkTimeout = 10 * time.Second
+	// commitTimeout is short, since an update does not need what it is for.
+	commitTimeout = 3 * time.Second
 	// downloadTimeout is enough for the archive, a few megabytes, on a slow connection.
 	downloadTimeout = 5 * time.Minute
-	// maxDownload is far more than any archive, or the binary in it, takes.
-	maxDownload = 256 << 20
 )
 
 // errNotFound is what a release or a file of it that does not exist gives.
 var errNotFound = errors.New("not found")
 
-// latestRelease returns the version of the latest release. ok is false when there is none yet.
+// latestRelease returns the version of the latest release, or "" when there is none yet.
 //
 // It follows the link of the releases page to the latest one instead of asking the API of
 // GitHub, which takes 60 requests an hour from an address, shared by everyone behind it.
-func latestRelease(ctx context.Context) (latest semver, ok bool, err error) {
+func latestRelease(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 
 	tag := ""
-	client := http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	client := http.Client{CheckRedirect: func(req *http.Request, _ []*http.Request) error {
 		if _, after, found := strings.Cut(req.URL.Path, "/releases/tag/"); found {
 			tag = after
 			return http.ErrUseLastResponse
@@ -52,26 +56,41 @@ func latestRelease(ctx context.Context) (latest semver, ok bool, err error) {
 		return nil
 	}}
 
-	resp, err := request(ctx, &client, http.MethodHead, site+"/releases/latest")
-	if err != nil {
-		return semver{}, false, err
-	}
-	defer resp.Body.Close()
-
-	if tag == "" {
-		return semver{}, false, nil
+	if _, err := get(ctx, &client, site+"/releases/latest"); err != nil || tag == "" {
+		return "", err
 	}
 
-	latest, ok = parseVersion(tag)
+	latest, ok := parseVersion(tag)
 	if !ok {
-		return semver{}, false, fmt.Errorf("the latest release has a tag that is not a version: %q", tag)
+		return "", fmt.Errorf("the latest release has a tag that is not a version: %q", tag)
 	}
 
-	return latest, true, nil
+	return latest, nil
 }
 
-func request(ctx context.Context, client *http.Client, method, url string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, url, nil)
+// commit is the one that a release was built from.
+type commit struct {
+	SHA    string `json:"sha"`
+	Commit struct {
+		Committer struct {
+			Date time.Time `json:"date"`
+		} `json:"committer"`
+	} `json:"commit"`
+}
+
+// releaseCommit returns the commit of a release. Only the API tells, and it takes few requests, so
+// ok is false now and then.
+func releaseCommit(ctx context.Context, version string) (c commit, ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, commitTimeout)
+	defer cancel()
+
+	data, err := get(ctx, http.DefaultClient, api+"/commits/v"+version)
+
+	return c, err == nil && json.Unmarshal(data, &c) == nil && len(c.SHA) == hex.EncodedLen(sha1.Size)
+}
+
+func get(ctx context.Context, client *http.Client, url string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("could not ask for %s: %w", url, err)
 	}
@@ -80,58 +99,16 @@ func request(ctx context.Context, client *http.Client, method, url string) (*htt
 	if err != nil {
 		return nil, fmt.Errorf("could not reach the releases: %w", err)
 	}
-
-	switch {
-	case resp.StatusCode < http.StatusBadRequest:
-		return resp, nil
-	case resp.StatusCode == http.StatusNotFound:
-		err = errNotFound
-	default:
-		err = errors.New(resp.Status)
-	}
-
-	return nil, errors.Join(fmt.Errorf("could not get %s: %w", url, err), resp.Body.Close())
-}
-
-// download returns the binary of a release for this platform, once its archive has the checksum
-// that the release says.
-func download(ctx context.Context, v semver) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
-	defer cancel()
-
-	files := site + "/releases/download/v" + v.String() + "/"
-	archive := archiveName(runtime.GOOS, runtime.GOARCH)
-
-	sums, err := get(ctx, files+"checksums.txt")
-	if err != nil {
-		return nil, err
-	}
-
-	want, ok := checksum(sums, archive)
-	if !ok {
-		return nil, fmt.Errorf("release %s has no %s", v, archive)
-	}
-
-	data, err := get(ctx, files+archive)
-	if err != nil {
-		return nil, err
-	}
-
-	if got := sha256.Sum256(data); hex.EncodeToString(got[:]) != want {
-		return nil, fmt.Errorf("%s does not have the checksum of the release: got %x, want %s", archive, got, want)
-	}
-
-	return extract(data, archive)
-}
-
-func get(ctx context.Context, url string) ([]byte, error) {
-	resp, err := request(ctx, http.DefaultClient, http.MethodGet, url)
-	if err != nil {
-		return nil, err
-	}
 	defer resp.Body.Close()
 
-	data, err := readAll(resp.Body)
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return nil, fmt.Errorf("%s: %w", url, errNotFound)
+	case resp.StatusCode >= http.StatusBadRequest:
+		return nil, fmt.Errorf("%s: %s", url, resp.Status)
+	}
+
+	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("could not download %s: %w", url, err)
 	}
@@ -139,42 +116,34 @@ func get(ctx context.Context, url string) ([]byte, error) {
 	return data, nil
 }
 
-func readAll(r io.Reader) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(r, maxDownload+1))
-	if err == nil && len(data) > maxDownload {
-		err = errors.New("it is too large")
+// download returns the binary of a release for this platform, once its archive has the checksum
+// that the release publishes.
+func download(ctx context.Context, version string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
+	defer cancel()
+
+	files := site + "/releases/download/v" + version + "/"
+
+	// The names are those of .goreleaser.yaml.
+	name, open := "serenity_"+runtime.GOOS+"_"+runtime.GOARCH+".tar.gz", tarBinary
+	if runtime.GOOS == "windows" {
+		name, open = strings.TrimSuffix(name, ".tar.gz")+".zip", zipBinary
 	}
 
-	return data, err
-}
-
-// archiveName is the name that .goreleaser.yaml gives to the archive of a platform.
-func archiveName(goos, goarch string) string {
-	name := "serenity_" + goos + "_" + goarch
-	if goos == "windows" {
-		return name + ".zip"
+	sums, err := get(ctx, http.DefaultClient, files+"checksums.txt")
+	if err != nil {
+		return nil, err
 	}
 
-	return name + ".tar.gz"
-}
-
-// checksum returns the checksum of a file in sums, which has lines such as "ab12...  name".
-func checksum(sums []byte, name string) (string, bool) {
-	for line := range strings.Lines(string(sums)) {
-		sum, file, _ := strings.Cut(strings.TrimSpace(line), " ")
-		if strings.TrimLeft(file, " *") == name {
-			return strings.ToLower(sum), true
-		}
+	archive, err := get(ctx, http.DefaultClient, files+name)
+	if err != nil {
+		return nil, err
 	}
 
-	return "", false
-}
-
-// extract returns the binary in an archive.
-func extract(archive []byte, name string) ([]byte, error) {
-	open := tarBinary
-	if strings.HasSuffix(name, ".zip") {
-		open = zipBinary
+	// A line has the checksum, two spaces and the name.
+	line := fmt.Sprintf("%x  %s\n", sha256.Sum256(archive), name)
+	if !strings.Contains("\n"+string(sums)+"\n", "\n"+line) {
+		return nil, fmt.Errorf("%s does not have the checksum that the release publishes", name)
 	}
 
 	binary, err := open(archive)
@@ -182,56 +151,48 @@ func extract(archive []byte, name string) ([]byte, error) {
 		return nil, fmt.Errorf("could not read %s: %w", name, err)
 	}
 
-	data, err := readAll(binary)
-	if err != nil {
-		return nil, fmt.Errorf("could not read the binary in %s: %w", name, err)
-	}
-
-	return data, nil
+	return binary, nil
 }
 
-func tarBinary(archive []byte) (io.Reader, error) {
+var errNoBinary = errors.New("it has no serenity in it")
+
+func tarBinary(archive []byte) ([]byte, error) {
 	unzipped, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
 		return nil, fmt.Errorf("it is not a gzip file: %w", err)
 	}
 
-	files := tar.NewReader(unzipped)
-
-	for {
+	for files := tar.NewReader(unzipped); ; {
 		header, err := files.Next()
-		if errors.Is(err, io.EOF) {
+
+		switch {
+		case errors.Is(err, io.EOF):
 			return nil, errNoBinary
-		}
-
-		if err != nil {
+		case err != nil:
 			return nil, fmt.Errorf("it is damaged: %w", err)
-		}
-
-		if header.Typeflag == tar.TypeReg && isBinary(header.Name) {
-			return files, nil
+		case path.Base(header.Name) == "serenity" && header.Typeflag == tar.TypeReg:
+			return io.ReadAll(files)
 		}
 	}
 }
 
-func zipBinary(archive []byte) (io.Reader, error) {
+func zipBinary(archive []byte) ([]byte, error) {
 	files, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
 		return nil, fmt.Errorf("it is not a zip file: %w", err)
 	}
 
 	for _, file := range files.File {
-		if file.Mode()&fs.ModeType == 0 && isBinary(file.Name) {
-			return file.Open()
+		if path.Base(file.Name) == "serenity.exe" {
+			binary, err := file.Open()
+			if err != nil {
+				return nil, fmt.Errorf("it is damaged: %w", err)
+			}
+			defer binary.Close()
+
+			return io.ReadAll(binary)
 		}
 	}
 
 	return nil, errNoBinary
-}
-
-var errNoBinary = errors.New("it has no serenity in it")
-
-func isBinary(name string) bool {
-	base := path.Base(name)
-	return base == "serenity" || base == "serenity.exe"
 }

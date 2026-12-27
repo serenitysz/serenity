@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
@@ -76,7 +77,7 @@ func TestPathLinks(t *testing.T) {
 func TestLinkVariablesWithUnknownValues(t *testing.T) {
 	for _, c := range []struct{ key, value, hint string }{
 		{editorEnv, "vim", "vscode, cursor, zed, idea"},
-		{hyperlinksEnv, "yes", "0 or 1"},
+		{render.HyperlinksEnv, "yes", "0 or 1"},
 	} {
 		t.Run(c.key, func(t *testing.T) {
 			t.Setenv(c.key, c.value)
@@ -115,7 +116,7 @@ func TestLinksInOutput(t *testing.T) {
 
 	run := func(hyperlinks string, formats ...string) string {
 		t.Helper()
-		t.Setenv(hyperlinksEnv, hyperlinks)
+		t.Setenv(render.HyperlinksEnv, hyperlinks)
 
 		stdout, stderr, err := runCheck(t, dir, &CheckOptions{Formats: formats}, ".")
 		if exception.ExitCode(err) != exception.ExitIssues {

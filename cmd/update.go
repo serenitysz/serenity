@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"strings"
+
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/update"
 	"github.com/spf13/cobra"
@@ -22,21 +24,20 @@ command that does it.`,
   serenity update --check  # only tell whether there is a newer one`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			switch {
-			case refresh:
+			if refresh {
 				return update.Refresh(cmd.Context())
-			case check && len(args) > 0:
-				return exception.WithHint(
-					exception.CommandError("--check looks for the latest version, so it takes none"),
-					"run serenity update "+args[0]+" to install that one",
-				)
-			case check:
-				return update.Check(cmd.Context())
-			case len(args) > 0:
-				return update.Install(cmd.Context(), args[0])
 			}
 
-			return update.Install(cmd.Context(), "")
+			wanted := strings.Join(args, "") // one at most
+
+			if check && wanted != "" {
+				return exception.WithHint(
+					exception.CommandError("--check looks for the latest version, so it takes none"),
+					"run serenity update "+wanted+" to install that one",
+				)
+			}
+
+			return update.Run(cmd.Context(), wanted, check)
 		},
 	}
 

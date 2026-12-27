@@ -13,7 +13,10 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
+
+const testCommit = "0566c06f7f839692352a14e7146f2e0ef8160415"
 
 // serveReleases makes a site with the files of version 0.2.0, whose latest release has the tag
 // given, or none with "". Tests that use it cannot run in parallel.
@@ -32,6 +35,12 @@ func serveReleases(t *testing.T, latest string, files map[string][]byte) {
 	mux.HandleFunc("/moved/releases/latest", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/releases/latest", http.StatusMovedPermanently)
 	})
+	mux.HandleFunc("/api/commits/v0.2.0", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"sha":"` + testCommit + `","commit":{"committer":{"date":"2026-12-26T19:35:14Z"}}}`))
+	})
+	mux.HandleFunc("/api/commits/v0.3.0", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+	})
 	mux.HandleFunc("/releases", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("/releases/download/v0.2.0/", func(w http.ResponseWriter, r *http.Request) {
 		data, ok := files[strings.TrimPrefix(r.URL.Path, "/releases/download/v0.2.0/")]
@@ -46,9 +55,9 @@ func serveReleases(t *testing.T, latest string, files map[string][]byte) {
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
-	old := site
-	site = server.URL
-	t.Cleanup(func() { site = old })
+	oldSite, oldAPI := site, api
+	site, api = server.URL, server.URL+"/api"
+	t.Cleanup(func() { site, api = oldSite, oldAPI })
 }
 
 func tarArchive(t *testing.T, files ...string) []byte {
@@ -115,44 +124,40 @@ func sums(files map[string][]byte) []byte {
 }
 
 func TestLatestRelease(t *testing.T) {
-	for tag, want := range map[string]string{"v0.2.0": "0.2.0", "v1.0.0-rc.1": "1.0.0-rc.1", "": "none", "nightly": "error"} {
+	for tag, want := range map[string]string{"v0.2.0": "0.2.0", "v1.0.0-rc.1": "1.0.0-rc.1", "": ""} {
 		serveReleases(t, tag, nil)
 
-		got, ok, err := latestRelease(t.Context())
-
-		switch {
-		case err != nil:
-			if want != "error" {
-				t.Errorf("tag %q: %v", tag, err)
-			}
-		case !ok:
-			if want != "none" {
-				t.Errorf("tag %q: found none", tag)
-			}
-		case got.String() != want:
-			t.Errorf("tag %q: got %s, want %s", tag, got, want)
+		if got, err := latestRelease(t.Context()); err != nil || got != want {
+			t.Errorf("tag %q: got %q, %v, want %q", tag, got, err, want)
 		}
+	}
+
+	serveReleases(t, "nightly", nil)
+
+	if got, err := latestRelease(t.Context()); err == nil {
+		t.Errorf("a tag that is not a version: got %q", got)
 	}
 
 	serveReleases(t, "v0.2.0", nil)
 
 	site += "/moved"
-	if got, ok, err := latestRelease(t.Context()); err != nil || !ok || got.String() != "0.2.0" {
-		t.Errorf("of a repository that moved: got %s, %v, %v", got, ok, err)
+	if got, err := latestRelease(t.Context()); err != nil || got != "0.2.0" {
+		t.Errorf("of a repository that moved: got %q, %v", got, err)
 	}
 
 	site += "/nothing"
-	if _, _, err := latestRelease(t.Context()); !errors.Is(err, errNotFound) {
+	if _, err := latestRelease(t.Context()); !errors.Is(err, errNotFound) {
 		t.Errorf("of a site without releases: got %v", err)
 	}
 }
 
 func TestDownload(t *testing.T) {
-	name := archiveName(runtime.GOOS, runtime.GOARCH)
+	name := "serenity_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz"
 	archive := tarArchive(t, "README.md", "serenity")
 	binary := "content of serenity"
 
 	if runtime.GOOS == "windows" {
+		name = strings.Replace(name, ".tar.gz", ".zip", 1)
 		archive = zipArchive(t, "README.md", "serenity.exe")
 		binary += ".exe"
 	}
@@ -172,13 +177,12 @@ func TestDownload(t *testing.T) {
 		"an archive cut short":    {"0.2.0", map[string][]byte{"checksums.txt": good, name: archive[:9]}, "does not have the checksum"},
 		"no archive":              {"0.2.0", map[string][]byte{"checksums.txt": good}, "not found"},
 		"no checksums":            {"0.2.0", map[string][]byte{name: archive}, "not found"},
-		"no checksum of the file": {"0.2.0", map[string][]byte{"checksums.txt": sums(nil), name: archive}, "has no " + name},
+		"no checksum of the file": {"0.2.0", map[string][]byte{"checksums.txt": sums(nil), name: archive}, "does not have the checksum"},
 		"a version without files": {"0.3.0", nil, "not found"},
 	} {
 		serveReleases(t, "v0.2.0", tt.files)
 
-		v, _ := parseVersion(tt.version)
-		got, err := download(t.Context(), v)
+		got, err := download(t.Context(), tt.version)
 
 		switch {
 		case tt.err == "":
@@ -195,38 +199,36 @@ func TestExtract(t *testing.T) {
 	t.Parallel()
 
 	for title, tt := range map[string]struct {
-		name string
+		open func([]byte) ([]byte, error)
 		data []byte
 		want string
 	}{
-		"tar":                {"a.tar.gz", tarArchive(t, "LICENSE", "serenity"), "content of serenity"},
-		"tar in a directory": {"a.tar.gz", tarArchive(t, "serenity_linux/serenity"), "content of serenity_linux/serenity"},
-		"zip":                {"a.zip", zipArchive(t, "LICENSE", "serenity.exe"), "content of serenity.exe"},
-		"tar without it":     {"a.tar.gz", tarArchive(t, "LICENSE"), ""},
-		"zip without it":     {"a.zip", zipArchive(t, "LICENSE"), ""},
-		"not a tar":          {"a.tar.gz", []byte("text"), ""},
-		"not a zip":          {"a.zip", []byte("text"), ""},
+		"tar":                {tarBinary, tarArchive(t, "LICENSE", "serenity"), "content of serenity"},
+		"tar in a directory": {tarBinary, tarArchive(t, "serenity_linux/serenity"), "content of serenity_linux/serenity"},
+		"zip":                {zipBinary, zipArchive(t, "LICENSE", "serenity.exe"), "content of serenity.exe"},
+		"tar without it":     {tarBinary, tarArchive(t, "LICENSE"), ""},
+		"zip without it":     {zipBinary, zipArchive(t, "LICENSE"), ""},
+		"not a tar":          {tarBinary, []byte("text"), ""},
+		"not a zip":          {zipBinary, []byte("text"), ""},
 	} {
-		got, err := extract(tt.data, tt.name)
+		got, err := tt.open(tt.data)
 		if string(got) != tt.want || (err == nil) != (tt.want != "") {
 			t.Errorf("%s: got %q, %v", title, got, err)
 		}
 	}
 }
 
-func TestChecksum(t *testing.T) {
-	t.Parallel()
+func TestReleaseCommit(t *testing.T) {
+	serveReleases(t, "v0.2.0", nil)
 
-	const list = "AB12  serenity_linux_amd64.tar.gz\ncd34 *serenity_windows_amd64.zip\r\nef56  x serenity_darwin_arm64.tar.gz\n"
+	c, ok := releaseCommit(t.Context(), "0.2.0")
+	if !ok || c.SHA != testCommit || c.Commit.Committer.Date.Format(time.DateOnly) != "2026-12-26" {
+		t.Errorf("got %+v, %v", c, ok)
+	}
 
-	for name, want := range map[string]string{
-		"serenity_linux_amd64.tar.gz":  "ab12",
-		"serenity_windows_amd64.zip":   "cd34",
-		"serenity_darwin_arm64.tar.gz": "",
-		"serenity_linux_amd64":         "",
-	} {
-		if got, ok := checksum([]byte(list), name); got != want || ok != (want != "") {
-			t.Errorf("%s: got %q, %v", name, got, ok)
+	for _, version := range []string{"0.3.0", "9.9.9"} {
+		if c, ok := releaseCommit(t.Context(), version); ok {
+			t.Errorf("%s: got %+v", version, c)
 		}
 	}
 }

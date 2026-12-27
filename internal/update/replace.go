@@ -2,7 +2,6 @@ package update
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,31 +12,23 @@ import (
 func replace(exe string, data []byte) error {
 	info, err := os.Stat(exe)
 	if err != nil {
-		return fmt.Errorf("could not read the current binary: %w", err)
+		return err // @serenity-ignore error-not-wrapped: the errors of this file name the operation and the path
 	}
 
 	// In the same directory, since a file cannot be renamed to another disk.
 	next, err := os.CreateTemp(filepath.Dir(exe), ".serenity-*")
 	if err != nil {
-		return fmt.Errorf("could not write next to the current binary: %w", err)
+		return err // @serenity-ignore error-not-wrapped: see above
 	}
 	defer os.Remove(next.Name()) // nothing is left to remove once it is renamed
 
 	_, err = next.Write(data)
 	if err = errors.Join(err, next.Chmod(info.Mode().Perm()), next.Sync(), next.Close()); err != nil {
-		return fmt.Errorf("could not write the new binary: %w", err)
+		return err
 	}
 
-	if err := swap(next.Name(), exe); err != nil {
-		return fmt.Errorf("could not replace the current binary: %w", err)
-	}
-
-	return nil
-}
-
-func swap(next, exe string) error {
 	if runtime.GOOS != "windows" {
-		return os.Rename(next, exe)
+		return os.Rename(next.Name(), exe)
 	}
 
 	// Windows does not replace or remove a program that runs, but it can rename one. The old one
@@ -46,10 +37,10 @@ func swap(next, exe string) error {
 	_ = os.Remove(old)
 
 	if err := os.Rename(exe, old); err != nil {
-		return err // @serenity-ignore error-not-wrapped: the error names the files; replace adds the context
+		return err // @serenity-ignore error-not-wrapped: see above
 	}
 
-	if err := os.Rename(next, exe); err != nil {
+	if err := os.Rename(next.Name(), exe); err != nil {
 		return errors.Join(err, os.Rename(old, exe))
 	}
 
