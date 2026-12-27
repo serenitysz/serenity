@@ -196,14 +196,23 @@ func TestManagedErrorHasTheCommand(t *testing.T) {
 		wanted string
 		want   string
 	}{
-		{fromHomebrew, "", "run brew upgrade serenity"},
-		{fromHomebrew, "0.3.1", "download 0.3.1 from https://github.com/serenitysz/serenity/releases"},
-		{fromGoInstall, "", "run go install github.com/serenitysz/serenity@latest"},
-		{fromGoInstall, "0.3.1", "run go install github.com/serenitysz/serenity@v0.3.1"},
-		{fromGoTool, "v0.3.1", "run go get -tool github.com/serenitysz/serenity@v0.3.1"},
+		{fromHomebrew, "", "brew upgrade serenity"},
+		{fromHomebrew, "0.3.1", "go install github.com/serenitysz/serenity@v0.3.1"},
+		{fromGoInstall, "", "go install github.com/serenitysz/serenity@latest"},
+		{fromGoInstall, "0.3.1", "go install github.com/serenitysz/serenity@v0.3.1"},
+		{fromGoTool, "v0.3.1", "go get -tool github.com/serenitysz/serenity@v0.3.1"},
 	} {
-		if got := exception.Hint(managedError(tt.kind, tt.wanted, "0.3.1")); got != tt.want {
-			t.Errorf("%d, %q: got %q, want %q", tt.kind, tt.wanted, got, tt.want)
+		err := managedError(tt.kind, tt.wanted, "0.3.1")
+		if got := err.(elsewhere).steps[0].text; got != tt.want || exception.ExitCode(err) != exception.ExitUsage {
+			t.Errorf("%d, %q: got %q and the exit code %d, want %q", tt.kind, tt.wanted, got, exception.ExitCode(err), tt.want)
 		}
+	}
+}
+
+func TestSourceBuildsAreAnError(t *testing.T) {
+	t.Parallel()
+
+	if got := exception.ExitCode(fromSourceError); got != exception.ExitUsage {
+		t.Errorf("got the exit code %d", got)
 	}
 }

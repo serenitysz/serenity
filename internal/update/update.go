@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"runtime"
 
 	"github.com/serenitysz/serenity/internal/exception"
@@ -23,32 +24,47 @@ func Run(ctx context.Context, wanted string, check bool) error {
 	}
 
 	if kind == fromSource {
-		return exception.WithHint(
-			exception.CommandError("this Serenity was built from source, so it has no version to update"),
-			"run "+fromGoInstall.command("")+", or download a release from "+releasesURL,
-		)
+		return refuseSource(check)
 	}
 
 	to, err := findTarget(ctx, wanted)
-
 	if err != nil || to == "" {
 		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
 
-	fmt.Println(paint("Serenity", render.Bold), paint(version.Version, render.Gray), "→", paint(to, render.Green))
+	stdout.title(stdout.paint(version.Version, render.Gray), "→", stdout.paint(to, render.Green))
 
 	if kind == fromRelease && !check {
 		return installRelease(ctx, exe, to)
 	}
 
-	describe(ctx, to)
+	stdout.describe(ctx, to)
 
 	if check {
-		fmt.Printf("Run %s to install it.\n", paint(kind.command(""), render.Bold))
+		fmt.Printf("Run %s to install it.\n", stdout.paint(kind.command(""), render.Bold))
 		return nil
 	}
 
 	return managedError(kind, wanted, to)
+}
+
+// refuseSource tells how to get a release in the place of a binary built from source. That is an
+// error for an update, and the answer of a check.
+func refuseSource(check bool) error {
+	s := screen{os.Stderr}
+	if check {
+		s = stdout
+	}
+
+	s.title("• built from source" + s.paint(builtAt(), render.Gray))
+	fmt.Fprintln(s)
+
+	if check {
+		fromSourceError.WriteCLI(s.File, false)
+		return nil
+	}
+
+	return fromSourceError
 }
 
 // findTarget returns the version to install: wanted, or the latest one with "". When there is
@@ -61,7 +77,7 @@ func findTarget(ctx context.Context, wanted string) (string, error) {
 		}
 
 		if to == version.Version {
-			done("Serenity %s is already installed", to)
+			stdout.done("Serenity %s is already installed", to)
 			return "", nil
 		}
 
@@ -74,10 +90,10 @@ func findTarget(ctx context.Context, wanted string) (string, error) {
 	case err != nil:
 		return "", exception.InternalError("could not look for a new version: %w", err)
 	case latest == "":
-		fmt.Println("No version of Serenity has been released yet.")
+		stdout.title(stdout.paint(version.Version, render.Gray), "• no version has been released yet")
 		return "", nil
 	case !isNewer(latest):
-		done("Serenity %s is up to date", version.Version)
+		stdout.done("Serenity %s is up to date", version.Version)
 		return "", nil
 	}
 
@@ -85,24 +101,6 @@ func findTarget(ctx context.Context, wanted string) (string, error) {
 }
 
 func isNewer(v string) bool { return compareVersions(v, version.Version) > 0 }
-
-func managedError(kind installKind, wanted, to string) error {
-	if kind == fromHomebrew && wanted != "" {
-		return exception.WithHint(
-			exception.CommandError("Homebrew installed this Serenity, and it only has the latest version"),
-			"download "+to+" from "+releasesURL,
-		)
-	}
-
-	if wanted == "" {
-		to = ""
-	}
-
-	return exception.WithHint(
-		exception.CommandError("Homebrew or the go command installed this Serenity, so it has to replace it"),
-		"run "+kind.command(to),
-	)
-}
 
 func installRelease(ctx context.Context, exe, to string) error {
 	data, err := download(ctx, to)
@@ -117,8 +115,8 @@ func installRelease(ctx context.Context, exe, to string) error {
 		return exception.InternalError("could not download Serenity %s: %w", to, err)
 	}
 
-	describe(ctx, to)
-	done("the archive has the checksum of the release")
+	stdout.describe(ctx, to)
+	stdout.done("the archive has the checksum of the release")
 
 	if err := replace(exe, data); err != nil {
 		err = exception.InternalError("could not replace %s: %w", exe, err)
@@ -129,7 +127,7 @@ func installRelease(ctx context.Context, exe, to string) error {
 		return err // @serenity-ignore error-not-wrapped: wrapped above
 	}
 
-	done("replaced %s", exe)
+	stdout.done("replaced %s", exe)
 
 	return nil
 }
