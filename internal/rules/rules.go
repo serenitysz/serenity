@@ -3,6 +3,7 @@ package rules
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 )
 
 type Runner struct {
@@ -22,8 +23,10 @@ type Runner struct {
 	ConstCandidates map[*ast.Ident]struct{}
 	IssuesCount     *uint16
 	MaxIssues       int
-	Suppressions    []Suppression
+	Suppressions    *Suppressions
 	tokenFile       *token.File
+	lines           []int // of tokenFile, set by locate
+	line            int   // the index in lines that locate found last
 	CurrentFunc     *FunctionContext
 	Parent          ast.Node
 	// Stack holds the nodes from the file down to the node being visited, which is last.
@@ -149,24 +152,13 @@ func (r *Runner) CanFixUnsafe(id uint16, pos token.Pos) bool {
 
 // Suppressed reports whether a suppression comment covers the issue id reported at pos.
 func (r *Runner) Suppressed(id uint16, pos token.Pos) bool {
-	if r == nil || len(r.Suppressions) == 0 {
+	if r == nil || r.Suppressions == nil {
 		return false
 	}
 
-	line := 0
-	if r.Fset != nil && pos.IsValid() {
-		if file := r.Fset.File(pos); file != nil {
-			line = file.PositionFor(pos, false).Line
-		}
-	}
+	_, line, _ := r.locate(pos)
 
-	for i := range r.Suppressions {
-		if r.Suppressions[i].Covers(id, line) {
-			return true
-		}
-	}
-
-	return false
+	return r.Suppressions.Covers(id, line)
 }
 
 // Ancestor returns the node n levels above the visited node: 1 is its parent.
@@ -187,20 +179,47 @@ func (r *Runner) Report(pos token.Pos, issue Issue) bool {
 		*r.IssuesCount++
 	}
 
-	if r.Fset != nil && pos.IsValid() {
-		file := r.Fset.File(pos)
-		if file != nil {
-			// Path is the file's own, so the line is too, whatever a //line comment says.
-			p := file.PositionFor(pos, false)
-			issue.Path = file.Name()
-			issue.Line = uint32(p.Line)
-			issue.Column = uint32(p.Column)
-		}
+	if path, line, column := r.locate(pos); line > 0 {
+		issue.Path, issue.Line, issue.Column = path, uint32(line), uint32(column)
 	}
 
 	*r.Issues = append(*r.Issues, issue)
 
 	return true
+}
+
+// locate returns the path, line and column of pos, or a zero line when it has none. The line is
+// the file's own, whatever a //line comment says.
+//
+// All the rules report in the same file, often on the line of the last issue, so this keeps both
+// instead of asking the FileSet, which takes two locks and two searches.
+func (r *Runner) locate(pos token.Pos) (path string, line, column int) {
+	if r.Fset == nil || !pos.IsValid() {
+		return "", 0, 0
+	}
+
+	file := r.TokenFile()
+	if file == nil || int(pos) < file.Base() || int(pos) > file.Base()+file.Size() {
+		p := r.Fset.PositionFor(pos, false)
+		return p.Filename, p.Line, p.Column
+	}
+
+	if r.lines == nil {
+		r.lines = file.Lines()
+	}
+
+	offset := int(pos) - file.Base()
+
+	if i := r.line; offset < r.lines[i] || i+1 < len(r.lines) && offset >= r.lines[i+1] {
+		i, found := slices.BinarySearch(r.lines, offset)
+		if !found {
+			i--
+		}
+
+		r.line = i
+	}
+
+	return file.Name(), r.line + 1, offset - r.lines[r.line] + 1
 }
 
 func (r *Runner) ReportFixable(pos token.Pos, issue Issue) bool {
@@ -310,7 +329,7 @@ const (
 	// SUPPRESSION
 
 	UnusedSuppressionID
-	MisplacedFileWideIgnoreID
+	InvalidSuppressionID
 
 	// PARSING
 

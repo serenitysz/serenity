@@ -2,6 +2,7 @@ package linter
 
 import (
 	"bytes"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -119,25 +120,26 @@ func isGeneratedLine(line []byte) bool {
 // usesName reports whether an identifier spelled name may occur in any of the sources. It
 // also finds it in comments and strings.
 func usesName(sources [][]byte, name string) bool {
-	word := []byte(name)
+	return slices.ContainsFunc(sources, func(src []byte) bool { return indexWord(src, []byte(name)) >= 0 })
+}
 
-	for _, src := range sources {
-		for {
-			i := bytes.Index(src, word)
-			if i < 0 {
-				break
-			}
-
-			end := i + len(word)
-			if (i == 0 || !isIdentByte(src[i-1])) && (end == len(src) || !isIdentByte(src[end])) {
-				return true
-			}
-
-			src = src[end:]
+// indexWord returns the index of the first word in src that is not part of a longer one, or -1.
+func indexWord(src, word []byte) int {
+	for from := 0; ; {
+		i := bytes.Index(src[from:], word)
+		if i < 0 {
+			return -1
 		}
-	}
 
-	return false
+		start := from + i
+		end := start + len(word)
+
+		if (start == 0 || !isIdentByte(src[start-1])) && (end == len(src) || !isIdentByte(src[end])) {
+			return start
+		}
+
+		from = end
+	}
 }
 
 // isIdentByte reports whether c can be part of an identifier. Every byte of a non-ASCII

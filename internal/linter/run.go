@@ -80,6 +80,8 @@ type packageJob struct {
 	done   chan struct{}
 	chunks [][]chunk // of each segment, set before done closes
 	issues int
+	// suppressions has those of each file for Linter.Suppressions, set before done closes.
+	suppressions []FileSuppressions
 }
 
 // segment is a stretch of a package's files that no file of another package comes between.
@@ -99,18 +101,13 @@ type chunk struct {
 // each file as soon as it and all the files before it are done. targets are absolute paths in
 // that order, none inside another. The error is the first one a write returned.
 func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
-	dirs := make([]bool, len(targets))
-
-	for i, target := range targets {
-		info, err := os.Stat(target)
-		if err != nil {
-			return exception.InternalError("could not access %q: %w", target, err)
-		}
-
-		dirs[i] = info.IsDir()
+	dirs, err := areDirs(targets)
+	if err != nil {
+		return err // @serenity-ignore error-not-wrapped: already a CLI error, with its kind and context
 	}
 
 	l.Cache.open()
+	l.suppressed.Store(0)
 
 	workers := max(l.Workers, 1)
 	r := &run{
@@ -125,27 +122,46 @@ func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 	var wg sync.WaitGroup
 	r.startWorkers(&wg, workers, newRenderer)
 
-	go func() {
-		defer close(r.order)
-		defer close(r.jobs)
-
-		for i, target := range targets {
-			if dirs[i] {
-				r.walk(target, true)
-			} else if job := newPackageJob(target, []string{target}); !r.first.excludes(target) {
-				r.send(job, 0)
-			}
-		}
-	}()
+	go r.sendTargets(targets, dirs)
 
 	out := writer{run: r, render: newRenderer(), left: l.MaxIssues}
-	err := out.writeAll(&wg)
+	err = out.writeAll(&wg)
 	wg.Wait()
 
 	// The next run is slower without the cache, and nothing else.
 	_ = l.Cache.close()
 
 	return err // @serenity-ignore error-not-wrapped: the caller's own error, passed back
+}
+
+// areDirs reports which targets are directories.
+func areDirs(targets []string) ([]bool, error) {
+	dirs := make([]bool, len(targets))
+
+	for i, target := range targets {
+		info, err := os.Stat(target)
+		if err != nil {
+			return nil, exception.InternalError("could not access %q: %w", target, err)
+		}
+
+		dirs[i] = info.IsDir()
+	}
+
+	return dirs, nil
+}
+
+// sendTargets sends the packages of the targets in output order, and closes the channels.
+func (r *run) sendTargets(targets []string, dirs []bool) {
+	defer close(r.order)
+	defer close(r.jobs)
+
+	for i, target := range targets {
+		if dirs[i] {
+			r.walk(target, true)
+		} else if job := newPackageJob(target, []string{target}); !r.first.excludes(target) {
+			r.send(job, 0)
+		}
+	}
 }
 
 // startWorkers starts the first workers, and another for each package linted, up to workers.
@@ -248,6 +264,7 @@ func (w *worker) lint(job *packageJob) (cached bool) {
 		w.scratch = pkg.issues // with a limit, the chunks keep them
 	}
 
+	l.suppressed.Add(int64(pkg.suppressed))
 	w.renderChunks(job, pkg.issues, pkg.sources)
 	r.addPending(job.issues)
 

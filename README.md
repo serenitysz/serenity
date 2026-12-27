@@ -153,6 +153,10 @@ serenity init --interactive
     <td>Print version, commit and platform, and check that the config is valid.</td>
   </tr>
   <tr>
+    <td><code>serenity suppressions [path...]</code></td>
+    <td>List the comments that suppress issues, with their scope and reason. Add <code>--rule</code> to see one rule, or <code>-f json</code> for scripts.</td>
+  </tr>
+  <tr>
     <td><code>serenity cache dir</code></td>
     <td>Print the directory of the lint cache.</td>
   </tr>
@@ -743,22 +747,61 @@ config error: 3 problems in the config file
 <h2 id="suppression">Suppression</h2>
 
 <p>
-  Suppressions use rule names, not config keys. Inline suppressions apply to the
-  comment line and the following line. File-wide suppressions must appear before
-  the package declaration. Unused suppressions are reported as warnings.
+  A comment turns a rule off where it does not fit. It has the name of the rule,
+  a colon and the reason. Separate several rules with commas.
 </p>
 
 </div>
 
 ```go
-// @serenity-ignore no-magic-numbers: port is part of the protocol
-const defaultPort = 8080
-
-// @serenity-ignore-all no-dot-imports: generated test fixture
+// @serenity-ignore-file no-dot-imports: the test DSL reads better without a prefix
 package fixture
+
+const port = 8080 // @serenity-ignore no-magic-numbers: part of the protocol
+
+// @serenity-ignore max-func-lines, max-params: one case per opcode
+func decode(op byte, a, b, c, d, e int) int {
+	// ...
+}
+
+// @serenity-ignore-start no-magic-numbers: table from RFC 1951
+var lengths = []int{3, 4, 5, 6, 7, 8, 9, 10}
+var extra = []int{0, 0, 0, 0, 1, 1, 2, 2}
+// @serenity-ignore-end
 ```
 
 <div align="center">
+
+<table>
+  <tr>
+    <th>Comment</th>
+    <th>Covers</th>
+  </tr>
+  <tr>
+    <td><code>@serenity-ignore</code> at the end of a line</td>
+    <td>That line.</td>
+  </tr>
+  <tr>
+    <td><code>@serenity-ignore</code> above code</td>
+    <td>The whole declaration, statement or element below it.</td>
+  </tr>
+  <tr>
+    <td><code>@serenity-ignore-start</code> and <code>@serenity-ignore-end</code></td>
+    <td>The lines between them. The end can name the rules that it closes.</td>
+  </tr>
+  <tr>
+    <td><code>@serenity-ignore-file</code> before <code>package</code></td>
+    <td>The whole file. To skip every rule in a file, use <code>go.exclude</code> in the config.</td>
+  </tr>
+</table>
+
+<p>
+  Comments are checked too. <code>invalid-suppression</code> warns about an unknown
+  rule, a missing reason, a range without its end or a comment in the wrong place,
+  and says how to fix it. <code>unused-suppression</code> warns about a comment that
+  hides nothing. <code>serenity suppressions</code> lists them all, and the summary of
+  <code>serenity check</code> counts the issues they hide.
+</p>
 
 <h2 id="ci">CI</h2>
 

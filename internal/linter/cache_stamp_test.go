@@ -31,8 +31,9 @@ func TestCache_StoresStampsOnlyOfSettledFiles(t *testing.T) {
 
 		l.Cache.open()
 		dec := cacheDecoder{data: l.Cache.entries[0].body}
-		dec.takeUvarint()
-		dec.takeUvarint()
+		dec.takeUvarint() // issues with a fix
+		dec.takeUvarint() // suppressed issues
+		dec.takeUvarint() // files
 
 		return hit, dec.takeInput().ChangeTimeUnixNano != 0
 	}

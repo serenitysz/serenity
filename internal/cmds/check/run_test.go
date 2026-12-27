@@ -38,7 +38,7 @@ func TestNormalizeTargetsFollowsOutputOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := normalizeTargets([]string{"z", "a", "a.go", "./a-b/..."})
+	got, err := ResolveTargets([]string{"z", "a", "a.go", "./a-b/..."})
 	if err != nil {
 		t.Fatal(err)
 	}

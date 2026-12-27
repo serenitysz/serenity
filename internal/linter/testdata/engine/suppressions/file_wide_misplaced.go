@@ -8,7 +8,7 @@ func before(n int) int {
 	return n
 }
 
-// @serenity-ignore-all prefer-inc-dec: too late // want `file-wide suppression for rule "prefer-inc-dec" must appear before the package declaration`
+// @serenity-ignore-file prefer-inc-dec: too late // want `a suppression for the file goes before the package clause`
 
 func after(n int) int {
 	n += 1

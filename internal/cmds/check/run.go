@@ -1,4 +1,4 @@
-// @serenity-ignore-all error-not-wrapped: its errors come from the exception constructors
+// @serenity-ignore-file error-not-wrapped: its errors come from the exception constructors
 //
 // This file wires the command together. Every error it passes on was built by the exception
 // constructors, with its kind, context and hint, so wrapping it again would only repeat them.
@@ -62,12 +62,12 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 		return err
 	}
 
-	targets, err := normalizeTargets(args)
+	targets, err := ResolveTargets(args)
 	if err != nil {
 		return err
 	}
 
-	cfg, err := loadConfig(opts.ConfigPath)
+	cfg, err := LoadConfig(opts.ConfigPath)
 	if err != nil {
 		return err
 	}
@@ -99,6 +99,7 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 	}
 
 	// The linter lifts the limit when fixes can rewrite files; report against the one it used.
+	rep.suppressed = l.Suppressed()
 	rep.limitReached = l.MaxIssues > 0 && rep.total >= l.MaxIssues
 
 	if err := docs.close(); err != nil {
@@ -177,10 +178,10 @@ func resolveOptions(cmd *cobra.Command, opts *CheckOptions, cfg *rules.LinterOpt
 	return linter.Options{Write: opts.Write, Unsafe: opts.Unsafe, MaxIssues: maxIssues, MaxFileSize: maxFileSize}, nil
 }
 
-// normalizeTargets turns the command's arguments into absolute paths to lint: it accepts Go
+// ResolveTargets turns the command's arguments into absolute paths to lint: it accepts Go
 // package patterns (./..., dir/...), rejects missing paths and non-Go files, and drops targets
 // already covered by another one so no file is linted or reported twice.
-func normalizeTargets(args []string) ([]string, error) {
+func ResolveTargets(args []string) ([]string, error) {
 	if len(args) == 0 {
 		args = []string{"."}
 	}
@@ -312,7 +313,7 @@ func (o *output) name() string {
 // so `-f json=serenity.json` would otherwise erase the config it was about to load.
 func guardOutputs(specs []outputSpec, configPath string) error {
 	if configPath == "" {
-		// A failing search is reported by loadConfig, with its own hint. It can fail because the
+		// A failing search is reported by LoadConfig, with its own hint. It can fail because the
 		// folder has two configs, which IsConfigFile protects.
 		configPath, _ = config.SearchConfigPath()
 	}

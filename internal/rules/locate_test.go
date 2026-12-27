@@ -1,0 +1,53 @@
+package rules
+
+import (
+	"go/parser"
+	"go/token"
+	"math/rand/v2"
+	"testing"
+)
+
+func TestReportLocatesLikeTheFileSet(t *testing.T) {
+	t.Parallel()
+
+	const src = "package a\n\n//line other.go:90\nvar x = 1\n\n\nvar (\n\ty = 2\n\tz = 3\n)\n// end"
+
+	fset := token.NewFileSet()
+
+	other, err := parser.ParseFile(fset, "other.go", "package a\nvar w = 1\n", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := parser.ParseFile(fset, "a.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var issues []Issue
+
+	runner := Runner{File: file, Fset: fset, Issues: &issues}
+	positions := []token.Pos{other.Package, other.End()}
+
+	for offset := range len(src) + 1 {
+		positions = append(positions, file.FileStart+token.Pos(offset))
+	}
+
+	rng := rand.New(rand.NewPCG(1, 2))
+
+	for range 2000 {
+		pos := positions[rng.IntN(len(positions))]
+		runner.Report(pos, Issue{})
+
+		got, want := issues[len(issues)-1], fset.PositionFor(pos, false)
+		if got.Path != want.Filename || int(got.Line) != want.Line || int(got.Column) != want.Column {
+			t.Fatalf("position %d: got %s:%d:%d, want %v", pos, got.Path, got.Line, got.Column, want)
+		}
+	}
+
+	runner.Report(token.NoPos, Issue{})
+
+	if got := issues[len(issues)-1]; got.Path != "" || got.Line != 0 {
+		t.Errorf("no position: got %s:%d", got.Path, got.Line)
+	}
+}

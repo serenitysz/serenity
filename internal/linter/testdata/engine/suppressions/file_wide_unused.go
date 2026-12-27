@@ -1,8 +1,6 @@
-// Package sample has nothing to suppress. // want `suppression for rule "prefer-inc-dec" does not match any issue`
+// Package sample has nothing to suppress.
 //
-// The warning is on the first line, not on the comment's own.
-//
-// @serenity-ignore-all prefer-inc-dec
+// @serenity-ignore-file prefer-inc-dec: gone // want `suppression for rule "prefer-inc-dec" does not match any issue`
 package sample
 
 func tidy(n int) int {

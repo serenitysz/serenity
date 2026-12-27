@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"bytes"
 	"go/ast"
 	"go/token"
 	"slices"
@@ -38,8 +39,8 @@ func findConstCandidates(params AnalysisParams) (
 		w.collectPackageCandidates(file)
 	}
 
-	for _, file := range params.pkgFiles {
-		w.walkFile(file)
+	for i, file := range params.pkgFiles {
+		w.walkFile(file, params.pkgSrcs[i])
 	}
 
 	if len(w.cands) == 0 {
@@ -311,10 +312,64 @@ func (w *constWalker) mutateExpr(expr ast.Expr) {
 	w.expr(expr)
 }
 
-func (w *constWalker) walkFile(file *ast.File) {
+// canMatter reports whether src, the text of a function or of values, can declare a candidate or
+// change one of the package. Searching it takes a fraction of the time of walking its nodes, and
+// most functions do neither.
+func (w *constWalker) canMatter(src []byte) bool {
+	if len(w.pkgNames) > maxNamesToSearch || declaresWithValue(src) {
+		return true
+	}
+
+	for name := range w.pkgNames {
+		if indexWord(src, []byte(name)) >= 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
+// declaresWithValue reports whether src may have a var with a literal for a value, from what
+// follows each var in its line.
+func declaresWithValue(src []byte) bool {
+	for {
+		i := indexWord(src, varKeyword)
+		if i < 0 {
+			return false
+		}
+
+		src = src[i+len(varKeyword):]
+		line, _, _ := bytes.Cut(src, lineBreak)
+		names, value, found := bytes.Cut(line, equals)
+
+		switch {
+		case !found:
+			// A name and a type, as in var x int, unless it goes on in the next lines.
+			names = bytes.TrimSpace(names)
+			if len(names) == 0 || names[0] == '(' || names[len(names)-1] == '.' || bytes.ContainsAny(names, ",/") {
+				return true
+			}
+		case len(bytes.TrimSpace(value)) == 0 || bytes.ContainsAny(value, "0123456789\"'`,/"):
+			return true
+		}
+	}
+}
+
+var (
+	varKeyword = []byte("var")
+	lineBreak  = []byte("\n")
+	equals     = []byte("=")
+)
+
+// maxNamesToSearch is how many names are faster to search for than walking the nodes.
+const maxNamesToSearch = 8
+
+func (w *constWalker) walkFile(file *ast.File, src []byte) {
 	w.decls = w.decls[:0]
 	w.scope = 0
 	w.declareFileScope(file)
+
+	text := func(from, to token.Pos) []byte { return src[from-file.FileStart : to-file.FileStart] }
 
 	for _, decl := range file.Decls {
 		switch d := decl.(type) {
@@ -322,12 +377,13 @@ func (w *constWalker) walkFile(file *ast.File) {
 			// Package-level declarations are not scoped: their candidates were collected
 			// up front. Only the values can change something.
 			for _, spec := range d.Specs {
-				if vs, ok := spec.(*ast.ValueSpec); ok {
+				vs, ok := spec.(*ast.ValueSpec)
+				if ok && len(vs.Values) > 0 && w.canMatter(text(vs.Values[0].Pos(), vs.End())) {
 					w.exprs(vs.Values)
 				}
 			}
 		case *ast.FuncDecl:
-			if d.Body == nil {
+			if d.Body == nil || !w.canMatter(text(d.Pos(), d.End())) {
 				continue
 			}
 

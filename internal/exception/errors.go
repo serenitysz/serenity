@@ -1,4 +1,4 @@
-// @serenity-ignore-all error-not-wrapped: this package builds the CLI's errors
+// @serenity-ignore-file error-not-wrapped: this package builds the CLI's errors
 //
 // It hands some errors back unchanged on purpose, so they keep their identity.
 package exception

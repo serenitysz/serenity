@@ -7,7 +7,6 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
-	"maps"
 	"os"
 	"slices"
 
@@ -21,7 +20,7 @@ type fixed struct {
 	issues []rules.Issue
 	src    []byte
 	file   *ast.File
-	sups   []rules.Suppression
+	sups   *rules.Suppressions
 }
 
 // applyFixes rewrites the files of pkg that have an issue this run fixes. issues are those of
@@ -30,7 +29,7 @@ type fixed struct {
 //
 // left are the issues of the files as they are now on disk: a fix can add an import, and
 // formatting can move code. all has the fixed issues before them, where they were found.
-func (l *Linter) applyFixes(pkg parsedPackage, issues []rules.Issue) (
+func (l *Linter) applyFixes(pkg *parsedPackage, issues []rules.Issue) (
 	all, left []rules.Issue, done []fixed, err error,
 ) {
 	perFile := make([][]rules.Issue, len(pkg.pkgPaths))
@@ -55,7 +54,7 @@ func (l *Linter) applyFixes(pkg parsedPackage, issues []rules.Issue) (
 	errs := make([]error, len(done))
 
 	l.forEachLargestFirst(len(done), func(k int) int { return len(pkg.pkgSrcs[done[k].index]) }, func(k int) {
-		errs[k] = l.fixFile(pkg, &done[k])
+		errs[k] = l.fixFile(*pkg, &done[k])
 	})
 
 	for _, err := range errs {
@@ -78,21 +77,21 @@ func (l *Linter) applyFixes(pkg parsedPackage, issues []rules.Issue) (
 // lintFixed returns the issues of was, a package, now that the files in done are fixed. perFile
 // has those of each file before. The other files keep theirs, unless a fix changed which of
 // their variables could be constants.
-func (l *Linter) lintFixed(was parsedPackage, done []fixed, perFile [][]rules.Issue) []rules.Issue {
-	pkg := was
+func (l *Linter) lintFixed(was *parsedPackage, done []fixed, perFile [][]rules.Issue) []rules.Issue {
+	pkg := *was
 	pkg.pkgFiles, pkg.pkgSrcs = slices.Clone(was.pkgFiles), slices.Clone(was.pkgSrcs)
-	pkg.suppressions = maps.Clone(was.suppressions)
+	pkg.pkgSups = slices.Clone(was.pkgSups)
 
 	for _, f := range done {
 		pkg.pkgFiles[f.index], pkg.pkgSrcs[f.index] = f.file, f.src
-		pkg.suppressions[pkg.pkgPaths[f.index]] = f.sups
+		pkg.pkgSups[f.index] = f.sups
 		perFile[f.index] = nil
 	}
 
 	params := AnalysisParams{parsedPackage: pkg, rules: l.ActiveRules}
 	params.candidates = l.buildConstCandidates(params)
 
-	if !sameCandidates(&was, &params.parsedPackage, done) {
+	if !sameCandidates(was, &params.parsedPackage, done) {
 		clear(perFile)
 	}
 
@@ -101,6 +100,8 @@ func (l *Linter) lintFixed(was parsedPackage, done []fixed, perFile [][]rules.Is
 			perFile[i] = l.analyzeFile(params, i, nil)
 		}
 	})
+
+	was.pkgSups = pkg.pkgSups // for the count of suppressed issues
 
 	return slices.Concat(perFile...)
 }
@@ -132,7 +133,7 @@ func (l *Linter) fixFile(pkg parsedPackage, f *fixed) error {
 		Unsafe:       l.Unsafe,
 		Issues:       &f.issues,
 		Autofix:      true,
-		Suppressions: pkg.suppressions[path],
+		Suppressions: pkg.pkgSups[f.index],
 	}
 
 	l.runFile(&runner, file, l.ActiveRules.ForFile(path))
@@ -164,7 +165,7 @@ func (l *Linter) fixFile(pkg parsedPackage, f *fixed) error {
 		return exception.InternalError("applied fixes left %q invalid: %w", path, err)
 	}
 
-	f.sups = rules.ProcessSuppressions(f.file.Comments, pkg.fset, f.file.Decls, f.file.Package)
+	f.sups = rules.ParseSuppressions(f.file, pkg.fset, f.src)
 
 	return nil
 }

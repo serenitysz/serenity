@@ -27,6 +27,8 @@ Exit codes:
 		RunE: func(cmd *cobra.Command, args []string) error {
 			gcpolicy.Tune()
 
+			opts.ConfigPath, _ = cmd.Flags().GetString("config")
+
 			return check.Run(cmd, args, opts)
 		},
 	}
@@ -34,7 +36,6 @@ Exit codes:
 	cmd.Flags().Int("max-issues", 0, "Maximum number of issues")
 	cmd.Flags().BoolVarP(&opts.Unsafe, "unsafe", "u", false, "Apply unsafe fixes (requires --write)")
 	cmd.Flags().BoolVarP(&opts.Write, "write", "w", false, "Write changes to files")
-	cmd.Flags().StringVarP(&opts.ConfigPath, "config", "c", "", "Use a custom config")
 	cmd.Flags().Int64VarP(&opts.MaxFileSize, "max-file-size", "m", 0, "Maximum file size")
 	cmd.Flags().StringArrayVarP(&opts.Formats, "format", "f", nil,
 		"Output format: pretty (default, stderr), concise, json, sarif or github (stdout).\n"+

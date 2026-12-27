@@ -50,5 +50,5 @@ func Exec() {
 func init() {
 	rootCmd.PersistentFlags().Bool("no-color", false, "Remove color from the output")
 	rootCmd.PersistentFlags().Bool("verbose", false, "Print additional diagnostics and processed files")
-	rootCmd.PersistentFlags().String("config", "", "Path to configuration file (Auto-discovered if omitted)")
+	rootCmd.PersistentFlags().StringP("config", "c", "", "Path to configuration file (Auto-discovered if omitted)")
 }

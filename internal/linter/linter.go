@@ -3,6 +3,7 @@ package linter
 import (
 	"go/parser"
 	"runtime"
+	"sync/atomic"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -20,11 +21,17 @@ type Linter struct {
 
 	// exclude holds the patterns of go.exclude.
 	exclude []rules.ExcludePattern
+	// suppressed counts the issues that comments suppress in the packages linted.
+	suppressed atomic.Int64
 	// mutating: fixes may rewrite files.
 	mutating bool
 	// lintGenerated lints generated files instead of skipping them.
 	lintGenerated bool
 }
+
+// Suppressed is how many issues comments suppressed in the last Run. A run that reaches its limit
+// checks more or fewer packages each time, so the count means nothing then.
+func (l *Linter) Suppressed() int { return int(l.suppressed.Load()) }
 
 // Options are a run's settings that do not come from the config file.
 type Options struct {
