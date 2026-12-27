@@ -316,7 +316,8 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   <code>go vet</code>. <code>endColumn</code> appears only when the rule knows
   where the problem ends. <code>source</code> is the line's text, left out for
   lines over 1 KiB. <code>limitReached</code> means <code>--max-issues</code>
-  may have cut the list. <code>version</code> changes only when a field changes
+  may have cut the list. <code>fixPasses</code>, how many passes the fixes
+  took, appears when something was fixed. <code>version</code> changes only when a field changes
   meaning or goes away.
 </p>
 
@@ -742,7 +743,7 @@ config error: 3 problems in the config file
   <tr>
     <td>Safe rewrite</td>
     <td><code>serenity check --write</code></td>
-    <td>Applies safe fixes and runs Go formatting on changed files.</td>
+    <td>Applies safe fixes. The rest of each file stays as it is.</td>
   </tr>
   <tr>
     <td>Unsafe rewrite</td>
