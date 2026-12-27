@@ -8,12 +8,10 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/rules"
-	"github.com/serenitysz/serenity/internal/utils"
 )
 
 // Regression tests for problems found while documenting the rules. Each one runs the whole
@@ -24,7 +22,7 @@ type lintRun struct {
 	src    string // the file after the run
 }
 
-func lintFile(t *testing.T, src string, group rules.LinterRulesGroup, opts Options) lintRun {
+func lintFile(t *testing.T, src string, group rules.RuleSet, opts Options) lintRun {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -35,9 +33,7 @@ func lintFile(t *testing.T, src string, group rules.LinterRulesGroup, opts Optio
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	cfg := &rules.LinterOptions{
-		Linter: rules.LinterRules{Use: true, Rules: group, Issues: &rules.LinterIssuesOptions{}},
-	}
+	cfg := newConfig(group, false)
 
 	issues, err := New(cfg, opts).ProcessPath(path)
 	if err != nil {
@@ -66,18 +62,6 @@ func messages(issues []rules.Issue, id uint16) []string {
 	}
 
 	return out
-}
-
-func errorRules(notWrapped, stringFormat bool) rules.LinterRulesGroup {
-	group := &rules.ErrorHandlingRulesGroup{Use: true}
-	if notWrapped {
-		group.ErrorNotWrapped = &rules.LinterBaseRule{Severity: "warn"}
-	}
-	if stringFormat {
-		group.ErrorStringFormat = &rules.LinterBaseRule{Severity: "warn"}
-	}
-
-	return rules.LinterRulesGroup{Errors: group}
 }
 
 // no-unwrapped-errors used to flag any `return x`, rewrite `return true` into code that does not
@@ -121,7 +105,7 @@ func reassigned(p string) error {
 }
 `
 
-	report := lintFile(t, src, errorRules(true, false), Options{})
+	report := lintFile(t, src, warn("no-unwrapped-errors"), Options{})
 
 	var flagged []string
 	for _, issue := range report.issues {
@@ -146,11 +130,11 @@ func reassigned(p string) error {
 	}
 
 	// Without --unsafe the file stays as written.
-	if run := lintFile(t, src, errorRules(true, false), Options{Write: true}); run.src != src {
+	if run := lintFile(t, src, warn("no-unwrapped-errors"), Options{Write: true}); run.src != src {
 		t.Fatalf("--write without --unsafe changed the file:\n%s", run.src)
 	}
 
-	fixed := lintFile(t, src, errorRules(true, false), Options{Write: true, Unsafe: true}).src
+	fixed := lintFile(t, src, warn("no-unwrapped-errors"), Options{Write: true, Unsafe: true}).src
 
 	if strings.Count(fixed, `fmt.Errorf("%w", err)`) != 1 || !strings.Contains(fixed, "\t\"fmt\"\n") {
 		t.Fatalf("expected only the guarded return to be wrapped:\n%s", fixed)
@@ -187,8 +171,8 @@ func TestNoUnwrappedErrors_FixReferencesFmtSafely(t *testing.T) {
 				src += guarded
 			}
 
-			report := lintFile(t, src, errorRules(true, false), Options{})
-			wrapped := lintFile(t, src, errorRules(true, false), Options{Write: true, Unsafe: true})
+			report := lintFile(t, src, warn("no-unwrapped-errors"), Options{})
+			wrapped := lintFile(t, src, warn("no-unwrapped-errors"), Options{Write: true, Unsafe: true})
 
 			for _, issue := range report.issues {
 				if issue.ID == rules.NoUnwrappedErrorsID && issue.RequiresUnsafeFix() != (tc.want != "") {
@@ -225,7 +209,7 @@ func F(x int) int {
 	return x
 }
 `
-	group := rules.LinterRulesGroup{Style: &rules.StyleRulesGroup{Use: true, PreferIncDec: &rules.LinterBaseRule{Severity: "warn"}}}
+	group := warn("use-inc-dec")
 
 	for _, write := range []bool{false, true} {
 		run := lintFile(t, src, group, Options{Write: write})
@@ -258,7 +242,7 @@ func TestUseErrorStringFormat_KeepsAcronymsAndEscapes(t *testing.T) {
 		"func F() error { return errors.New(\".\") }\n" +
 		"func G() error { return errors.New(\"Bad thing\") }\n"
 
-	report := lintFile(t, src, errorRules(false, true), Options{})
+	report := lintFile(t, src, warn("use-error-string-format"), Options{})
 
 	want := []string{
 		`error message "HTTP request failed." in function "A" should not end with punctuation`,
@@ -273,7 +257,7 @@ func TestUseErrorStringFormat_KeepsAcronymsAndEscapes(t *testing.T) {
 		t.Fatalf("messages:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
-	fixed := lintFile(t, src, errorRules(false, true), Options{Write: true}).src
+	fixed := lintFile(t, src, warn("use-error-string-format"), Options{Write: true}).src
 
 	for _, line := range []string{
 		`errors.New("HTTP request failed")`,
@@ -309,18 +293,7 @@ func Good_Func(Bad_Param int) {
 }
 `
 
-	rule := func(pattern *string) rules.LinterRulesGroup {
-		return rules.LinterRulesGroup{Naming: &rules.NamingRulesGroup{
-			Use:                 true,
-			ExportedIdentifiers: &rules.AnyPatternBasedRule{Severity: "warn", Pattern: pattern},
-		}}
-	}
-
-	if got := messages(lintFile(t, src, rule(nil), Options{}).issues, rules.UseExportedNamePatternID); len(got) != 0 {
-		t.Fatalf("without a pattern nothing should be flagged, got %q", got)
-	}
-
-	got := messages(lintFile(t, src, rule(utils.Ptr("^[A-Z][A-Za-z0-9]*$")), Options{}).issues, rules.UseExportedNamePatternID)
+	got := messages(lintFile(t, src, warn("use-exported-name-pattern"), Options{}).issues, rules.UseExportedNamePatternID)
 	want := []string{
 		`exported type "Bad_Type" does not match the configured naming pattern`,
 		`exported field "Bad_Field" does not match the configured naming pattern`,
@@ -353,10 +326,7 @@ func F() int {
 }
 `
 
-	group := rules.LinterRulesGroup{
-		Style:         &rules.StyleRulesGroup{Use: true, PreferIncDec: &rules.LinterBaseRule{Severity: "warn"}},
-		BestPractices: &rules.BestPracticesRulesGroup{Use: true, NoMagicNumbers: &rules.LinterBaseRule{Severity: "warn"}},
-	}
+	group := warn("use-inc-dec", "no-magic-numbers")
 
 	run := lintFile(t, src, group, Options{})
 
@@ -384,10 +354,7 @@ func F(m map[string]set, a, b int) bool {
 	return (a < b) == false
 }
 `
-	group := rules.LinterRulesGroup{Correctness: &rules.CorrectnessRulesGroup{
-		Use:                    true,
-		BoolLiteralExpressions: &rules.LinterBaseRule{Severity: "warn"},
-	}}
+	group := warn("no-bool-literal-compare")
 
 	report := lintFile(t, src, group, Options{})
 
@@ -437,11 +404,8 @@ func TestUseConst_IsDeterministicWithPlatformDuplicates(t *testing.T) {
 		}
 	}
 
-	group := rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
-		Use:               true,
-		AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
-	}}
-	cfg := &rules.LinterOptions{Linter: rules.LinterRules{Use: true, Rules: group, Issues: &rules.LinterIssuesOptions{}}}
+	group := warn("use-const")
+	cfg := newConfig(group, false)
 
 	var first string
 
@@ -526,10 +490,7 @@ func F(flag bool, v any, m map[string]int, xs []bool, s struct{ on bool }) {
 	}(nil)
 }
 `
-	group := rules.LinterRulesGroup{Correctness: &rules.CorrectnessRulesGroup{
-		Use:                    true,
-		BoolLiteralExpressions: &rules.LinterBaseRule{Severity: "warn"},
-	}}
+	group := warn("no-bool-literal-compare")
 
 	var states []string
 	for _, issue := range lintFile(t, src, group, Options{}).issues {
@@ -589,10 +550,7 @@ func Plain(p bool, q int) bool {
 	return (!p || q < 0) == true && r == false
 }
 `
-	group := rules.LinterRulesGroup{Correctness: &rules.CorrectnessRulesGroup{
-		Use:                    true,
-		BoolLiteralExpressions: &rules.LinterBaseRule{Severity: "warn"},
-	}}
+	group := warn("no-bool-literal-compare")
 
 	var states []string
 	for _, issue := range lintFile(t, src, group, Options{}).issues {
@@ -618,7 +576,7 @@ func B() error { return errors.New("I failed") }
 func C() error { return errors.New("I’m stuck") }
 func D() error { return errors.New("Invalid input") }
 `
-	got := messages(lintFile(t, src, errorRules(false, true), Options{}).issues, rules.UseErrorStringFormatID)
+	got := messages(lintFile(t, src, warn("use-error-string-format"), Options{}).issues, rules.UseErrorStringFormatID)
 	if len(got) != 1 || !strings.Contains(got[0], "Invalid input") {
 		t.Fatalf("only \"Invalid input\" should be reported, got %q", got)
 	}
@@ -647,10 +605,7 @@ func Bump() int {
 	return untouched
 }
 `
-	group := rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
-		Use:               true,
-		AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
-	}}
+	group := warn("use-const")
 
 	got := messages(lintFile(t, src, group, Options{}).issues, rules.UseConstID)
 	if len(got) != 1 || !strings.Contains(got[0], `"untouched"`) {
@@ -670,10 +625,7 @@ func Count(n int) int {
 	return n
 }
 `
-	group := rules.LinterRulesGroup{Style: &rules.StyleRulesGroup{
-		Use:          true,
-		PreferIncDec: &rules.LinterBaseRule{Severity: "warn"},
-	}}
+	group := warn("use-inc-dec")
 
 	got := lintFile(t, src, group, Options{Write: true}).src
 	for _, want := range []string{"// Package sample has comments.", "// Count counts.", "n++ // bump"} {
@@ -699,11 +651,8 @@ func TestUseConst_ChangesResolveToTheirOwnFile(t *testing.T) {
 		}
 	}
 
-	group := rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
-		Use:               true,
-		AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
-	}}
-	cfg := &rules.LinterOptions{Linter: rules.LinterRules{Use: true, Rules: group, Issues: &rules.LinterIssuesOptions{}}}
+	group := warn("use-const")
+	cfg := newConfig(group, false)
 
 	issues, err := New(cfg, Options{}).ProcessPath(dir)
 	if err != nil {
@@ -723,9 +672,7 @@ func TestNoRedundantImportAliasFixesOnlyKnownPackageNamesSafely(t *testing.T) {
 	src := "package sample\n\nimport (\n\thttp \"net/http\"\n\tv2 \"math/rand/v2\"\n" +
 		"\tfoo1 \"example.com/teststructs/foo1\"\n)\n\nvar _, _, _ = http.MethodGet, v2.Int, foo1.X\n"
 
-	group := rules.LinterRulesGroup{Imports: &rules.ImportRulesGroup{
-		Use: true, RedundantImportAlias: &rules.LinterBaseRule{Severity: "warn"},
-	}}
+	group := warn("no-redundant-import-alias")
 
 	got := map[string]string{}
 	for _, issue := range lintFile(t, src, group, Options{}).issues {
@@ -752,10 +699,7 @@ func TestNoRedundantImportAliasFixesOnlyKnownPackageNamesSafely(t *testing.T) {
 
 // Moving a parameter used to pull others onto its line and leave blank lines behind.
 func TestUseContextFirstParam_KeepsOneParameterPerLine(t *testing.T) {
-	group := rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
-		Use:                    true,
-		UseContextInFirstParam: &rules.LinterBaseRule{Severity: "warn"},
-	}}
+	group := warn("use-context-first")
 
 	src := "package sample\n\nimport \"context\"\n\nfunc F(\n\ta int,\n\tctx context.Context,\n\tnames ...string,\n) {\n}\n"
 	want := "package sample\n\nimport \"context\"\n\nfunc F(\n\tctx context.Context,\n\ta int,\n\tnames ...string,\n) {\n}\n"
@@ -773,27 +717,10 @@ func TestMaxFuncLines_LargeNumbers(t *testing.T) {
 	src := "package sample\n\nfunc long() {" + strings.Repeat("\n", lines-1) + "}\n"
 
 	for limit, want := range map[uint16]int{lines - 1: 1, lines: 0, 20: 1} {
-		group := rules.LinterRulesGroup{Complexity: &rules.ComplexityRulesGroup{
-			Use: true, MaxFuncLines: &rules.AnyMaxValueBasedRule{Severity: "warn", Max: &limit},
-		}}
+		group := rules.RuleSet{"max-func-lines": {Severity: "warn", Max: &limit}}
 
 		if got := messages(lintFile(t, src, group, Options{}).issues, rules.MaxFuncLinesID); len(got) != want {
 			t.Errorf("limit %d: got %q, want %d issues", limit, got, want)
 		}
-	}
-}
-
-// max-params with a limit of 0 flagged functions without parameters.
-func TestMaxParams_LimitZero(t *testing.T) {
-	limit := uint16(0)
-	group := rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
-		Use: true, MaxParams: &rules.AnyMaxValueBasedRule{Severity: "warn", Max: &limit},
-	}}
-
-	run := lintFile(t, "package sample\n\nfunc none() {}\n\nfunc one(a int) {}\n", group, Options{})
-
-	want := []string{`function "one" has 1 parameters; limit is 0`}
-	if got := messages(run.issues, rules.MaxParamsID); !slices.Equal(got, want) {
-		t.Fatalf("got %q, want %q", got, want)
 	}
 }

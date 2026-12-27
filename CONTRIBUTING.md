@@ -61,7 +61,8 @@ To run the same comparison locally (Linux, Python 3.10 or later):
 git worktree add --detach ../serenity-base origin/main
 go build -C ../serenity-base -o /tmp/serenity-base .
 go build -o /tmp/serenity-head .
-python3 .github/ci/perf.py /tmp/serenity-base /tmp/serenity-head "$(go env GOROOT)/src" 5 .github/ci/corpus.json
+python3 .github/ci/perf.py /tmp/serenity-base /tmp/serenity-head "$(go env GOROOT)/src" 5 \
+  ../serenity-base/.github/ci/corpus.json .github/ci/corpus.json
 ```
 
 A performance pull request reports these numbers for both thread counts. It must lower wall

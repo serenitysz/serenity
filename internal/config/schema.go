@@ -2,26 +2,21 @@ package config
 
 import (
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/suggest"
+	"github.com/serenitysz/serenity/internal/version"
 )
 
-// notImplemented holds keys that earlier builds took and ignored. They get an error of their
-// own: a setting that does nothing is worse than one that is missing.
-var notImplemented = []string{
-	"bannedChars", "commentSpacing", "cyclomaticComplexity", "extends", "fileHeader", "git", "maxNestingDepth",
-	"noErrorShadowing", "packageComments", "preferEarlyReturn", "redundantErrorCheck", "simplifyBooleanReturn",
-	"unusedParams", "unusedReceiver",
-}
-
-// fieldByKey returns the field of the struct type t that a key sets.
-func fieldByKey(t reflect.Type, key string) (reflect.StructField, bool) {
-	for i := range t.NumField() {
-		if field := t.Field(i); keyOf(field) == key {
-			return field, key != "-"
+// fieldByKey returns the field of the struct type t that a key sets. When t has the settings of a
+// rule, it must be one that the rule takes.
+func fieldByKey(t reflect.Type, rule *rules.RuleMetadata, key string) (reflect.StructField, bool) {
+	for field := range t.Fields() {
+		if keyOf(field) == key {
+			return field, key != "-" && (rule == nil || rule.Takes(key))
 		}
 	}
 
@@ -33,151 +28,120 @@ func keyOf(field reflect.StructField) string {
 	return key
 }
 
-// isRule reports whether t holds the settings of a rule.
-func isRule(t reflect.Type) bool {
-	if t.Kind() != reflect.Struct {
-		return false
-	}
-
-	_, ok := t.FieldByName("Severity")
-
-	return ok
-}
-
 // setting is a key of the config and the object it goes in.
 type setting struct {
 	parent string // such as linter.rules
 	key    string
-	rule   string // the command-line name of a rule, or ""
 }
 
-func (s setting) distance(name string) int {
-	d := suggest.Distance(name, s.key)
-	if s.rule == "" || d == 0 {
-		return d
-	}
-
-	if byRule := suggest.Distance(name, s.rule); byRule >= 0 && (d < 0 || byRule < d) {
-		return byRule
-	}
-
-	return d
-}
-
-// settings returns the keys of t, which is at parent, and with nested those of the objects in
-// it too, except the options of rules.
-func settings(t reflect.Type, parent string, nested bool) []setting {
+// settings returns the keys of t, which is at parent, and of the objects in it. Those of a rule and
+// of an override are not among them.
+func settings(t reflect.Type, parent string) []setting {
 	var all []setting
 
-	for i := range t.NumField() {
-		field := t.Field(i)
-
+	for field := range t.Fields() {
 		key := keyOf(field)
 		if key == "-" {
 			continue
 		}
 
-		all = append(all, setting{parent: parent, key: key, rule: field.Tag.Get("rule")})
+		all = append(all, setting{parent, key})
+		path := strings.TrimPrefix(parent+"."+key, ".")
 
-		if !nested {
-			continue
-		}
-
-		inner := field.Type
-		if inner.Kind() == reflect.Pointer {
-			inner = inner.Elem()
-		}
-
-		if inner.Kind() == reflect.Struct && !isRule(inner) {
-			all = append(all, settings(inner, strings.TrimPrefix(parent+"."+key, "."), nested)...)
+		switch field.Type.Kind() {
+		case reflect.Struct:
+			all = append(all, settings(field.Type, path)...)
+		case reflect.Map:
+			for _, name := range rules.LintRules() {
+				all = append(all, setting{path, name})
+			}
 		}
 	}
 
 	return all
 }
 
-// unknown reports a key that the object of type t does not have, with the setting it most
-// likely stands for: a key of the object, one that is not implemented, or one of another object.
-func (d *decoder) unknown(offset int, t reflect.Type, key string) {
-	if key == "assistance" {
-		d.report(offset, "", `%q was removed: delete it, and apply fixes with "serenity check --write"`, key)
-		return
-	}
+// unknownKey reports a key that an object of type t does not have. When it has the settings of a
+// rule, rule is not nil.
+func (d *decoder) unknownKey(offset int, key string, t reflect.Type, rule *rules.RuleMetadata) {
+	var here []string
 
-	parent := strings.Join(d.key[:len(d.key)-1], ".")
-	here := settings(t, parent, false)
-	found, distance := closest(key, here)
-
-	if name := suggest.Closest(key, notImplemented); name != "" && !isRule(t) {
-		if n := suggest.Distance(key, name); distance < 0 || n < distance {
-			if n == 0 {
-				d.report(offset, "", "%q is not implemented yet; remove it", name)
-			} else {
-				d.report(offset, "", "unknown key %q; %q is not implemented yet, so remove it", key, name)
-			}
-
-			return
+	for field := range t.Fields() {
+		if name := keyOf(field); name != "-" && (rule == nil || rule.Takes(name)) {
+			here = append(here, name)
 		}
 	}
 
-	if !isRule(t) {
-		// Names that several objects have, such as use, say nothing about where this one goes.
-		all := settings(reflect.TypeFor[rules.LinterOptions](), "", true)
-		if other, n := closest(key, all); n >= 0 && (distance < 0 || n < distance) && count(all, other.key) == 1 {
-			where := other.parent
-			if where == "" {
-				where = "the top level"
-			}
-
-			suggestion := strings.TrimPrefix(other.parent+"."+other.key, ".")
-
-			if key == other.key {
-				d.report(offset, suggestion, "%q goes in %s", key, where)
-			} else {
-				d.report(offset, suggestion, "unknown key %q; did you mean %q, in %s?", key, other.key, where)
-			}
-
-			return
+	switch {
+	case rule == nil && d.belongsElsewhere(offset, "key", key, here):
+	case d.misspelled(offset, "key", key, here):
+	case rule != nil && key == "exclude":
+		d.report(offset, "", "unknown key %q; to change a rule for some files, use linter.overrides", key)
+	default:
+		for i, name := range here {
+			here[i] = strconv.Quote(name)
 		}
-	}
 
-	if distance >= 0 {
-		d.report(offset, found.key, "unknown key %q; did you mean %q?", key, found.key)
-		return
+		d.report(offset, "", "unknown key %q; the keys here are %s", key, strings.Join(here, ", "))
 	}
-
-	keys := make([]string, len(here))
-	for i, s := range here {
-		keys[i] = strconv.Quote(s.key)
-	}
-
-	d.report(offset, "", "unknown key %q; the keys here are %s", key, strings.Join(keys, ", "))
 }
 
-// closest returns the setting that name most likely stands for and how many typos away it is,
-// or -1 when none is close.
-func closest(name string, all []setting) (setting, int) {
-	var best setting
+func (d *decoder) unknownRule(offset int, name string) {
+	names := rules.LintRules()
 
-	distance := -1
-
-	for _, s := range all {
-		if d := s.distance(name); d >= 0 && (distance < 0 || d < distance) {
-			best, distance = s, d
-		}
+	if !d.belongsElsewhere(offset, "rule", name, names) && !d.misspelled(offset, "rule", name, names) {
+		d.report(offset, "", "unknown rule %q; the rules are in %s", name, version.DocsURL+"docs/rules")
 	}
-
-	return best, distance
 }
 
-func count(all []setting, key string) int {
-	n := 0
+// misspelled reports a key that is close to one of those that the object has.
+func (d *decoder) misspelled(offset int, what, key string, here []string) bool {
+	closest := suggest.Closest(key, here)
+	if closest != "" {
+		d.report(offset, closest, "unknown %s %q; did you mean %q?", what, key, closest)
+	}
+
+	return closest != ""
+}
+
+// belongsElsewhere reports a key that is closer to one of another object than to those of its own,
+// which are here.
+func (d *decoder) belongsElsewhere(offset int, what, key string, here []string) bool {
+	all := settings(reflect.TypeFor[rules.Config](), "")
+	distance := suggest.Distance(key, suggest.Closest(key, here))
+
+	var found setting
 
 	for _, s := range all {
-		if s.key == key {
-			n++
+		if n := suggest.Distance(key, s.key); n >= 0 && (distance < 0 || n < distance) {
+			found, distance = s, n
 		}
 	}
 
-	return n
+	// A name that several objects have, such as use, says nothing about where this one goes.
+	repeated := func(s setting) bool { return s.key == found.key && s != found }
+
+	if found.key == "" || slices.ContainsFunc(all, repeated) {
+		return false
+	}
+
+	// An override has rules of its own.
+	if found.parent == "linter.rules" && slices.Contains(here, "rules") {
+		found.parent = strings.Join(d.key[:len(d.key)-1], ".") + ".rules"
+	}
+
+	where := found.parent
+	if where == "" {
+		where = "the top level"
+	}
+
+	suggestion := strings.TrimPrefix(found.parent+"."+found.key, ".")
+
+	if key == found.key {
+		d.report(offset, suggestion, "%q goes in %s", key, where)
+	} else {
+		d.report(offset, suggestion, "unknown %s %q; did you mean %q, in %s?", what, key, found.key, where)
+	}
+
+	return true
 }

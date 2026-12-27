@@ -14,8 +14,7 @@ summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-jq '.performance.threads = 1' "$ci/corpus.json" > "$work/config-one-thread.json"
-jq '.performance.caching = false' "$ci/corpus.json" > "$work/config-no-cache.json"
+jq '.cache.use = false' "$ci/corpus.json" > "$work/config-no-cache.json"
 
 run() { # name config cache [flags...]
 	local name=$1 config=$2 cache=$3
@@ -28,7 +27,7 @@ run() { # name config cache [flags...]
 
 run cold "$ci/corpus.json" cache --max-issues 0
 run warm "$ci/corpus.json" cache --max-issues 0
-run one-thread "$work/config-one-thread.json" cache-one --max-issues 0
+run one-thread "$ci/corpus.json" cache-one --max-issues 0 --threads 1
 run no-cache "$work/config-no-cache.json" unused --max-issues 0
 run limited-a "$ci/corpus.json" cache-limit-a --max-issues 500
 run limited-b "$ci/corpus.json" cache-limit-a --max-issues 500

@@ -9,23 +9,23 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type CheckMaxLineLengthRule struct {
+type MaxLineLengthRule struct {
 	Limit    int
 	Severity rules.Severity
 }
 
-func (c *CheckMaxLineLengthRule) Name() string {
+func (c *MaxLineLengthRule) Name() string {
 	return "max-line-length"
 }
 
-func (c *CheckMaxLineLengthRule) Targets() []ast.Node {
+func (c *MaxLineLengthRule) Targets() []ast.Node {
 	return []ast.Node{(*ast.File)(nil)}
 }
 
 // Run compares the offsets of consecutive lines, which the scanner recorded while parsing: a
 // search for the line feeds, even eight bytes at a time, takes twice as long. Characters are
 // never more than bytes, so only a line with too many bytes has its characters counted.
-func (c *CheckMaxLineLengthRule) Run(runner *rules.Runner, _ ast.Node) {
+func (c *MaxLineLengthRule) Run(runner *rules.Runner, _ ast.Node) {
 	if runner.Stopped() {
 		return
 	}
@@ -57,7 +57,7 @@ func (c *CheckMaxLineLengthRule) Run(runner *rules.Runner, _ ast.Node) {
 
 // check reports the line at the offsets [start, end) of the source when it has too many
 // characters, not counting the ones that end it. It returns false when the run must stop.
-func (c *CheckMaxLineLengthRule) check(runner *rules.Runner, tokFile *token.File, start, end int) bool {
+func (c *MaxLineLengthRule) check(runner *rules.Runner, tokFile *token.File, start, end int) bool {
 	if end > len(runner.Src) {
 		return true
 	}

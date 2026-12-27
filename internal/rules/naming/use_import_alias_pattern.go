@@ -11,20 +11,8 @@ type UseImportAliasPatternRule struct {
 	Pattern  *namePattern
 }
 
-func NewUseImportAliasPatternRule(cfg *rules.AnyPatternBasedRule) *UseImportAliasPatternRule {
-	rule := &UseImportAliasPatternRule{}
-
-	if cfg != nil {
-		rule.Severity = rules.ParseSeverity(cfg.Severity)
-	}
-
-	if cfg != nil && cfg.Pattern != nil {
-		if pattern, err := compilePattern(*cfg.Pattern); err == nil {
-			rule.Pattern = pattern
-		}
-	}
-
-	return rule
+func NewUseImportAliasPatternRule(severity rules.Severity, pattern string) *UseImportAliasPatternRule {
+	return &UseImportAliasPatternRule{Severity: severity, Pattern: compilePattern(pattern)}
 }
 
 func (r *UseImportAliasPatternRule) Name() string {
@@ -48,7 +36,7 @@ func (r *UseImportAliasPatternRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	if r.Pattern == nil || !r.Pattern.match(name.Name) {
+	if !r.Pattern.match(name.Name) {
 		runner.Report(spec.Pos(), rules.Issue{
 			ArgStr1:  rules.PackContext2(name.Name, rules.ImportPath(spec)),
 			ID:       rules.UseImportAliasPatternID,

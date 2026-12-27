@@ -11,7 +11,7 @@ const (
 )
 
 // Closest returns the candidate that name most likely stands for, or "" when none is close.
-// Letter case, dashes and underscores do not count, so no-magic-numbers is noMagicNumbers.
+// Letter case, dashes and underscores do not count, so noMagicNumbers is no-magic-numbers.
 func Closest(name string, candidates []string) string {
 	best, bestDistance := "", -1
 

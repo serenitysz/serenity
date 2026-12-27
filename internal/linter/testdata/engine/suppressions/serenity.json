@@ -1,15 +1,6 @@
 {
 	"linter": {
-		"use": true,
-		"rules": {
-			"bestPractices": {
-				"use": true,
-				"avoidEmptyStructs": { "severity": "warn" }
-			},
-			"style": {
-				"use": true,
-				"preferIncDec": { "severity": "warn" }
-			}
-		}
+		"preset": "none",
+		"rules": { "no-empty-structs": "warn", "use-inc-dec": "warn" }
 	}
 }

@@ -99,7 +99,7 @@ func list(args []string, opts Options) (*document, error) {
 		return nil, err
 	}
 
-	files, err := linter.New(cfg, linter.Options{MaxFileSize: cfg.GetMaxFileSize()}).Suppressions(targets)
+	files, err := linter.New(cfg, linter.Options{MaxFileSize: cfg.Files.MaxSize}).Suppressions(targets)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +133,7 @@ func newDocument(files []linter.FileSuppressions, only []string) *document {
 	cwd, _ := os.Getwd()
 
 	for _, file := range files {
-		path, before := rules.ExcludePath(cwd, file.Path), len(doc.Suppressions)
+		path, before := rules.RelPath(cwd, file.Path), len(doc.Suppressions)
 
 		for i := range file.List {
 			sup := &file.List[i]

@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"runtime"
+
 	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/gcpolicy"
 	"github.com/spf13/cobra"
@@ -8,6 +10,8 @@ import (
 
 func NewCheckCmd() *cobra.Command {
 	opts := &check.CheckOptions{}
+
+	var threads uint16
 
 	cmd := &cobra.Command{
 		Use:   "check [path...]",
@@ -25,6 +29,10 @@ Exit codes:
   serenity check -f concise ./...                  # one line per issue
   serenity check -f github -f sarif=serenity.sarif # GitHub annotations plus a SARIF file`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if threads > 0 {
+				runtime.GOMAXPROCS(int(threads))
+			}
+
 			gcpolicy.Tune()
 
 			opts.ConfigPath, _ = cmd.Flags().GetString("config")
@@ -44,8 +52,9 @@ Exit codes:
 		"Output format: pretty (default, stderr), concise, json, sarif or github (stdout).\n"+
 			"Add =<file> to write to a file. Repeat to emit several, e.g. -f github -f sarif=serenity.sarif.\n"+
 			"Falls back to $SERENITY_FORMAT (comma-separated)")
+	cmd.Flags().Uint16Var(&threads, "threads", 0, "Threads to use at most (default one for each CPU)")
 	cmd.Flags().StringVar(&opts.FailOn, "fail-on", "",
-		"Lowest severity that exits with 1: error, warn, info or never (default warn, or linter.failOn)")
+		"Lowest severity that exits with 1: error, warn, info or never (default warn, or issues.failOn)")
 
 	return cmd
 }

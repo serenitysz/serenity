@@ -10,8 +10,8 @@ import (
 )
 
 // What the config excludes is not checked, however the command line names it.
-func TestRunFollowsGoSettings(t *testing.T) {
-	const rule = `"linter":{"rules":{"recommended":false,"bestPractices":{"noMagicNumbers":"warn"}}}`
+func TestRunFollowsFilesSettings(t *testing.T) {
+	const rule = `"linter":{"preset":"none","rules":{"no-magic-numbers":"warn"}}`
 
 	files := []string{"a.go", "gen/b.go", "gen/deep/c.go", "sub/gen.go", "sub/d.pb.go"}
 
@@ -21,14 +21,14 @@ func TestRunFollowsGoSettings(t *testing.T) {
 		want   []string
 	}{
 		"nothing":        {`{` + rule + `}`, []string{"."}, []string{"a.go", "gen/b.go", "gen/deep/c.go", "sub/d.pb.go", "sub/gen.go"}},
-		"folder":         {`{"go":{"exclude":["gen/"]},` + rule + `}`, []string{"."}, []string{"a.go", "sub/d.pb.go", "sub/gen.go"}},
-		"name":           {`{"go":{"exclude":["gen","*.pb.go"]},` + rule + `}`, []string{"."}, []string{"a.go", "sub/gen.go"}},
-		"all below":      {`{"go":{"exclude":["gen/**"]},` + rule + `}`, []string{"."}, []string{"a.go", "sub/d.pb.go", "sub/gen.go"}},
-		"files below":    {`{"go":{"exclude":["gen/*.go"]},` + rule + `}`, []string{"."}, []string{"a.go", "gen/deep/c.go", "sub/d.pb.go", "sub/gen.go"}},
-		"named file":     {`{"go":{"exclude":["gen"]},` + rule + `}`, []string{"gen/b.go", "a.go"}, []string{"a.go"}},
-		"named folder":   {`{"go":{"exclude":["gen"]},` + rule + `}`, []string{"gen/deep", "sub"}, []string{"sub/d.pb.go", "sub/gen.go"}},
-		"size":           {`{"go":{"maxFileSize":10},` + rule + `}`, []string{"."}, nil},
-		"size, no limit": {`{"go":{"maxFileSize":0,"exclude":["gen","sub"]},` + rule + `}`, []string{"."}, []string{"a.go"}},
+		"folder":         {`{"files":{"exclude":["gen/"]},` + rule + `}`, []string{"."}, []string{"a.go", "sub/d.pb.go", "sub/gen.go"}},
+		"name":           {`{"files":{"exclude":["gen","*.pb.go"]},` + rule + `}`, []string{"."}, []string{"a.go", "sub/gen.go"}},
+		"all below":      {`{"files":{"exclude":["gen/**"]},` + rule + `}`, []string{"."}, []string{"a.go", "sub/d.pb.go", "sub/gen.go"}},
+		"files below":    {`{"files":{"exclude":["gen/*.go"]},` + rule + `}`, []string{"."}, []string{"a.go", "gen/deep/c.go", "sub/d.pb.go", "sub/gen.go"}},
+		"named file":     {`{"files":{"exclude":["gen"]},` + rule + `}`, []string{"gen/b.go", "a.go"}, []string{"a.go"}},
+		"named folder":   {`{"files":{"exclude":["gen"]},` + rule + `}`, []string{"gen/deep", "sub"}, []string{"sub/d.pb.go", "sub/gen.go"}},
+		"size":           {`{"files":{"maxSize":10},` + rule + `}`, []string{"."}, nil},
+		"size, no limit": {`{"files":{"maxSize":0,"exclude":["gen","sub"]},` + rule + `}`, []string{"."}, []string{"a.go"}},
 		"linter off":     {`{"linter":{"use":false}}`, []string{"."}, nil},
 	} {
 		dir := t.TempDir()
@@ -63,7 +63,7 @@ func TestRunFollowsGoSettings(t *testing.T) {
 func TestJSONErrorListsConfigProblems(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "a.go"), "package a\n")
-	writeFile(t, filepath.Join(dir, "serenity.json"), "{\n\"linter\": {\"failOn\": \"warning\"},\n\"gti\": {}}")
+	writeFile(t, filepath.Join(dir, "serenity.json"), "{\n\"issues\": {\"failOn\": \"warning\"},\n\"gti\": {}}")
 
 	stdout, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{"json"}})
 	if exception.ExitCode(err) != exception.ExitUsage {
@@ -85,8 +85,8 @@ func TestJSONErrorListsConfigProblems(t *testing.T) {
 	}
 
 	want := exception.Problem{
-		Path: "serenity.json", Line: 2, Column: 22, Key: "linter.failOn",
-		Message: `unknown value "warning" for linter.failOn; did you mean "warn"?`, Suggestion: "warn",
+		Path: "serenity.json", Line: 2, Column: 22, Key: "issues.failOn",
+		Message: `unknown value "warning" for issues.failOn; did you mean "warn"?`, Suggestion: "warn",
 	}
 	if doc.Error.Problems[0] != want {
 		t.Errorf("got %+v, want %+v", doc.Error.Problems[0], want)

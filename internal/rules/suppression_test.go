@@ -119,11 +119,10 @@ func TestClosestRule(t *testing.T) {
 	t.Parallel()
 
 	for name, want := range map[string]string{
-		"no-magic-number":        "no-magic-numbers",
-		"noMagicNumbers":         "no-magic-numbers",
-		"useContextInFirstParam": "use-context-first",
-		"ambiguousReturns":       "no-ambiguous-returns",
-		"zzz":                    "",
+		"no-magic-number":  "no-magic-numbers",
+		"noMagicNumbers":   "no-magic-numbers",
+		"ambiguousReturns": "no-ambiguous-returns",
+		"zzz":              "",
 	} {
 		if got := ClosestRule(name); got != want {
 			t.Errorf("ClosestRule(%q) = %q, want %q", name, got, want)

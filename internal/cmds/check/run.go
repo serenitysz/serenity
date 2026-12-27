@@ -84,7 +84,7 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 		return err
 	}
 
-	if !cfg.Linter.Use {
+	if cfg.Linter.Off {
 		render.Warnf("nothing was checked: the config sets linter.use to false")
 
 		targets = nil
@@ -127,26 +127,21 @@ func validateOptions(opts *CheckOptions) error {
 	return nil
 }
 
-func resolveFailOn(flag string, cfg *rules.LinterOptions) (rules.FailOn, error) {
-	if flag != "" {
-		failOn, ok := rules.ParseFailOn(strings.ToLower(strings.TrimSpace(flag)))
-		if !ok {
-			return failOn, exception.WithHint(
-				exception.CommandError("unknown --fail-on value %q", flag),
-				didYouMean(flag, "error", "warn", "info", "never"),
-			)
-		}
-
+func resolveFailOn(flag string, cfg *rules.Config) (rules.FailOn, error) {
+	if flag == "" {
+		failOn, _ := rules.ParseFailOn(cfg.Issues.FailOn) // checked when the config was read
 		return failOn, nil
 	}
 
-	if cfg.Linter.FailOn != "" {
-		failOn, _ := rules.ParseFailOn(cfg.Linter.FailOn) // checked when the config was read
-
-		return failOn, nil
+	failOn, ok := rules.ParseFailOn(strings.ToLower(strings.TrimSpace(flag)))
+	if !ok {
+		return failOn, exception.WithHint(
+			exception.CommandError("unknown --fail-on value %q", flag),
+			didYouMean(flag, "error", "warn", "info", "never"),
+		)
 	}
 
-	return rules.DefaultFailOn, nil
+	return failOn, nil
 }
 
 // didYouMean is the hint for a flag value that is none of values.
@@ -162,19 +157,19 @@ func didYouMean(value string, values ...string) string {
 
 // resolveOptions returns the options of the run. The limits of the flags come before those of the
 // config.
-func resolveOptions(cmd *cobra.Command, opts *CheckOptions, cfg *rules.LinterOptions) (linter.Options, error) {
+func resolveOptions(cmd *cobra.Command, opts *CheckOptions, cfg *rules.Config) (linter.Options, error) {
 	maxIssues, err := cmd.Flags().GetInt("max-issues")
 	if err != nil {
 		return linter.Options{}, exception.InternalError("could not read --max-issues: %w", err)
 	}
 
 	if !cmd.Flags().Changed("max-issues") {
-		maxIssues = int(cfg.GetMaxIssues())
+		maxIssues = int(cfg.Issues.Max)
 	}
 
 	maxFileSize := opts.MaxFileSize
 	if !cmd.Flags().Changed("max-file-size") {
-		maxFileSize = cfg.GetMaxFileSize()
+		maxFileSize = cfg.Files.MaxSize
 	}
 
 	return linter.Options{Write: opts.Write, Unsafe: opts.Unsafe, MaxIssues: maxIssues, MaxFileSize: maxFileSize}, nil

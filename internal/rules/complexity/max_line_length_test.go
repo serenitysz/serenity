@@ -50,7 +50,7 @@ func TestMaxLineLength(t *testing.T) {
 			}
 
 			var issues []rules.Issue
-			rule := CheckMaxLineLengthRule{Limit: limit}
+			rule := MaxLineLengthRule{Limit: limit}
 			rule.Run(&rules.Runner{File: file, Fset: fset, Src: []byte(tc.src), Issues: &issues}, file)
 
 			var got []uint32
@@ -86,7 +86,7 @@ func TestMaxLineLength_Columns(t *testing.T) {
 		}
 
 		var issues []rules.Issue
-		rule := CheckMaxLineLengthRule{Limit: 10}
+		rule := MaxLineLengthRule{Limit: 10}
 		rule.Run(&rules.Runner{File: file, Fset: fset, Src: []byte(src), Issues: &issues}, file)
 
 		if len(issues) != 1 || issues[0].Line != 2 || issues[0].Column != tc.start || issues[0].EndColumn != tc.end {

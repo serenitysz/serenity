@@ -90,13 +90,8 @@ type cacheDecoder struct {
 	size  uint64
 }
 
-func newCacheStore(cfg *rules.LinterOptions) *cacheStore {
-	if cfg == nil {
-		return &cacheStore{}
-	}
-
-	perf := cfg.Performance
-	if perf == nil || !perf.Use || perf.Caching == nil || !*perf.Caching {
+func newCacheStore(cfg *rules.Config) *cacheStore {
+	if cfg.Cache.Off {
 		return &cacheStore{}
 	}
 
@@ -127,22 +122,22 @@ func resolveCacheDir() (string, error) {
 	return filepath.Join(base, "serenity", "lint-cache"), nil
 }
 
-func cacheConfigHash(cfg *rules.LinterOptions) string {
-	clone := *cfg
-	clone.Performance = nil
-
-	// Root decides which files rule exclude patterns match. Without a config there is none, and
-	// the working directory stands for the project.
+// cacheConfigHash identifies the project and what its config makes of the issues of a file. The
+// rest of the config only decides which files and which of their issues a run shows.
+func cacheConfigHash(cfg *rules.Config) string {
+	// Root decides which files the globs match. Without a config there is none, and the working
+	// directory stands for the project.
 	root := cfg.Root
 	if root == "" {
 		root, _ = os.Getwd()
 	}
 
 	data, err := json.Marshal(struct {
-		Schema string
-		Config rules.LinterOptions
-		Root   string
-	}{cacheSchemaVersion, clone, root})
+		Schema    string
+		Linter    rules.LinterConfig
+		Generated string
+		Root      string
+	}{cacheSchemaVersion, cfg.Linter, cfg.Files.Generated, root})
 	if err != nil {
 		data = []byte(cacheSchemaVersion + root)
 	}

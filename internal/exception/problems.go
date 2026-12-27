@@ -13,7 +13,7 @@ type Problem struct {
 	// Line and Column count from 1, the column in bytes.
 	Line   int `json:"line"`
 	Column int `json:"column"`
-	// Key is the full name of the setting, such as linter.issues.max.
+	// Key is the full name of the setting, such as issues.max.
 	Key        string `json:"key,omitempty"`
 	Message    string `json:"message"`
 	Suggestion string `json:"suggestion,omitempty"`

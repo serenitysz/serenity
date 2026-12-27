@@ -43,7 +43,7 @@
   </tr>
   <tr>
     <td><strong>Signal</strong></td>
-    <td>Runs explicit rule groups with severity levels and max issue limits.</td>
+    <td>Starts from a small set of rules that most projects want. Each rule has its own severity, and a run has a limit of issues.</td>
   </tr>
   <tr>
     <td><strong>Speed</strong></td>
@@ -228,7 +228,12 @@ serenity init --interactive
   <tr>
     <td><code>--fail-on level</code></td>
     <td>check</td>
-    <td>Lowest severity that exits with <code>1</code>: <code>error</code>, <code>warn</code> (default), <code>info</code> or <code>never</code>.</td>
+    <td>Lowest severity that exits with <code>1</code>: <code>error</code>, <code>warn</code> (default), <code>info</code> or <code>never</code>. Issues fixed by <code>--write</code> never fail a run.</td>
+  </tr>
+  <tr>
+    <td><code>--threads n</code></td>
+    <td>check</td>
+    <td>Use at most <code>n</code> threads instead of one for each CPU.</td>
   </tr>
 </table>
 
@@ -385,16 +390,14 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 <p>
   Discovery order can be bypassed with <code>--config</code> or with the
   <code>SERENITY_CONFIG_PATH</code> environment variable. If no config is found,
-  Serenity runs with the generated default configuration and applies the
-  recommended preset.
+  Serenity uses the recommended preset.
 </p>
 
-<h3>Minimal JSON config</h3>
+<h3>Format</h3>
 
 <p>
-  A key that you leave out keeps its default, so <code>{}</code> does the same
-  as no config. The recommended preset, the cache and a limit of 20 issues are
-  on until you turn them off.
+  A config has four blocks. What you leave out keeps its default, so
+  <code>{}</code> does the same as no config.
 </p>
 
 </div>
@@ -403,24 +406,100 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 {
 	"$schema": "https://serenity-website-amber.vercel.app/schema.json",
 	"linter": {
+		"preset": "recommended",
 		"rules": {
-			"recommended": true
-		}
-	}
+			"use-const": "off",
+			"max-params": 4,
+			"max-func-lines": { "severity": "error", "max": 60 }
+		},
+		"overrides": [
+			{ "files": ["*_test.go"], "rules": { "max-func-lines": "off" } }
+		]
+	},
+	"files": { "exclude": ["internal/gen"] },
+	"issues": { "max": 100, "failOn": "error" }
 }
 ```
 
 <div align="center">
 
-<h3>Rule group config</h3>
+<table align="center">
+  <tr>
+    <th>Key</th>
+    <th>Default</th>
+    <th>What it does</th>
+  </tr>
+  <tr>
+    <td><code>linter.preset</code></td>
+    <td><code>"recommended"</code></td>
+    <td>The rules to start from: <code>"recommended"</code>, <code>"strict"</code> or <code>"none"</code>.</td>
+  </tr>
+  <tr>
+    <td><code>linter.rules</code></td>
+    <td></td>
+    <td>Rules on top of the preset, by name.</td>
+  </tr>
+  <tr>
+    <td><code>linter.overrides</code></td>
+    <td></td>
+    <td>Other rules for some files.</td>
+  </tr>
+  <tr>
+    <td><code>files.exclude</code></td>
+    <td></td>
+    <td><code>.gitignore</code>-style patterns, relative to the config folder, of files that are not checked, even when the command line names them.</td>
+  </tr>
+  <tr>
+    <td><code>files.maxSize</code></td>
+    <td><code>0</code></td>
+    <td>Skip larger files, in bytes. <code>0</code> means no limit.</td>
+  </tr>
+  <tr>
+    <td><code>files.generated</code></td>
+    <td><code>"skip"</code></td>
+    <td>Whether files with a <code>// Code generated ... DO NOT EDIT.</code> line are checked: <code>"skip"</code> or <code>"lint"</code>. Fixes are never written to them.</td>
+  </tr>
+  <tr>
+    <td><code>issues.max</code></td>
+    <td><code>20</code></td>
+    <td>Report only the first issues. <code>0</code> means no limit.</td>
+  </tr>
+  <tr>
+    <td><code>issues.failOn</code></td>
+    <td><code>"warn"</code></td>
+    <td>The lowest severity that makes <code>serenity check</code> exit with <code>1</code>: <code>"error"</code>, <code>"warn"</code>, <code>"info"</code> or <code>"never"</code>.</td>
+  </tr>
+  <tr>
+    <td><code>cache.use</code></td>
+    <td></td>
+    <td><code>false</code> turns off the cache.</td>
+  </tr>
+</table>
 
 <p>
-  Rules are grouped by domain. A rule is a severity (<code>"error"</code>,
-  <code>"warn"</code>, <code>"info"</code> or <code>"off"</code>), or an object
-  when it has more settings, such as <code>max</code>, <code>pattern</code>,
-  <code>packages</code>, <code>maxSize</code>, <code>maxUnnamedSameType</code>,
-  <code>exclude</code> or <a href="#autofix"><code>fix</code></a>.
-  <code>"off"</code> also turns off one rule of the recommended preset.
+  What a config has is on, so no key turns it on. <code>"use": false</code> turns
+  a block, an override or a rule off without deleting it.
+</p>
+
+<h3>Rules in the config</h3>
+
+<p>
+  A rule is a severity (<code>"error"</code>, <code>"warn"</code>,
+  <code>"info"</code> or <code>"off"</code>), a number when it has a limit, or an
+  object with <code>severity</code>, <a href="#autofix"><code>fix</code></a> and
+  the option of the rule: <code>max</code>, <code>pattern</code> or
+  <code>packages</code>. What the object leaves out comes from the preset or, when
+  the preset does not have the rule, from the defaults: the severity is
+  <code>"warn"</code>, and the options are in the <a href="#rules">list of rules</a>.
+</p>
+
+<h3>Rules for some files</h3>
+
+<p>
+  An override changes the rules of the files that one of its patterns matches. The
+  patterns are like those of <code>files.exclude</code>. When several overrides
+  match a file, they apply in order, one key at a time. An override also turns on
+  the rules that it mentions, unless it says <code>"off"</code>.
 </p>
 
 </div>
@@ -428,32 +507,10 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 ```json
 {
 	"linter": {
-		"rules": {
-			"recommended": false,
-			"imports": {
-				"noDotImports": "error",
-				"redundantImportAlias": "warn",
-				"disallowedPackages": {
-					"severity": "warn",
-					"packages": ["log", "log/slog"]
-				}
-			},
-			"bestPractices": {
-				"useContextInFirstParam": "warn",
-				"useSliceCapacity": "warn",
-				"noMagicNumbers": {
-					"severity": "warn",
-					"exclude": ["*_test.go"]
-				}
-			},
-			"complexity": {
-				"maxLineLength": { "severity": "warn", "max": 100 }
-			}
-		},
-		"issues": { "max": 100 }
-	},
-	"go": {
-		"exclude": ["internal/gen"]
+		"overrides": [
+			{ "files": ["*_test.go"], "rules": { "max-params": "off" } },
+			{ "files": ["internal/api/**"], "rules": { "no-unwrapped-errors": "error", "max-params": 3 } }
+		]
 	}
 }
 ```
@@ -473,9 +530,9 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 
 ```text
 config error: 3 problems in the config file
-  serenity.json:3:13: unknown value "warning" for linter.failOn; did you mean "warn"?
-  serenity.json:5:20: unknown key "maxFuncLine"; did you mean "maxFuncLines"?
-  serenity.json:5:43: "maxParams" goes in linter.rules.bestPractices
+  serenity.json:3:13: unknown value "stric" for linter.preset; did you mean "strict"?
+  serenity.json:4:3: "max-params" goes in linter.rules
+  serenity.json:5:14: unknown rule "max-func-line"; did you mean "max-func-lines"?
 ```
 
 <div align="center">
@@ -485,222 +542,206 @@ config error: 3 problems in the config file
 <table align="center">
   <tr>
     <th>Preset</th>
-    <th>How to enable</th>
-    <th>Behavior</th>
+    <th>What it has</th>
   </tr>
   <tr>
-    <td><strong>Recommended</strong></td>
-    <td><code>"recommended": true</code> or <code>serenity init</code></td>
-    <td>Turns on a balanced set of import, best-practice and complexity rules with a default max issue count.</td>
+    <td><code>"recommended"</code></td>
+    <td>The rules that most projects want. It is the default. The <a href="#rules">list of rules</a> has its severities.</td>
   </tr>
   <tr>
-    <td><strong>Strict</strong></td>
-    <td><code>serenity init --interactive</code> and answer yes to strict mode</td>
-    <td>Creates an explicit config with stricter severities and lower limits for teams that want tighter gates.</td>
+    <td><code>"strict"</code></td>
+    <td>Every rule as <code>"error"</code>, but <code>no-restricted-imports</code>, which needs a list of packages. <code>max-params</code> allows 4.</td>
+  </tr>
+  <tr>
+    <td><code>"none"</code></td>
+    <td>No rule: only those of <code>linter.rules</code> run.</td>
   </tr>
 </table>
 
-<h3>Skipped files</h3>
+<h3>Cache</h3>
 
 <p>
-  <code>go.exclude</code> takes <code>.gitignore</code>-style patterns, relative
-  to the config folder, of files that are not checked, even when the command
-  line names them. <code>go.maxFileSize</code> skips larger files, in bytes.
+  The cache is one file per project and configuration, and a new Serenity build
+  starts it over. A file whose size and timestamps did not change is not opened
+  again. Nothing removes old caches on its own: <code>serenity cache info</code>
+  shows their size and <code>serenity cache clean</code> removes them.
 </p>
-
-<h3>Generated files</h3>
-
-<p>
-  Files with a <code>// Code generated ... DO NOT EDIT.</code> line before the
-  <code>package</code> clause are skipped without being parsed. Set
-  <code>go.generated</code> to <code>"lint"</code> to check them
-  (<code>"skip"</code> is the default). Fixes are never written to them.
-</p>
-
-<h3>Performance config</h3>
-
-<p>
-  <code>performance.caching</code> enables the local lint cache. The cache is
-  one file per project and configuration, and a new Serenity build starts it
-  over. A file whose size and timestamps did not change is not opened again.
-  Nothing removes old caches on its own: <code>serenity cache info</code> shows
-  their size and <code>serenity cache clean</code> removes them.
-  <code>performance.threads</code> overrides the default worker count, which
-  otherwise follows <code>GOMAXPROCS</code>.
-</p>
-
-<h3>Failing the run</h3>
-
-<p>
-  <code>linter.failOn</code> sets the lowest severity that makes
-  <code>serenity check</code> exit with <code>1</code>: <code>error</code>,
-  <code>warn</code> (default), <code>info</code> or <code>never</code>. Issues
-  fixed by <code>--write</code> never fail the run. <code>--fail-on</code>
-  overrides it for one run.
-</p>
-
-</div>
-
-```json
-{
-	"linter": {
-		"failOn": "error"
-	}
-}
-```
-
-<div align="center">
 
 <h2 id="rules">Rules</h2>
 
 <p>
-  The table below lists the rules wired into the current runner. The names match
-  CLI output and suppression comments.
+  The names are the same in the config, in the output and in suppression comments.
+  <code>no-</code> forbids something, <code>use-</code> asks for it and
+  <code>max-</code> limits it.
 </p>
 
 <table align="center">
   <tr>
     <th>Group</th>
-    <th>Config key</th>
-    <th>Rule name</th>
-    <th>Fix support</th>
+    <th>Rule</th>
+    <th>Recommended</th>
+    <th>Option</th>
+    <th>Fix</th>
   </tr>
   <tr>
     <td>Errors</td>
-    <td><code>errorStringFormat</code></td>
     <td><code>use-error-string-format</code></td>
+    <td>No</td>
+    <td></td>
     <td>Safe</td>
   </tr>
   <tr>
     <td>Errors</td>
-    <td><code>errorNotWrapped</code></td>
     <td><code>no-unwrapped-errors</code></td>
+    <td>No</td>
+    <td></td>
     <td>Unsafe</td>
   </tr>
   <tr>
     <td>Imports</td>
-    <td><code>noDotImports</code></td>
     <td><code>no-dot-imports</code></td>
+    <td><code>error</code></td>
+    <td></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Imports</td>
-    <td><code>disallowedPackages</code></td>
     <td><code>no-restricted-imports</code></td>
     <td>No</td>
+    <td><code>packages</code></td>
+    <td>No</td>
   </tr>
   <tr>
     <td>Imports</td>
-    <td><code>redundantImportAlias</code></td>
     <td><code>no-redundant-import-alias</code></td>
-    <td>Safe</td>
+    <td>No</td>
+    <td></td>
+    <td>Safe; unsafe outside the standard library</td>
   </tr>
   <tr>
     <td>Best practices</td>
-    <td><code>maxParams</code></td>
-    <td><code>max-params</code></td>
+    <td><code>no-defer-in-loop</code></td>
+    <td><code>error</code></td>
+    <td></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Best practices</td>
-    <td><code>useContextInFirstParam</code></td>
     <td><code>use-context-first</code></td>
+    <td><code>warn</code></td>
+    <td></td>
     <td>Unsafe</td>
   </tr>
   <tr>
     <td>Best practices</td>
-    <td><code>avoidEmptyStructs</code></td>
-    <td><code>no-empty-structs</code></td>
+    <td><code>no-bare-returns</code></td>
+    <td><code>error</code></td>
+    <td></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Best practices</td>
-    <td><code>noMagicNumbers</code></td>
     <td><code>no-magic-numbers</code></td>
     <td>No</td>
-  </tr>
-  <tr>
-    <td>Best practices</td>
-    <td><code>alwaysPreferConst</code></td>
-    <td><code>use-const</code></td>
+    <td></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Best practices</td>
-    <td><code>noDeferInLoop</code></td>
-    <td><code>no-defer-in-loop</code></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Best practices</td>
-    <td><code>useSliceCapacity</code></td>
     <td><code>use-slice-capacity</code></td>
-    <td>Safe</td>
+    <td><code>warn</code></td>
+    <td></td>
+    <td>Safe; unsafe when it would make a nil slice non-nil</td>
   </tr>
   <tr>
     <td>Best practices</td>
-    <td><code>noBareReturns</code></td>
-    <td><code>no-bare-returns</code></td>
+    <td><code>max-params</code></td>
+    <td><code>warn</code></td>
+    <td><code>max: 5</code></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Best practices</td>
-    <td><code>getMustReturnValue</code></td>
+    <td><code>no-empty-structs</code></td>
+    <td><code>warn</code></td>
+    <td></td>
+    <td>No</td>
+  </tr>
+  <tr>
+    <td>Best practices</td>
+    <td><code>use-const</code></td>
+    <td><code>warn</code></td>
+    <td></td>
+    <td>No</td>
+  </tr>
+  <tr>
+    <td>Best practices</td>
     <td><code>use-getter-return</code></td>
     <td>No</td>
+    <td></td>
+    <td>No</td>
   </tr>
   <tr>
     <td>Correctness</td>
-    <td><code>emptyBlock</code></td>
     <td><code>no-empty-blocks</code></td>
     <td>No</td>
-  </tr>
-  <tr>
-    <td>Correctness</td>
-    <td><code>ambiguousReturns</code></td>
-    <td><code>no-ambiguous-returns</code></td>
+    <td></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Correctness</td>
-    <td><code>boolLiteralExpressions</code></td>
+    <td><code>no-ambiguous-returns</code></td>
+    <td>No</td>
+    <td><code>max: 1</code></td>
+    <td>No</td>
+  </tr>
+  <tr>
+    <td>Correctness</td>
     <td><code>no-bool-literal-compare</code></td>
+    <td>No</td>
+    <td></td>
     <td>Safe; unsafe when the operand may not be a <code>bool</code></td>
   </tr>
   <tr>
     <td>Complexity</td>
-    <td><code>maxFuncLines</code></td>
     <td><code>max-func-lines</code></td>
+    <td>No</td>
+    <td><code>max: 40</code></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Complexity</td>
-    <td><code>maxLineLength</code></td>
     <td><code>max-line-length</code></td>
     <td>No</td>
+    <td><code>max: 80</code></td>
+    <td>No</td>
   </tr>
   <tr>
     <td>Naming</td>
-    <td><code>receiverNames</code></td>
     <td><code>max-receiver-name-length</code></td>
     <td>No</td>
-  </tr>
-  <tr>
-    <td>Naming</td>
-    <td><code>exportedIdentifiers</code></td>
-    <td><code>use-exported-name-pattern</code></td>
+    <td><code>max: 1</code></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Naming</td>
-    <td><code>importedIdentifiers</code></td>
+    <td><code>use-exported-name-pattern</code></td>
+    <td>No</td>
+    <td><code>pattern</code></td>
+    <td>No</td>
+  </tr>
+  <tr>
+    <td>Naming</td>
     <td><code>use-import-alias-pattern</code></td>
+    <td>No</td>
+    <td><code>pattern</code></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Style</td>
-    <td><code>preferIncDec</code></td>
     <td><code>use-inc-dec</code></td>
+    <td>No</td>
+    <td></td>
     <td>Safe</td>
   </tr>
 </table>
@@ -757,13 +798,9 @@ config error: 3 problems in the config file
 {
 	"linter": {
 		"rules": {
-			"errors": {
-				"errorStringFormat": { "severity": "warn", "fix": "unsafe" },
-				"errorNotWrapped": { "severity": "warn", "fix": "none" }
-			},
-			"bestPractices": {
-				"useSliceCapacity": { "fix": "safe" }
-			}
+			"use-error-string-format": { "fix": "unsafe" },
+			"no-unwrapped-errors": { "severity": "error", "fix": "none" },
+			"use-slice-capacity": { "fix": "safe" }
 		}
 	}
 }
@@ -818,7 +855,7 @@ var extra = []int{0, 0, 0, 0, 1, 1, 2, 2}
   </tr>
   <tr>
     <td><code>@serenity-ignore-file</code> before <code>package</code></td>
-    <td>The whole file. To skip every rule in a file, use <code>go.exclude</code> in the config.</td>
+    <td>The whole file. To skip every rule in a file, use <code>files.exclude</code> in the config.</td>
   </tr>
 </table>
 

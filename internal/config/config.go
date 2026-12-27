@@ -9,9 +9,10 @@ import (
 	"github.com/serenitysz/serenity/internal/version"
 )
 
-// Read reads a config file. What the file leaves out keeps the value of Default. Everything
-// wrong with the file comes in one error, whose exception.Problems have the positions.
-func Read(path string) (*rules.LinterOptions, error) {
+// Read reads a config file, ready to use: with the rules of its preset. What the file leaves out
+// has the value of Default. Everything wrong with the file comes in one error, whose
+// exception.Problems have the positions.
+func Read(path string) (*rules.Config, error) {
 	if err := CheckFormat(path); err != nil {
 		return nil, err
 	}
@@ -21,10 +22,10 @@ func Read(path string) (*rules.LinterOptions, error) {
 		return nil, exception.ConfigError("could not read config file %q: %w", path, err)
 	}
 
-	cfg := Default()
+	cfg := base()
 	wd, _ := os.Getwd()
 
-	if err := exception.ConfigProblems(decode(rules.ExcludePath(wd, path), data, cfg)); err != nil {
+	if err := exception.ConfigProblems(decode(rules.RelPath(wd, path), data, cfg)); err != nil {
 		return nil, exception.WithHint(err, "every key and its values: "+version.DocsURL+"docs/configuration#reference")
 	}
 
@@ -32,5 +33,5 @@ func Read(path string) (*rules.LinterOptions, error) {
 		cfg.Root = filepath.Dir(abs)
 	}
 
-	return cfg, nil
+	return resolve(cfg), nil
 }

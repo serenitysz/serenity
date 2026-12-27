@@ -19,7 +19,7 @@ func project(t *testing.T) {
 	t.Setenv("SERENITY_CONFIG_PATH", "")
 
 	for name, src := range map[string]string{
-		"serenity.json": `{"go":{"exclude":["skipped"]}}`,
+		"serenity.json": `{"files":{"exclude":["skipped"]}}`,
 		"a.go": "// @serenity-ignore-file no-bare-returns: old code\n\npackage a\n\n" +
 			"// @serenity-ignore max-params, no-magic-numbers: a table\nfunc f() {\n}\n",
 		"a-b/b.go":     "package b\n\nvar x = 1 // @serenity-ignore no-magic-numbers\n\n// @serenity-ignore nope: x\n",

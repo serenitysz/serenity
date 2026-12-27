@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,17 @@ const (
 	jsonName  = "serenity.json"
 	jsoncName = "serenity.jsonc"
 )
+
+// newFile is the config file that Create writes, but its schema and its preset.
+const newFile = `{
+	"$schema": %q,
+	"linter": {
+		"preset": %q
+	}
+}
+`
+
+const schemaURL = version.DocsURL + "schema.json"
 
 // removedNames are the names of the formats that Serenity used to read.
 var removedNames = [...]string{"serenity.yaml", "serenity.yml", "serenity.toml"}
@@ -129,38 +141,21 @@ func CheckFormat(path string) error {
 func removedFormatError(path string) error {
 	return exception.WithHint(
 		exception.ConfigError("config file %q is not JSON, the only format Serenity reads", path),
-		"convert it to "+jsonName+", which can have comments; its schema is "+version.DocsURL+"schema.json",
+		"convert it to "+jsonName+", which can have comments; its schema is "+schemaURL,
 	)
 }
 
-// Preset is a set of rules that init can write.
-type Preset uint8
-
-const (
-	Recommended Preset = iota
-	Strict
-)
-
 // Create writes a config file with a preset.
-func Create(path string, preset Preset) error {
+func Create(path, preset string) error {
 	if err := CheckFormat(path); err != nil {
 		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
-	if err := os.WriteFile(path, []byte(preset.file()), 0o644); err != nil {
+	if err := os.WriteFile(path, fmt.Appendf(nil, newFile, schemaURL, preset), 0o644); err != nil {
 		return exception.InternalError("could not write config file %q: %w", path, err)
 	}
 
 	return nil
-}
-
-// file returns the config file of the preset.
-func (p Preset) file() string {
-	if p == Strict {
-		return strictFile
-	}
-
-	return recommendedFile
 }
 
 func getFromEnv() (string, error) {

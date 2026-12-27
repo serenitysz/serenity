@@ -1,144 +1,69 @@
 package config
 
 import (
+	"slices"
+
 	"github.com/serenitysz/serenity/internal/rules"
-	"github.com/serenitysz/serenity/internal/utils"
-	"github.com/serenitysz/serenity/internal/version"
 )
 
-// defaultIssueLimit is how many issues a run reports when the config does not say.
-const defaultIssueLimit uint16 = 20
-
-// Default returns the config of a run without a config file, before ApplyRecommended. It is
-// also what a config file starts from: a key that the file leaves out has its value here.
-func Default() *rules.LinterOptions {
-	return &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use:    true,
-			Rules:  rules.LinterRulesGroup{UseRecommended: utils.Ptr(true)},
-			Issues: &rules.LinterIssuesOptions{Use: true, Max: defaultIssueLimit},
-		},
-		Performance: &rules.PerformanceOptions{Use: true, Caching: utils.Ptr(true)},
-	}
-}
-
-// The files that init writes. They hold only what differs from Default, and the preset.
+// The values of linter.preset. The third one is none.
 const (
-	recommendedFile = `{
-	"$schema": "` + schemaURL + `",
-	"linter": {
-		"rules": {
-			"recommended": true
-		}
-	}
-}
-`
-
-	strictFile = `{
-	"$schema": "` + schemaURL + `",
-	"linter": {
-		"issues": { "max": 10 },
-		"rules": {
-			"recommended": false,
-			"errors": {
-				"errorStringFormat": "error",
-				"errorNotWrapped": "error"
-			},
-			"imports": {
-				"noDotImports": "error",
-				"disallowedPackages": { "severity": "error", "packages": ["log"] }
-			},
-			"bestPractices": {
-				"noDeferInLoop": "error",
-				"useContextInFirstParam": "error",
-				"noBareReturns": "error",
-				"noMagicNumbers": "error",
-				"useSliceCapacity": "error",
-				"avoidEmptyStructs": "error",
-				"alwaysPreferConst": "error",
-				"maxParams": { "severity": "error", "max": 4 }
-			},
-			"correctness": {
-				"emptyBlock": "error"
-			},
-			"complexity": {
-				"maxFuncLines": { "severity": "error", "max": 40 },
-				"maxLineLength": { "severity": "error", "max": 80 }
-			},
-			"naming": {
-				"receiverNames": { "severity": "error", "maxSize": 1 },
-				"exportedIdentifiers": { "severity": "error", "pattern": "^[A-Z][A-Za-z0-9]*$" },
-				"importedIdentifiers": { "severity": "error", "pattern": "^[a-z][a-z0-9]*$" }
-			}
-		}
-	}
-}
-`
-
-	schemaURL = version.DocsURL + "schema.json"
+	Recommended = "recommended"
+	Strict      = "strict"
 )
 
-// ApplyRecommended adds the rules of the recommended preset, unless the config turns it off. A
-// rule the config sets keeps its settings, and takes from the preset those it leaves out.
-func ApplyRecommended(cfg *rules.LinterOptions) {
-	if cfg.Linter.Rules.UseRecommended == nil || !*cfg.Linter.Rules.UseRecommended {
-		return
-	}
+const (
+	// defaultMaxIssues is how many issues a run reports when the config does not say.
+	defaultMaxIssues = 20
+	// strictMaxParams is the only limit of the strict preset that is not the default one.
+	strictMaxParams = 4
+)
 
-	group := &cfg.Linter.Rules
+// Default returns the config of a run without a config file.
+func Default() *rules.Config { return resolve(base()) }
 
-	if group.Imports == nil {
-		group.Imports = &rules.ImportRulesGroup{Use: true}
-	}
-
-	defaultRule(&group.Imports.NoDotImports, "error")
-
-	if group.BestPractices == nil {
-		group.BestPractices = &rules.BestPracticesRulesGroup{Use: true}
-	}
-
-	recommendBestPractices(group.BestPractices)
-
-	if group.Complexity == nil {
-		group.Complexity = &rules.ComplexityRulesGroup{Use: true}
-	}
-
-	defaultLimit(&group.Complexity.MaxFuncLines, rules.DefaultMaxFuncLines)
-}
-
-func recommendBestPractices(bp *rules.BestPracticesRulesGroup) {
-	defaultRule(&bp.UseContextInFirstParam, "warn")
-	defaultLimit(&bp.MaxParams, rules.DefaultMaxParams)
-	defaultRule(&bp.AvoidEmptyStructs, "warn")
-	defaultRule(&bp.NoMagicNumbers, "warn")
-	defaultRule(&bp.AlwaysPreferConst, "warn")
-	defaultRule(&bp.NoDeferInLoop, "error")
-	defaultRule(&bp.UseSliceCapacity, "warn")
-	defaultRule(&bp.NoBareReturns, "error")
-}
-
-// defaultRule gives a rule the severity of the preset, unless the config sets one.
-func defaultRule(rule **rules.LinterBaseRule, severity string) {
-	if *rule == nil {
-		*rule = &rules.LinterBaseRule{}
-	}
-
-	if (*rule).Severity == "" {
-		(*rule).Severity = severity
+// base returns what a config file starts from: a key that the file leaves out has its value here.
+func base() *rules.Config {
+	return &rules.Config{
+		Linter: rules.LinterConfig{Preset: Recommended},
+		Files:  rules.FilesConfig{Generated: rules.GeneratedSkip},
+		Issues: rules.IssuesConfig{Max: defaultMaxIssues, FailOn: rules.DefaultFailOn.String()},
 	}
 }
 
-// defaultLimit gives a rule with a limit the settings of the preset that the config leaves out.
-func defaultLimit(rule **rules.AnyMaxValueBasedRule, limit uint16) {
-	if *rule == nil {
-		*rule = &rules.AnyMaxValueBasedRule{}
+// resolve leaves out the parts of cfg that it turns off, and puts its rules on top of the preset.
+func resolve(cfg *rules.Config) *rules.Config {
+	if cfg.Files.Off {
+		cfg.Files = base().Files
 	}
 
-	if (*rule).Severity == "" {
-		(*rule).Severity = "warn"
+	if cfg.Issues.Off {
+		cfg.Issues = base().Issues
 	}
 
-	if (*rule).Max == nil {
-		(*rule).Max = utils.Ptr(limit)
+	cfg.Linter.Rules = presetRules(cfg.Linter.Preset).With(cfg.Linter.Rules)
+	cfg.Linter.Overrides = slices.DeleteFunc(cfg.Linter.Overrides, func(o rules.Override) bool { return bool(o.Off) })
+
+	return cfg
+}
+
+// presetRules returns the rules of a preset. strict has all of them, as errors, but the one that
+// needs to know which packages it is about.
+func presetRules(preset string) rules.RuleSet {
+	set := rules.RuleSet{}
+
+	for _, name := range rules.LintRules() {
+		switch rule := rules.RuleNamed(name); {
+		case preset == Recommended && rule.Recommended:
+			set[name] = rules.RuleConfig{}
+		case preset == Strict && !rule.Takes("packages"):
+			set[name] = rules.RuleConfig{Severity: "error"}
+		}
 	}
+
+	if preset == Strict {
+		set["max-params"] = rules.RuleConfig{Severity: "error", Max: new(uint16(strictMaxParams))}
+	}
+
+	return rules.RuleSet{}.With(set)
 }

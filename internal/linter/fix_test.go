@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -77,13 +76,7 @@ func TestWrite_ReportsWhatIsLeftInThePackage(t *testing.T) {
 		"a.go": "package p\n\nimport (\n\t\"os\"\n)\n\nvar limit = 3\n\nfunc F(n int) int {\n\tn += 1\n\tother = n\n\treturn n + len(os.Args)\n}\n",
 		"b.go": "package p\n\nvar other = 1\n\nvar name = \"b\"\n\nfunc G() int { return limit + len(name) }\n",
 	}
-	cfg := &rules.LinterOptions{Linter: rules.LinterRules{Use: true, Rules: rules.LinterRulesGroup{
-		Style: &rules.StyleRulesGroup{Use: true, PreferIncDec: &rules.LinterBaseRule{Severity: "warn"}},
-		BestPractices: &rules.BestPracticesRulesGroup{
-			Use:               true,
-			AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
-		},
-	}}}
+	cfg := newConfig(warn("use-inc-dec", "use-const"), false)
 
 	written, fixed := lintSources(t, src, cfg, Options{Write: true})
 	if fixed["a.go"] == src["a.go"] || fixed["b.go"] != src["b.go"] {
@@ -98,16 +91,9 @@ func TestWrite_ReportsWhatIsLeftInThePackage(t *testing.T) {
 	}
 }
 
-func fixConfig() *rules.LinterOptions {
-	warn := func() *rules.LinterBaseRule { return &rules.LinterBaseRule{Severity: "warn"} }
-
-	return &rules.LinterOptions{Linter: rules.LinterRules{Use: true, Rules: rules.LinterRulesGroup{
-		Style:         &rules.StyleRulesGroup{Use: true, PreferIncDec: warn()},
-		Errors:        &rules.ErrorHandlingRulesGroup{Use: true, ErrorNotWrapped: warn(), ErrorStringFormat: warn()},
-		BestPractices: &rules.BestPracticesRulesGroup{Use: true, UseSliceCapacity: warn(), UseContextInFirstParam: warn()},
-		Correctness:   &rules.CorrectnessRulesGroup{Use: true, BoolLiteralExpressions: warn()},
-		Imports:       &rules.ImportRulesGroup{Use: true, RedundantImportAlias: warn()},
-	}}}
+func fixConfig() *rules.Config {
+	return newConfig(warn("use-inc-dec", "no-unwrapped-errors", "use-error-string-format", "use-slice-capacity",
+		"use-context-first", "no-bool-literal-compare", "no-redundant-import-alias"), false)
 }
 
 // Only what a fix replaces changes, and a file that was formatted stays formatted.
@@ -243,7 +229,7 @@ func TestWrite_UsesTheFixesOfTheCache(t *testing.T) {
 
 	run := func(cached, check bool) (issues []rules.Issue, suppressed, passes int, fixed string) {
 		cfg := fixConfig()
-		cfg.Performance = &rules.PerformanceOptions{Use: true, Caching: &cached}
+		cfg.Cache.Off = rules.Off(!cached)
 		dir := t.TempDir()
 		path := filepath.Join(dir, "a.go")
 
@@ -322,7 +308,9 @@ func TestFixSetting(t *testing.T) {
 			{"safe", rules.IssueFixableFlag, fixed, fixed},
 			{"unsafe", rules.IssueUnsafeFixableFlag, src, fixed},
 		} {
-			setFix(t, cfg, tt.setting)
+			set := cfg.Linter.Rules[name]
+			set.Fix = tt.setting
+			cfg.Linter.Rules[name] = set
 
 			issues, _ := lintSources(t, src, cfg, Options{})
 			compareLines(t, issueLines(issues), issueLines(plain))
@@ -351,29 +339,6 @@ func TestFixSetting(t *testing.T) {
 	if withFix != 7 {
 		t.Errorf("%d rules have a fix, want 7", withFix)
 	}
-}
-
-// setFix sets the fix setting of the only rule in cfg.
-func setFix(t *testing.T, cfg *rules.LinterOptions, setting string) {
-	t.Helper()
-
-	groups := reflect.ValueOf(&cfg.Linter.Rules).Elem()
-
-	for i := range groups.NumField() {
-		group := groups.Field(i)
-		if group.Elem().Kind() != reflect.Struct {
-			continue
-		}
-
-		for k := range group.Elem().NumField() {
-			if rule := group.Elem().Field(k); rule.Kind() == reflect.Pointer && !rule.IsNil() {
-				rule.Elem().FieldByName("Fix").SetString(setting)
-				return
-			}
-		}
-	}
-
-	t.Fatal("the config has no rule")
 }
 
 func TestWrite_LeavesAFileThatChangedMeanwhile(t *testing.T) {

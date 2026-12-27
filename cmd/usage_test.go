@@ -16,6 +16,7 @@ func TestUsageErrors(t *testing.T) {
 		{"check --zzz", "unknown flag --zzz", "run serenity check --help"},
 		{"check -x", "unknown flag -x", "run serenity check --help"},
 		{"check --max-issues many", `--max-issues takes a whole number, not "many"`, "run serenity check --help"},
+		{"check --threads -1", `--threads takes a whole number, not "-1"`, "run serenity check --help"},
 		{"check --write=maybe", `--write takes true or false, not "maybe"`, "run serenity check --help"},
 		{"check --config", "flag needs an argument: --config", "run serenity check --help"},
 		{"--write ./...", "unknown flag --write", "did you mean serenity check --write?"},

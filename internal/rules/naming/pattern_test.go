@@ -27,10 +27,7 @@ func TestNamePatternAgreesWithRegexp(t *testing.T) {
 		{"^Get", false},
 		{"", false},
 	} {
-		p, err := compilePattern(tc.pattern)
-		if err != nil {
-			t.Fatal(err)
-		}
+		p := compilePattern(tc.pattern)
 
 		if got := p.first != nil; got != tc.table {
 			t.Errorf("%q: uses the table: %v, want %v", tc.pattern, got, tc.table)

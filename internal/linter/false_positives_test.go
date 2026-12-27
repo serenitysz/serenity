@@ -6,23 +6,13 @@ import (
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/rules"
-	"github.com/serenitysz/serenity/internal/utils"
 )
 
-func preferConst(caching bool) *rules.LinterOptions {
-	return &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use: true,
-			Rules: rules.LinterRulesGroup{BestPractices: &rules.BestPracticesRulesGroup{
-				Use: true, AlwaysPreferConst: &rules.LinterBaseRule{Severity: "warn"},
-			}},
-			Issues: &rules.LinterIssuesOptions{},
-		},
-		Performance: &rules.PerformanceOptions{Use: true, Caching: utils.Ptr(caching)},
-	}
+func preferConst(caching bool) *rules.Config {
+	return newConfig(warn("use-const"), caching)
 }
 
-func countIssues(t *testing.T, cfg *rules.LinterOptions, opts Options, target string) int {
+func countIssues(t *testing.T, cfg *rules.Config, opts Options, target string) int {
 	t.Helper()
 
 	issues, err := New(cfg, opts).ProcessPath(target)
@@ -136,12 +126,7 @@ func f(n int) int {
 }
 `
 
-	report := lintFile(t, src, rules.LinterRulesGroup{
-		Style: &rules.StyleRulesGroup{Use: true, PreferIncDec: &rules.LinterBaseRule{Severity: "warn"}},
-		Complexity: &rules.ComplexityRulesGroup{
-			Use: true, MaxFuncLines: &rules.AnyMaxValueBasedRule{Severity: "warn", Max: utils.Ptr(uint16(20))},
-		},
-	}, Options{})
+	report := lintFile(t, src, warn("use-inc-dec", "max-func-lines"), Options{})
 
 	if len(report.issues) != 1 || report.issues[0].Line != 5 {
 		t.Fatalf("got %+v, want one issue, on line 5", report.issues)

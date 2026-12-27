@@ -8,8 +8,8 @@ import (
 )
 
 type NoAmbiguousReturnsRule struct {
-	Severity   rules.Severity
-	MaxAllowed int
+	Severity rules.Severity
+	Limit    int
 }
 
 func (r *NoAmbiguousReturnsRule) Name() string {
@@ -38,9 +38,9 @@ func (r *NoAmbiguousReturnsRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	// With one result of each type allowed, as usual, types that end in different names need
-	// no comparison, and spelling them out would allocate for most functions.
-	if r.MaxAllowed > 0 && lastNamesDiffer(results) {
+	// Types that end in different names need no comparison, and spelling them out would allocate
+	// for most functions.
+	if lastNamesDiffer(results) {
 		return
 	}
 
@@ -66,11 +66,11 @@ func (r *NoAmbiguousReturnsRule) Run(runner *rules.Runner, node ast.Node) {
 	}
 
 	for i, typ := range keys {
-		if counts[i] > r.MaxAllowed && !isAllowedDuplicateReturn(typ) {
+		if counts[i] > r.Limit && !isAllowedDuplicateReturn(typ) {
 			runner.Report(fn.Type.Results.Pos(), rules.Issue{
 				ArgStr1:  rules.PackContext2(fn.Name.Name, typ),
 				ArgInt1:  uint32(counts[i]),
-				ArgInt2:  uint32(r.MaxAllowed),
+				ArgInt2:  uint32(r.Limit),
 				ID:       rules.NoAmbiguousReturnsID,
 				Severity: r.Severity,
 			})

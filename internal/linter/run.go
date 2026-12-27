@@ -556,7 +556,7 @@ func newPackageJob(path string, files []string) *packageJob {
 }
 
 // walk sends the packages under dir in output order. It skips a directory it cannot read, one
-// the issue limit or go.exclude rules out, and, below the target, other modules.
+// the issue limit or files.exclude rules out, and, below the target, other modules.
 func (r *run) walk(dir string, target bool) {
 	if r.first.excludesDir(dir) || r.l.skipsDir(dir) {
 		return
@@ -644,11 +644,11 @@ func byteAfter(entry os.DirEntry, n int) int {
 	}
 }
 
-// skipsFile reports whether go.exclude covers a file or it is over the size limit.
+// skipsFile reports whether files.exclude covers a file or it is over the size limit.
 func (l *Linter) skipsFile(path string) bool {
 	if len(l.exclude) > 0 {
-		segments := strings.Split(rules.ExcludePath(l.Config.Root, path), "/")
-		if slices.ContainsFunc(l.exclude, func(p rules.ExcludePattern) bool { return p.Match(segments) }) {
+		segments := strings.Split(rules.RelPath(l.Config.Root, path), "/")
+		if slices.ContainsFunc(l.exclude, func(g rules.Glob) bool { return g.Match(segments) }) {
 			return true
 		}
 	}
@@ -662,15 +662,15 @@ func (l *Linter) skipsFile(path string) bool {
 	return err == nil && info.Size() > l.MaxFileSize
 }
 
-// skipsDir reports whether go.exclude covers a whole directory, which is then not even read.
+// skipsDir reports whether files.exclude covers a whole directory, which is then not even read.
 func (l *Linter) skipsDir(dir string) bool {
 	if len(l.exclude) == 0 {
 		return false
 	}
 
-	segments := strings.Split(rules.ExcludePath(l.Config.Root, dir), "/")
+	segments := strings.Split(rules.RelPath(l.Config.Root, dir), "/")
 
-	return slices.ContainsFunc(l.exclude, func(p rules.ExcludePattern) bool { return p.MatchDir(segments) })
+	return slices.ContainsFunc(l.exclude, func(g rules.Glob) bool { return g.MatchDir(segments) })
 }
 
 // skipDir reports whether walking a directory tree leaves out the directory name, as the go

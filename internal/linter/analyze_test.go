@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/serenitysz/serenity/internal/rules"
-	"github.com/serenitysz/serenity/internal/utils"
 )
 
 func TestProcessPath_ContextAwareRules(t *testing.T) {
@@ -41,23 +40,7 @@ func direct() {
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	cfg := &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use: true,
-			Rules: rules.LinterRulesGroup{
-				BestPractices: &rules.BestPracticesRulesGroup{
-					Use: true,
-					NoBareReturns: &rules.LinterBaseRule{
-						Severity: "warn",
-					},
-					NoDeferInLoop: &rules.LinterBaseRule{
-						Severity: "warn",
-					},
-				},
-			},
-			Issues: &rules.LinterIssuesOptions{},
-		},
-	}
+	cfg := newConfig(warn("no-bare-returns", "no-defer-in-loop"), false)
 
 	l := New(cfg, Options{})
 	issues, err := l.ProcessPath(path)
@@ -83,9 +66,6 @@ func direct() {
 func TestProcessPath_ContextRichMessages(t *testing.T) {
 	t.Parallel()
 
-	// Widget does not match, so use-exported-name-pattern reports it.
-	exportedPattern := "^X"
-
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sample.go")
 
@@ -110,36 +90,11 @@ func Handle(name string, ctx context.Context) {
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	cfg := &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use: true,
-			Rules: rules.LinterRulesGroup{
-				BestPractices: &rules.BestPracticesRulesGroup{
-					Use: true,
-					UseContextInFirstParam: &rules.LinterBaseRule{
-						Severity: "warn",
-					},
-					UseSliceCapacity: &rules.LinterBaseRule{
-						Severity: "warn",
-					},
-				},
-				Naming: &rules.NamingRulesGroup{
-					Use: true,
-					ExportedIdentifiers: &rules.AnyPatternBasedRule{
-						Severity: "warn",
-						Pattern:  &exportedPattern,
-					},
-				},
-				Style: &rules.StyleRulesGroup{
-					Use: true,
-					PreferIncDec: &rules.LinterBaseRule{
-						Severity: "warn",
-					},
-				},
-			},
-			Issues: &rules.LinterIssuesOptions{},
-		},
-	}
+	set := warn("use-context-first", "use-slice-capacity", "use-inc-dec")
+	// Widget does not match.
+	set["use-exported-name-pattern"] = rules.RuleConfig{Pattern: "^X"}
+
+	cfg := newConfig(set, false)
 
 	l := New(cfg, Options{})
 	issues, err := l.ProcessPath(path)
@@ -199,20 +154,7 @@ func touch() {
 		}
 	}
 
-	cfg := &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use: true,
-			Rules: rules.LinterRulesGroup{
-				BestPractices: &rules.BestPracticesRulesGroup{
-					Use: true,
-					AlwaysPreferConst: &rules.LinterBaseRule{
-						Severity: "warn",
-					},
-				},
-			},
-			Issues: &rules.LinterIssuesOptions{},
-		},
-	}
+	cfg := newConfig(warn("use-const"), false)
 
 	l := New(cfg, Options{})
 	issues, err := l.ProcessPath(dir)
@@ -263,24 +205,7 @@ func keep() { report++   }
 		t.Fatalf("write first fixture: %v", err)
 	}
 
-	cfg := &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use: true,
-			Rules: rules.LinterRulesGroup{
-				BestPractices: &rules.BestPracticesRulesGroup{
-					Use: true,
-					AlwaysPreferConst: &rules.LinterBaseRule{
-						Severity: "warn",
-					},
-				},
-			},
-			Issues: &rules.LinterIssuesOptions{},
-		},
-		Performance: &rules.PerformanceOptions{
-			Use:     true,
-			Caching: utils.Ptr(true),
-		},
-	}
+	cfg := newConfig(warn("use-const"), true)
 
 	l := New(cfg, Options{})
 
@@ -333,17 +258,7 @@ func keep() {}
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	cfg := &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use:    true,
-			Rules:  rules.LinterRulesGroup{},
-			Issues: &rules.LinterIssuesOptions{},
-		},
-		Performance: &rules.PerformanceOptions{
-			Use:     true,
-			Caching: utils.Ptr(true),
-		},
-	}
+	cfg := newConfig(rules.RuleSet{}, true)
 
 	l := New(cfg, Options{})
 
@@ -385,24 +300,7 @@ var report = 7
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	cfg := &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use: true,
-			Rules: rules.LinterRulesGroup{
-				BestPractices: &rules.BestPracticesRulesGroup{
-					Use: true,
-					AlwaysPreferConst: &rules.LinterBaseRule{
-						Severity: "warn",
-					},
-				},
-			},
-			Issues: &rules.LinterIssuesOptions{},
-		},
-		Performance: &rules.PerformanceOptions{
-			Use:     true,
-			Caching: utils.Ptr(true),
-		},
-	}
+	cfg := newConfig(warn("use-const"), true)
 
 	l := New(cfg, Options{})
 
@@ -468,28 +366,10 @@ func TestProcessPath_WriteIgnoresMaxIssuesAndFixesAllFiles(t *testing.T) {
 		}
 	}
 
-	threads := 4
-	cfg := &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use: true,
-			Rules: rules.LinterRulesGroup{
-				Imports: &rules.ImportRulesGroup{
-					Use: true,
-					RedundantImportAlias: &rules.LinterBaseRule{
-						Severity: "error",
-					},
-				},
-			},
-			Issues: &rules.LinterIssuesOptions{},
-		},
-		Performance: &rules.PerformanceOptions{
-			Use:     true,
-			Caching: utils.Ptr(true),
-			Threads: &threads,
-		},
-	}
+	cfg := newConfig(warn("no-redundant-import-alias"), true)
 
 	writeRun := New(cfg, Options{Write: true, MaxIssues: 1})
+	writeRun.Workers = 4
 	issues, err := writeRun.ProcessPath(dir)
 	if err != nil {
 		t.Fatalf("write ProcessPath failed: %v", err)
@@ -530,31 +410,14 @@ func TestProcessPath_MaxIssuesUsesStableTraversalOrder(t *testing.T) {
 		}
 	}
 
-	threads := 8
-	cfg := &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use: true,
-			Rules: rules.LinterRulesGroup{
-				BestPractices: &rules.BestPracticesRulesGroup{
-					Use: true,
-					AlwaysPreferConst: &rules.LinterBaseRule{
-						Severity: "warn",
-					},
-				},
-			},
-			Issues: &rules.LinterIssuesOptions{},
-		},
-		Performance: &rules.PerformanceOptions{
-			Use:     true,
-			Caching: utils.Ptr(false),
-			Threads: &threads,
-		},
-	}
+	cfg := newConfig(warn("use-const"), false)
 
 	expectedPath := filepath.Join(dir, "pkg001", "sample.go")
 
 	for i := 0; i < 12; i++ {
 		l := New(cfg, Options{MaxIssues: 1})
+		l.Workers = 8
+
 		issues, err := l.ProcessPath(dir)
 		if err != nil {
 			t.Fatalf("ProcessPath failed on iteration %d: %v", i, err)
@@ -600,26 +463,7 @@ func Handle(flag bool, items []int) bool {
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	cfg := &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use: true,
-			Rules: rules.LinterRulesGroup{
-				BestPractices: &rules.BestPracticesRulesGroup{
-					Use:              true,
-					UseSliceCapacity: &rules.LinterBaseRule{Severity: "warn"},
-				},
-				Correctness: &rules.CorrectnessRulesGroup{
-					Use:                    true,
-					BoolLiteralExpressions: &rules.LinterBaseRule{Severity: "warn"},
-				},
-				Style: &rules.StyleRulesGroup{
-					Use:          true,
-					PreferIncDec: &rules.LinterBaseRule{Severity: "warn"},
-				},
-			},
-			Issues: &rules.LinterIssuesOptions{},
-		},
-	}
+	cfg := newConfig(warn("use-slice-capacity", "no-bool-literal-compare", "use-inc-dec"), false)
 
 	l := New(cfg, Options{Write: true})
 	issues, err := l.ProcessPath(path)
@@ -676,18 +520,7 @@ func Handle(name string, ctx context.Context, count int) {
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	cfg := &rules.LinterOptions{
-		Linter: rules.LinterRules{
-			Use: true,
-			Rules: rules.LinterRulesGroup{
-				BestPractices: &rules.BestPracticesRulesGroup{
-					Use:                    true,
-					UseContextInFirstParam: &rules.LinterBaseRule{Severity: "warn"},
-				},
-			},
-			Issues: &rules.LinterIssuesOptions{},
-		},
-	}
+	cfg := newConfig(warn("use-context-first"), false)
 
 	safeRun := New(cfg, Options{Write: true})
 	safeIssues, err := safeRun.ProcessPath(path)

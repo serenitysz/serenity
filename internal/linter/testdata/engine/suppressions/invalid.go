@@ -13,11 +13,11 @@ func invalid(n int) int {
 
 	// @serenity-ignore: a reason // want `suppression names no rule; write "@serenity-ignore <rule>: <reason>"`
 
-	// @serenity-ignore all: everything // want `"all" is not a rule; name the rules, or skip the file with go.exclude in the config`
+	// @serenity-ignore all: everything // want `"all" is not a rule; name the rules, or skip the file with files.exclude in the config`
 
 	// @serenity-ignore use-inc-decs: a typo // want `unknown rule "use-inc-decs"; did you mean "use-inc-dec"?`
 
-	// @serenity-ignore useContextInFirstParam: a config key // want `unknown rule "useContextInFirstParam"; did you mean "use-context-first"?`
+	// @serenity-ignore useContextFirst: in another style // want `unknown rule "useContextFirst"; did you mean "use-context-first"?`
 
 	// @serenity-ignore gosec: another linter // want `unknown rule "gosec"; the rules are in https://serenity-website-amber.vercel.app/docs/rules`
 

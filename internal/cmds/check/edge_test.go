@@ -73,7 +73,7 @@ func runCheck(t *testing.T, dir string, opts *CheckOptions, args ...string) (std
 
 const magicSource = "package sample\n\nfunc F(n int) int {\n\tif n > 42 {\n\t\treturn 7\n\t}\n\n\treturn 0\n}\n"
 
-const magicConfig = `{"linter":{"use":true,"rules":{"recommended":false,"bestPractices":{"use":true,"noMagicNumbers":{"severity":"warn"}}}}}`
+const magicConfig = `{"linter":{"preset":"none","rules":{"no-magic-numbers":"warn"}}}`
 
 // Overlapping arguments must not lint or report a file twice.
 func TestRunDeduplicatesOverlappingTargets(t *testing.T) {
@@ -162,7 +162,7 @@ func TestParseOutputsRejectsGoSourceFile(t *testing.T) {
 // --write lifts --max-issues, so the summary must not claim the list was cut.
 func TestLimitReachedFollowsTheEffectiveLimit(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "serenity.json"), `{"linter":{"use":true,"rules":{"recommended":false,"style":{"use":true,"preferIncDec":{"severity":"warn"}}}}}`)
+	writeFile(t, filepath.Join(dir, "serenity.json"), `{"linter":{"preset":"none","rules":{"use-inc-dec":"warn"}}}`)
 	writeFile(t, filepath.Join(dir, "a.go"), "package sample\n\nfunc F() int {\n\tn := 0\n\tn += 1\n\tn += 1\n\treturn n\n}\n")
 
 	cmd := &cobra.Command{}
@@ -223,7 +223,7 @@ func TestGitHubPathsAreRelativeToTheWorkspace(t *testing.T) {
 // A fixed issue describes code that is gone: no source line and no frame of today's code.
 func TestFixedIssuesShowNoCurrentSource(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "serenity.json"), `{"linter":{"use":true,"rules":{"recommended":false,"style":{"use":true,"preferIncDec":{"severity":"warn"}}}}}`)
+	writeFile(t, filepath.Join(dir, "serenity.json"), `{"linter":{"preset":"none","rules":{"use-inc-dec":"warn"}}}`)
 	writeFile(t, filepath.Join(dir, "a.go"), "package sample\n\nfunc F() int {\n\tn := 0\n\tn += 1\n\treturn n\n}\n")
 
 	stdout, stderr, err := runCheck(t, dir, &CheckOptions{Write: true, Formats: []string{"json", "pretty"}})
@@ -286,7 +286,7 @@ func TestFixSettingInEveryOutput(t *testing.T) {
 		{`{"fix":"unsafe"}`, "unsafe", `"fixable":0,"unsafeFixable":1`, " [unsafe fix]", src, fixed},
 	} {
 		writeFile(t, filepath.Join(dir, "serenity.json"),
-			`{"linter":{"rules":{"recommended":false,"style":{"preferIncDec":`+tt.setting+`}}}}`)
+			`{"linter":{"preset":"none","rules":{"use-inc-dec":`+tt.setting+`}}}`)
 
 		check := func(opts CheckOptions, format, after string) string {
 			t.Helper()
@@ -321,7 +321,7 @@ func TestCheckWithoutWriteNeverEditsFiles(t *testing.T) {
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
 
 	src := "package sample\n\nimport \"errors\"\n\nfunc F() error { return errors.New(\"Bad thing.\") }\n\nfunc G(n int) []int { return make([]int, n) }\n"
-	writeFile(t, filepath.Join(dir, "serenity.json"), `{"linter":{"use":true,"rules":{"recommended":true,"errors":{"use":true,"errorStringFormat":{"severity":"warn"}}}}}`)
+	writeFile(t, filepath.Join(dir, "serenity.json"), `{"linter":{"rules":{"use-error-string-format":"warn"}}}`)
 	writeFile(t, filepath.Join(dir, "a.go"), src)
 
 	stdout, _, _ := runCheck(t, dir, &CheckOptions{Formats: []string{"concise"}}, ".")
@@ -367,7 +367,7 @@ func TestCheckRefusesOutputsThatOverwriteConfigOrSource(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
 	files := map[string]string{
-		"serenity.json": `{"linter":{"use":true,"rules":{"recommended":true}}}`,
+		"serenity.json": `{"linter":{"preset":"recommended"}}`,
 		"a.go":          "package sample\n\nfunc F() int { return 42 }\n",
 	}
 	for name, content := range files {

@@ -7,7 +7,7 @@ import (
 )
 
 type MaxParamsRule struct {
-	Limit    uint16
+	Limit    int
 	Severity rules.Severity
 }
 
@@ -30,7 +30,7 @@ func (r *MaxParamsRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	var count uint16
+	count := 0
 
 	for _, field := range fn.Type.Params.List {
 		if len(field.Names) == 0 {
@@ -39,7 +39,7 @@ func (r *MaxParamsRule) Run(runner *rules.Runner, node ast.Node) {
 			continue
 		}
 
-		count += uint16(len(field.Names))
+		count += len(field.Names)
 	}
 
 	if count <= r.Limit {

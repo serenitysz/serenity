@@ -1,7 +1,6 @@
 package linter
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"go/format"
@@ -61,7 +60,7 @@ func TestGolden(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			cfg.Performance = nil // no cache
+			cfg.Cache.Off = true
 			runGolden(t, dir, cfg)
 		})
 	}
@@ -73,7 +72,11 @@ func TestGoldenCoversEveryRule(t *testing.T) {
 
 	configs := singleRuleConfigs(t)
 
-	for name := range configs {
+	for name, cfg := range configs {
+		if got := ruleNames(newActiveRules(cfg.Linter.Rules, 0)); !slices.Equal(got, []string{name}) {
+			t.Errorf("%s turns on %v", name, got)
+		}
+
 		flagged, clean := false, false
 
 		for _, src := range readSources(t, filepath.Join(goldenRules, name)) {
@@ -104,67 +107,45 @@ func TestGoldenCoversEveryRule(t *testing.T) {
 }
 
 // singleRuleConfigs returns, for each rule that .github/ci/corpus.json sets, a config with only
-// that rule on, under the name its issues have. Nothing in them turns the cache on.
-func singleRuleConfigs(t *testing.T) map[string]*rules.LinterOptions {
+// that rule on, under its name. The cache is off in all of them.
+func singleRuleConfigs(t *testing.T) map[string]*rules.Config {
 	t.Helper()
 
-	data, err := os.ReadFile("../../.github/ci/corpus.json")
+	cfg, err := config.Read("../../.github/ci/corpus.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var corpus struct {
-		Linter struct{ Rules map[string]json.RawMessage }
-	}
-	if err := json.Unmarshal(data, &corpus); err != nil {
-		t.Fatal(err)
-	}
-
-	configs := map[string]*rules.LinterOptions{}
-
-	for group, raw := range corpus.Linter.Rules {
-		var settings map[string]json.RawMessage
-		if json.Unmarshal(raw, &settings) != nil {
-			continue // "recommended" is a bool, not a group
-		}
-
-		for key, setting := range settings {
-			if key == "use" {
-				continue
-			}
-
-			cfg := &rules.LinterOptions{}
-
-			text := fmt.Sprintf(`{"linter": {"use": true, "rules": {%q: {"use": true, %q: %s}}}}`, group, key, setting)
-			if err := json.Unmarshal([]byte(text), cfg); err != nil {
-				t.Fatal(err)
-			}
-
-			configs[activeRuleName(t, cfg)] = cfg
-		}
+	configs := map[string]*rules.Config{}
+	for name, set := range cfg.Linter.Rules {
+		configs[name] = newConfig(rules.RuleSet{name: set}, false)
 	}
 
 	return configs
 }
 
-// activeRuleName returns the name of the only rule cfg turns on.
-func activeRuleName(t *testing.T, cfg *rules.LinterOptions) string {
-	t.Helper()
+// ruleNames returns the names of the rules in active.
+func ruleNames(active *ActiveRules) []string {
+	var names []string
 
-	active := reflect.ValueOf(BuildActiveRules(cfg)).Elem()
+	v := reflect.ValueOf(active).Elem()
 
-	for i := range active.NumField() {
-		if field := active.Field(i); field.Type() == reflect.TypeFor[[]rules.Rule]() && field.Len() > 0 {
-			return field.Index(0).Interface().(rules.Rule).Name()
+	for i := range v.NumField() {
+		if v.Field(i).Type() != reflect.TypeFor[[]rules.Rule]() {
+			continue
+		}
+
+		for _, rule := range v.Field(i).Interface().([]rules.Rule) {
+			names = append(names, rule.Name())
 		}
 	}
 
-	t.Fatalf("%+v turns no rule on", cfg.Linter.Rules)
+	slices.Sort(names)
 
-	return ""
+	return slices.Compact(names)
 }
 
-func runGolden(t *testing.T, dir string, cfg *rules.LinterOptions) {
+func runGolden(t *testing.T, dir string, cfg *rules.Config) {
 	t.Helper()
 
 	src := readSources(t, dir)
@@ -181,7 +162,7 @@ type goldenRun struct {
 	dir    string
 	suffix string
 	opts   Options
-	cfg    *rules.LinterOptions
+	cfg    *rules.Config
 }
 
 // checkFixes compares what the run writes with its golden files, or with fallback for a file
@@ -239,7 +220,7 @@ func writeGolden(t *testing.T, path, text string, needed bool) {
 // lintSources lints a copy of the files as one package and returns the issues and the files
 // after the run.
 func lintSources(
-	t *testing.T, src map[string]string, cfg *rules.LinterOptions, opts Options,
+	t *testing.T, src map[string]string, cfg *rules.Config, opts Options,
 ) ([]rules.Issue, map[string]string) {
 	t.Helper()
 
@@ -381,7 +362,7 @@ func TestGolden_FixesOfTheCache(t *testing.T) {
 	}
 
 	cached := *cfg
-	cfg.Performance = nil
+	cfg.Cache.Off = true
 
 	for _, dir := range append(subdirs(t, goldenRules), subdirs(t, goldenEngine)...) {
 		t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
@@ -396,7 +377,7 @@ func TestGolden_FixesOfTheCache(t *testing.T) {
 			}
 		}
 
-		run := func(cfg *rules.LinterOptions, opts Options) []string {
+		run := func(cfg *rules.Config, opts Options) []string {
 			issues, err := New(cfg, opts).ProcessPath(work)
 			if err != nil {
 				t.Fatal(err)

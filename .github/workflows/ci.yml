@@ -123,7 +123,8 @@ jobs:
             labelled=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'any(.labels[]; .name == "changes-diagnostics")')
             if [ "$labelled" = true ]; then flags=(--allow-changes); fi
           fi
-          python3 .github/ci/perf.py "${flags[@]}" "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" "$(go env GOROOT)/src" 5 .github/ci/corpus.json
+          python3 .github/ci/perf.py "${flags[@]}" "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" "$(go env GOROOT)/src" 5 \
+            "$RUNNER_TEMP/base-src/.github/ci/corpus.json" .github/ci/corpus.json
       - name: Same diagnostics with a cold cache, a warm cache, one thread and no cache
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .github/ci/determinism.sh "$RUNNER_TEMP/head" "$(go env GOROOT)/src"

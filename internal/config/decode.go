@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,8 +18,8 @@ import (
 )
 
 // decode reads a config file into cfg, over the values it already has, and returns everything
-// wrong with it. The types of cfg say what is valid: see internal/rules/config_types.go.
-func decode(path string, data []byte, cfg *rules.LinterOptions) []exception.Problem {
+// wrong with it. The types of cfg say what is valid: see internal/rules/config.go.
+func decode(path string, data []byte, cfg *rules.Config) []exception.Problem {
 	blankComments(data)
 
 	d := decoder{path: path, data: data}
@@ -43,6 +44,13 @@ func decode(path string, data []byte, cfg *rules.LinterOptions) []exception.Prob
 	d.space()
 	d.value(reflect.ValueOf(cfg).Elem(), "")
 
+	if d.idle != nil && !d.packages {
+		d.problems = append(d.problems, *d.idle)
+		slices.SortStableFunc(d.problems, func(a, b exception.Problem) int {
+			return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
+		})
+	}
+
 	return d.problems
 }
 
@@ -53,35 +61,36 @@ type decoder struct {
 	pos      int
 	key      []string // of the value being read, from the root
 	problems []exception.Problem
+
+	// idle is the problem of the first rule that is on without the packages it needs. It is none
+	// when some part of the config has them, since the parts add up.
+	idle     *exception.Problem
+	packages bool
 }
 
-// report adds a problem at an offset. suggestion is what to write instead, or "".
-func (d *decoder) report(offset int, suggestion, format string, args ...any) {
+// problem returns one at an offset, about the value being read. suggestion is what to write
+// instead, or "".
+func (d *decoder) problem(offset int, suggestion, format string, args ...any) exception.Problem {
 	before := d.data[:offset]
 
-	d.problems = append(d.problems, exception.Problem{
+	return exception.Problem{
 		Path:       d.path,
 		Line:       bytes.Count(before, []byte("\n")) + 1,
 		Column:     len(before) - bytes.LastIndexByte(before, '\n'),
 		Key:        strings.Join(d.key, "."),
 		Message:    fmt.Sprintf(format, args...),
 		Suggestion: suggestion,
-	})
+	}
+}
+
+func (d *decoder) report(offset int, suggestion, format string, args ...any) {
+	d.problems = append(d.problems, d.problem(offset, suggestion, format, args...))
 }
 
 // value reads the value at pos into v, whose field has tag.
 func (d *decoder) value(v reflect.Value, tag reflect.StructTag) {
 	if v.Kind() == reflect.Pointer {
-		if v.IsNil() {
-			v.Set(reflect.New(v.Type().Elem()))
-
-			if use := v.Elem(); use.Kind() == reflect.Struct {
-				if use = use.FieldByName("Use"); use.IsValid() {
-					use.SetBool(true)
-				}
-			}
-		}
-
+		v.Set(reflect.New(v.Type().Elem()))
 		v = v.Elem()
 	}
 
@@ -89,37 +98,37 @@ func (d *decoder) value(v reflect.Value, tag reflect.StructTag) {
 
 	switch kind := v.Kind(); {
 	case kind == reflect.Struct && first == '{':
-		d.object(v)
-	case kind == reflect.Struct && first == '"' && isRule(v.Type()):
-		// A rule can be only its severity.
-		severity, _ := v.Type().FieldByName("Severity")
-		d.text(v.FieldByIndex(severity.Index), severity.Tag)
-	case kind == reflect.String && first == '"':
-		d.text(v, tag)
+		d.object(v, nil)
+	case kind == reflect.Map && first == '{':
+		v.Set(reflect.ValueOf(d.ruleSet()))
 	case kind == reflect.Slice && first == '[':
 		d.list(v, tag)
-	case kind == reflect.Bool && (first == 't' || first == 'f'):
+	case kind == reflect.String && first == '"':
+		d.text(v, tag)
+	case kind == reflect.Bool && first == 'f':
 		d.skip()
-		v.SetBool(first == 't')
+		v.SetBool(true) // a rules.Off
+	case kind == reflect.Bool && first == 't':
+		d.skip()
+		d.report(start, "", "%s can only be false: what the config has is on, so delete this key", d.name())
 	case v.CanInt() || v.CanUint():
 		d.number(v, tag)
 	default:
 		d.skip()
-
-		want, suggestion := expected(v.Type(), tag), ""
-		if isRule(v.Type()) {
-			// What someone who writes a rule as a boolean means.
-			suggestion = map[string]string{"true": "warn", "false": rules.SeverityOff}[string(d.data[start:d.pos])]
-		}
-
-		d.report(start, suggestion, "%s must be %s, not %s", d.name(), want, describe(d.data[start:d.pos]))
+		d.wrongType(start, "", expected(v.Type(), tag))
 	}
 }
 
-// object reads the object at pos into the struct v.
-func (d *decoder) object(v reflect.Value) {
-	t := v.Type()
-	seen := make([]string, 0, t.NumField())
+// wrongType reports the value from start to pos, which is not one of those wanted.
+func (d *decoder) wrongType(start int, suggestion, want string) {
+	d.report(start, suggestion, "%s must be %s, not %s", d.name(), want, describe(d.data[start:d.pos]))
+}
+
+// keys yields the keys of the object at pos and their offsets, each with pos at its value, which
+// the caller reads.
+func (d *decoder) keys(yield func(start int, key string) bool) {
+	var seen []string
+
 	d.pos++
 
 	for d.space(); d.data[d.pos] != '}'; d.space() {
@@ -137,50 +146,108 @@ func (d *decoder) object(v reflect.Value) {
 
 		d.key = append(d.key, key)
 
-		field, ok := fieldByKey(t, key)
-
-		switch {
-		case !ok:
-			d.unknown(start, t, key)
-			d.skip()
-		case slices.Contains(seen, key):
+		if slices.Contains(seen, key) {
 			d.report(start, "", "duplicate key %q; keep one of them", key)
 			d.skip()
-		default:
-			seen = append(seen, key)
-			known := len(d.problems)
-			d.value(v.FieldByIndex(field.Index), field.Tag)
-
-			if len(d.problems) == known {
-				d.needs(start, v.FieldByIndex(field.Index), field.Tag)
-			}
+		} else if !yield(start, key) {
+			return
 		}
 
+		seen = append(seen, key)
 		d.key = d.key[:len(d.key)-1]
 	}
 
 	d.pos++
 }
 
-// needs reports a rule that is on without the option that gives it something to check.
-func (d *decoder) needs(start int, rule reflect.Value, tag reflect.StructTag) {
-	option := tag.Get("needs")
-	if option == "" {
+// object reads the object at pos into the struct v, which has the settings of rule unless it is nil.
+func (d *decoder) object(v reflect.Value, rule *rules.RuleMetadata) {
+	begin, known := d.pos, len(d.problems)
+
+	for start, key := range d.keys {
+		if field, ok := fieldByKey(v.Type(), rule, key); ok {
+			d.value(v.FieldByIndex(field.Index), field.Tag)
+		} else {
+			d.unknownKey(start, key, v.Type(), rule)
+			d.skip()
+		}
+	}
+
+	if len(d.problems) > known {
 		return
 	}
 
-	rule = rule.Elem()
+	for field := range v.Type().Fields() {
+		if field.Tag.Get("required") != "" && v.FieldByIndex(field.Index).Len() == 0 {
+			d.report(begin, "", "%s changes nothing without %q", d.name(), keyOf(field))
+		}
+	}
+}
 
-	field, _ := fieldByKey(rule.Type(), option)
-	if rule.FieldByName("Severity").String() == rules.SeverityOff || !rule.FieldByIndex(field.Index).IsNil() {
-		return
+// ruleSet reads the settings of rules, by name.
+func (d *decoder) ruleSet() rules.RuleSet {
+	set := rules.RuleSet{}
+
+	for start, name := range d.keys {
+		if rule := rules.RuleNamed(name); rule != nil {
+			set[name] = d.rule(start, rule)
+		} else {
+			d.unknownRule(start, name)
+			d.skip()
+		}
 	}
 
-	d.report(start, "", "%s checks nothing without %q", d.name(), option)
+	return set
+}
+
+// rule reads the settings of a rule, whose name is at start: an object, or only its severity, or
+// only its limit.
+func (d *decoder) rule(start int, rule *rules.RuleMetadata) rules.RuleConfig {
+	var set rules.RuleConfig
+
+	v, begin, first := reflect.ValueOf(&set).Elem(), d.pos, d.data[d.pos]
+	severity, _ := fieldByKey(v.Type(), rule, "severity")
+	limit, hasLimit := fieldByKey(v.Type(), rule, "max")
+
+	switch {
+	case first == '{':
+		d.object(v, rule)
+	case first == '"':
+		d.text(v.FieldByIndex(severity.Index), severity.Tag)
+	case hasLimit && (first == '-' || '0' <= first && first <= '9'):
+		d.value(v.FieldByIndex(limit.Index), limit.Tag)
+	default:
+		d.skip()
+
+		want := quoted(severity.Tag)
+		if hasLimit {
+			want = append(want, expected(limit.Type.Elem(), limit.Tag))
+		}
+
+		// What someone who writes a rule as a boolean means.
+		suggestion := map[string]string{"true": "warn", "false": rules.SeverityOff}[string(d.data[begin:d.pos])]
+
+		d.wrongType(begin, suggestion, oneOf(append(want, "an object")))
+	}
+
+	if set.Severity == rules.SeverityOff {
+		set.Severity, set.Off = "", true
+	}
+
+	if len(set.Packages) > 0 {
+		d.packages = true
+	} else if rule.Takes("packages") && !bool(set.Off) && d.idle == nil {
+		idle := d.problem(start, "", "%s checks nothing without %q", d.name(), "packages")
+		d.idle = &idle
+	}
+
+	return set
 }
 
 func (d *decoder) list(v reflect.Value, tag reflect.StructTag) {
 	list := reflect.MakeSlice(v.Type(), 0, 0)
+	last := len(d.key) - 1
+	name := d.key[last]
 	d.pos++
 
 	for d.space(); d.data[d.pos] != ']'; d.space() {
@@ -189,11 +256,14 @@ func (d *decoder) list(v reflect.Value, tag reflect.StructTag) {
 			d.space()
 		}
 
+		d.key[last] = name + "[" + strconv.Itoa(list.Len()) + "]"
+
 		item := reflect.New(v.Type().Elem()).Elem()
 		d.value(item, tag)
 		list = reflect.Append(list, item)
 	}
 
+	d.key[last] = name
 	d.pos++
 	v.Set(list)
 }
@@ -213,7 +283,7 @@ func (d *decoder) text(v reflect.Value, tag reflect.StructTag) {
 		if closest := suggest.Closest(s, values); closest != "" {
 			d.report(start, closest, "unknown value %q for %s; did you mean %q?", s, d.name(), closest)
 		} else {
-			d.report(start, "", "unknown value %q for %s; use %s", s, d.name(), oneOf(values))
+			d.report(start, "", "unknown value %q for %s; use %s", s, d.name(), oneOf(quoted(tag)))
 		}
 
 		return
@@ -221,12 +291,14 @@ func (d *decoder) text(v reflect.Value, tag reflect.StructTag) {
 
 	switch tag.Get("check") {
 	case "glob":
-		if err := rules.ValidateExclude(s); err != nil {
+		if err := rules.ValidateGlob(s); err != nil {
 			d.report(start, "", "%s: %v", d.name(), err)
 		}
 	case "regexp":
 		if _, err := regexp.Compile(s); err != nil {
 			d.report(start, "", "%s is not a valid regular expression: %v", d.name(), err)
+		} else if s == "" {
+			d.report(start, "", "%s is empty, which every name matches", d.name())
 		}
 	}
 }
@@ -234,24 +306,27 @@ func (d *decoder) text(v reflect.Value, tag reflect.StructTag) {
 func (d *decoder) number(v reflect.Value, tag reflect.StructTag) {
 	start := d.pos
 	d.skip()
-	text := string(d.data[start:d.pos])
 
-	if v.CanUint() {
-		if n, err := strconv.ParseUint(text, 10, v.Type().Bits()); err == nil {
-			v.SetUint(n)
-			return
-		}
-	} else if n, err := strconv.ParseInt(text, 10, v.Type().Bits()); err == nil && n >= lowest(tag) {
-		v.SetInt(n)
-		return
+	bits := v.Type().Bits()
+	if v.CanInt() {
+		bits-- // no setting can be negative
 	}
 
-	d.report(start, "", "%s must be %s, not %s", d.name(), expected(v.Type(), tag), describe(d.data[start:d.pos]))
+	n, err := strconv.ParseUint(string(d.data[start:d.pos]), 10, bits)
+
+	switch {
+	case err != nil || n < lowest(tag):
+		d.wrongType(start, "", expected(v.Type(), tag))
+	case v.CanInt():
+		v.SetInt(int64(n))
+	default:
+		v.SetUint(n)
+	}
 }
 
 // lowest returns the smallest number a field takes.
-func lowest(tag reflect.StructTag) int64 {
-	n, _ := strconv.ParseInt(tag.Get("min"), 10, 64)
+func lowest(tag reflect.StructTag) uint64 {
+	n, _ := strconv.ParseUint(tag.Get("min"), 10, 64)
 	return n
 }
 
@@ -259,53 +334,45 @@ func lowest(tag reflect.StructTag) int64 {
 func expected(t reflect.Type, tag reflect.StructTag) string {
 	switch t.Kind() {
 	case reflect.Bool:
-		return "true or false"
+		return "false"
 	case reflect.String:
-		if enum := tag.Get("enum"); enum != "" {
-			return oneOf(strings.Split(enum, ","))
+		if tag.Get("enum") != "" {
+			return oneOf(quoted(tag))
 		}
 
 		return "a string"
 	case reflect.Slice:
+		if t.Elem().Kind() == reflect.Struct {
+			return "a list of objects"
+		}
+
 		return "a list of strings"
-	case reflect.Struct:
-		if isRule(t) {
-			severity, _ := t.FieldByName("Severity")
-			return oneOf(append(strings.Split(severity.Tag.Get("enum"), ","), "")) + "an object"
-		}
-
-		return "an object"
-	default:
-		if t.Kind() == reflect.Uint16 {
-			return "a whole number from 0 to 65535"
-		}
-
+	case reflect.Uint16:
+		return fmt.Sprintf("a whole number from %d to 65535", lowest(tag))
+	case reflect.Int64:
 		return fmt.Sprintf("a whole number, at least %d", lowest(tag))
+	default:
+		return "an object"
 	}
 }
 
-// oneOf lists values: "a", "b" or "c". An empty last value leaves its place to the caller.
-func oneOf(values []string) string {
-	var b strings.Builder
-
+// quoted returns the values that a field can have, in quotes.
+func quoted(tag reflect.StructTag) []string {
+	values := strings.Split(tag.Get("enum"), ",")
 	for i, value := range values {
-		switch {
-		case i == 0:
-		case i == len(values)-1:
-			b.WriteString(" or ")
-		default:
-			b.WriteString(", ")
-		}
-
-		if value != "" {
-			b.WriteString(strconv.Quote(value))
-		}
+		values[i] = strconv.Quote(value)
 	}
 
-	return b.String()
+	return values
 }
 
-// maxShown is the length up to which an error repeats a value.
+// oneOf joins values: a, b or c.
+func oneOf(values []string) string {
+	last := len(values) - 1
+	return strings.Join(values[:last], ", ") + " or " + values[last]
+}
+
+// maxShown is the length up to which an error repeats a string.
 const maxShown = 40
 
 func describe(value []byte) string {
@@ -314,7 +381,7 @@ func describe(value []byte) string {
 		return "an object"
 	case value[0] == '[':
 		return "a list"
-	case len(value) > maxShown:
+	case value[0] == '"' && len(value) > maxShown:
 		return "a string"
 	default:
 		return string(value)
