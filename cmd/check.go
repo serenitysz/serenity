@@ -73,9 +73,9 @@ func addCheckFlags(flags *pflag.FlagSet, opts *check.Options) {
 			"In GitHub Actions, the default also annotates the lines and adds a table to the page of the run")
 	flags.StringVar(&opts.FailOn, "fail-on", "",
 		"Lowest `severity` that exits with 1: error, warn, info or never (default warn, or issues.failOn)")
-	flags.Int("max-issues", 0,
+	flags.Uint16("max-issues", 0,
 		"Stop after `n` issues, 0 for no limit (default 20, none in GitHub Actions, or issues.max)")
-	flags.Int64VarP(&opts.MaxFileSize, "max-file-size", "m", 0,
+	flags.Uint64VarP(&opts.MaxFileSize, "max-file-size", "m", 0,
 		"Skip files with more than `n` bytes, 0 for no limit (default 0, or files.maxSize)")
 }
 

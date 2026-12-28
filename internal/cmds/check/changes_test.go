@@ -24,7 +24,7 @@ func checkArgs(t *testing.T, dir string, args ...string) (stdout, stderr string,
 	cmd.Flags().BoolVar(&opts.Staged, "staged", false, "")
 	cmd.Flags().BoolVar(&opts.Write, "write", false, "")
 	cmd.Flags().StringArrayVarP(&opts.Formats, "format", "f", nil, "")
-	cmd.Flags().Int("max-issues", 0, "")
+	cmd.Flags().Uint16("max-issues", 0, "")
 
 	if err := cmd.ParseFlags(args); err != nil {
 		t.Fatal(err)

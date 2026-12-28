@@ -38,5 +38,5 @@ hint: did you mean --max-issues?
 failed: unknown flag -x
 hint: run serenity check --help
 -- value.txt --
-failed: --threads takes a whole number, not "two"
+failed: --threads takes a whole number from 0 to 65535, not "two"
 hint: run serenity check --help

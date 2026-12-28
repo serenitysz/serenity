@@ -7,6 +7,7 @@ package check
 import (
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -165,16 +166,16 @@ func resolveFailOn(flag string, cfg *rules.Config) (rules.FailOn, error) {
 func resolveOptions(
 	cmd *cobra.Command, opts *Options, cfg *rules.Config, targets []string,
 ) (linter.Options, error) {
-	maxIssues, err := cmd.Flags().GetInt("max-issues")
+	maxIssues, err := cmd.Flags().GetUint16("max-issues")
 	if err != nil {
 		return linter.Options{}, exception.InternalError("could not read --max-issues: %w", err)
 	}
 
 	if !cmd.Flags().Changed("max-issues") {
-		maxIssues = int(cfg.Issues.Max)
+		maxIssues = cfg.Issues.Max
 	}
 
-	maxFileSize := opts.MaxFileSize
+	maxFileSize := int64(min(opts.MaxFileSize, math.MaxInt64))
 	if !cmd.Flags().Changed("max-file-size") {
 		maxFileSize = cfg.Files.MaxSize
 	}
@@ -182,7 +183,7 @@ func resolveOptions(
 	set, err := findChanges(opts, cfg, targets)
 
 	return linter.Options{
-		Write: opts.Write, Unsafe: opts.Unsafe, MaxIssues: maxIssues, MaxFileSize: maxFileSize, Changes: set,
+		Write: opts.Write, Unsafe: opts.Unsafe, MaxIssues: int(maxIssues), MaxFileSize: maxFileSize, Changes: set,
 	}, err
 }
 
