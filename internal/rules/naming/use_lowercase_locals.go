@@ -1,6 +1,7 @@
 package naming
 
 import (
+	"cmp"
 	"go/ast"
 	"go/token"
 	"strings"
@@ -20,7 +21,7 @@ func UseLowercaseLocals(initialisms Initialisms) rules.Check {
 			return
 		}
 
-		if !isNotation(id.Name) && isVariable(runner) && !isReassigned(runner, id) {
+		if !isNotation(id.Name) && isLocal(runner) && isInFunction(runner) {
 			runner.Report(id.Pos(), rules.Issue{ArgStr1: rules.PackContext2(id.Name, initialisms.unexported(id.Name))})
 		}
 	}
@@ -42,35 +43,57 @@ func isNotation(name string) bool {
 	return letters <= longest && !IsInitialism(name)
 }
 
-// isVariable reports whether the name being visited is of something that has a value in the body of a function,
-// and not of a type.
-func isVariable(runner *rules.Runner) bool {
+// isLocal reports whether the name being visited is that of a variable or a constant in a function, or of a
+// parameter, a result or a receiver, and not of a type, a field or a method.
+func isLocal(runner *rules.Runner) bool {
 	switch runner.Parent.(type) {
-	case *ast.TypeSpec:
+	case *ast.FuncDecl, *ast.TypeSpec:
 		return false
 	case *ast.Field:
-		if fn, ok := runner.Ancestor(paramType).(*ast.FuncType); ok && fn.TypeParams == runner.Ancestor(paramType-1) {
-			return false
+		switch owner := runner.Ancestor(fieldOwner).(type) {
+		case *ast.FuncDecl:
+			return true // a receiver
+		case *ast.FuncType:
+			return owner.TypeParams != runner.Ancestor(fieldOwner-1)
 		}
+
+		return false
 	}
 
-	return isInFunction(runner)
+	return runner.CurrentFunc.Name != ""
+}
+
+// better returns the name to use instead of the one being visited. What only a function sees gets a small letter
+// first, since UseLowercaseLocals asks for that.
+func (i *Initialisms) better(runner *rules.Runner, name string) string {
+	should := i.goName(name)
+	if !ast.IsExported(should) || isNotation(should) || !isLocal(runner) {
+		return should
+	}
+
+	return cmp.Or(i.unexported(name), should)
 }
 
 // unexported returns a name for the package only, or "" when the language takes it.
 func (i *Initialisms) unexported(name string) string {
-	name = i.goName(name)
+	name = i.camelCase(name, true)
+	if token.IsKeyword(name) || predeclared(name) != notPredeclared {
+		return ""
+	}
 
-	// The capital letters and numbers at the start are one word, but the S of HTTPServer starts the next one.
-	last, end := 0, len(name)
+	return name
+}
+
+// firstWord returns the end of the first word of a name that nextWord takes for one: the capital letters and the
+// numbers at its start are a word, but the S of HTTPServer starts the next one.
+func firstWord(name string) int {
+	last := 0
 
 	for at, r := range name {
 		if !unicode.IsUpper(r) && !unicode.IsDigit(r) {
-			if !isDigit(name[last:]) && last > 0 && !isPlural(name[at:]) {
-				at = last
+			if last > 0 && !isDigit(name[last:]) && !isPlural(name[at:]) {
+				return last
 			}
-
-			end = at
 
 			break
 		}
@@ -78,12 +101,7 @@ func (i *Initialisms) unexported(name string) string {
 		last = at
 	}
 
-	name = strings.ToLower(name[:end]) + name[end:]
-	if token.IsKeyword(name) || predeclared(name) != notPredeclared {
-		return ""
-	}
-
-	return name
+	return len(name)
 }
 
 // isPlural reports whether what comes after an initialism is only the s of URLs.

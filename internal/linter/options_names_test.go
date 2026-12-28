@@ -425,6 +425,65 @@ func TestUseLowercaseLocals_Initialisms(t *testing.T) {
 	}
 }
 
+// Three rules can report the same name. They have to say the same better one, and it has to be fine for all of them.
+func TestNames_SuggestionsAgree(t *testing.T) {
+	places := map[string]string{
+		"a variable":               "func f() { NAME := 1; println(NAME) }",
+		"a constant":               "func f() { const NAME = 1 }",
+		"the name of a loop":       "func f() { for NAME := range 3 { println(NAME) } }",
+		"a parameter":              "func f(NAME int) {}",
+		"a result":                 "func f() (NAME int) { return 1 }",
+		"a receiver":               "func (NAME *t) f() {}",
+		"one of a literal":         "var f = func(NAME int) {}",
+		"one of a type":            "type f func(NAME int)",
+		"one of an interface":      "type i interface{ f(NAME int) }",
+		"one of a C function":      "func f(NAME int)",
+		"a field":                  "type s struct{ NAME int }",
+		"a field in a function":    "func f() { type s struct{ NAME int } }",
+		"a type":                   "type NAME int",
+		"a type in a function":     "func f() { type NAME int }",
+		"a type parameter":         "func f[NAME any]() {}",
+		"a function":               "func NAME() {}",
+		"a package-level var":      "var NAME = 1",
+		"a package-level constant": "const NAME = 1",
+	}
+	names := []string{
+		"MAX_RETRIES", "Max_Retries", "max_retries", "USER_ID", "User_Id", "UserId", "userId", "HTTP_URL", "HttpUrl", "Url",
+		"Ids", "IDS_OF", "HTTPServerId", "X_1", "T_A", "KB_S", "TLS_1_3", "Version_1_2", "Utf8Name", "A_ROW", "ID_", "ÉTÉ_Url",
+	}
+
+	set := newConfig(warn("use-go-naming", "use-initialisms", "use-lowercase-locals"), false)
+
+	for place, code := range places {
+		for _, name := range names {
+			better := suggestions(t, set, strings.ReplaceAll(code, "NAME", name))
+			if len(better) != 1 {
+				t.Errorf("%s in %s: got %q, want one name", name, place, better)
+				continue
+			}
+
+			if again := suggestions(t, set, strings.ReplaceAll(code, "NAME", better[0])); len(again) > 0 {
+				t.Errorf("%s in %s: got %q, and then %q", name, place, better, again)
+			}
+		}
+	}
+}
+
+// suggestions returns the names that the issues in a file say to use, each one once.
+func suggestions(t *testing.T, cfg *rules.Config, code string) (names []string) {
+	t.Helper()
+
+	issues, _ := lintSources(t, map[string]string{"a.go": "package p\n\n" + code + "\n"}, cfg, Options{})
+	for _, issue := range issues {
+		message := rules.FormatMessage(issue)
+		names = append(names, strings.Trim(message[strings.LastIndexByte(message, ' '):], ` "`))
+	}
+
+	slices.Sort(names)
+
+	return slices.Compact(names)
+}
+
 // A go.mod in the folder changes what is found there, also when the version of Go in it is the same.
 func TestUseMatchingPackageName_Cache(t *testing.T) {
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())

@@ -148,18 +148,8 @@ func inBlock(stack []ast.Node, list []ast.Stmt, name string, use token.Pos) *Dec
 		return d
 	}
 
-	declared := false
-
-	switch n := stack[len(stack)-1].(type) {
-	case *ast.FuncDecl:
-		declared = inFields(name, n.Recv, n.Type.Params, n.Type.Results) != nil
-	case *ast.FuncLit:
-		declared = inFields(name, n.Type.Params, n.Type.Results) != nil
-	case *ast.TypeSwitchStmt:
-		declared = isSymbol(n, name)
-	}
-
-	if declared {
+	above := stack[len(stack)-1]
+	if n, ok := above.(*ast.TypeSwitchStmt); isParam(above, name) || ok && isSymbol(n, name) {
 		return nil
 	}
 

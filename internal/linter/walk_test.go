@@ -212,7 +212,7 @@ func TestWalkMatchesInspect(t *testing.T) {
 			}
 
 			visits, active := recordingRules()
-			(&Linter{}).runFile(&rules.Runner{File: file}, file, active)
+			(&Linter{}).runFile(&rules.Runner{File: file, Issues: new([]rules.Issue)}, file, active)
 
 			all := inspectVisits(file)
 

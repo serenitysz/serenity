@@ -22,8 +22,7 @@ func NoImportShadowing(runner *rules.Runner, node ast.Node) {
 			continue
 		}
 
-		if isInFunction(runner) && !isReassigned(runner, id) && !isAssertion(runner, id) &&
-			(spec.Name != nil || usesPackage(runner, id.Name)) {
+		if isInFunction(runner) && !isAssertion(runner, id) && (spec.Name != nil || usesPackage(runner, id.Name)) {
 			runner.Report(id.Pos(), rules.Issue{ArgStr1: rules.PackContext2(id.Name, rules.ImportPath(spec))})
 		}
 
@@ -62,46 +61,6 @@ func isInFunction(runner *rules.Runner) bool {
 	return true
 }
 
-// isReassigned reports whether the name being visited is one of those of a := that its scope has already, so
-// that this only gives it another value.
-func isReassigned(runner *rules.Runner, id *ast.Ident) bool {
-	if _, ok := runner.Parent.(*ast.AssignStmt); !ok {
-		return false
-	}
-
-	declared, at := scope.Find(runner.Stack, id)
-	if declared == nil {
-		return false
-	}
-
-	block := slices.Index(runner.Stack, runner.Parent) - 1
-	for {
-		if _, ok := runner.Stack[block].(*ast.LabeledStmt); !ok {
-			break
-		}
-
-		block--
-	}
-
-	if at == block {
-		return true
-	}
-
-	// The parameters are in the scope of the body.
-	_, isBody := runner.Stack[block].(*ast.BlockStmt)
-
-	return isBody && at == block-1 && isFunc(runner.Stack[at])
-}
-
-func isFunc(node ast.Node) bool {
-	switch node.(type) {
-	case *ast.FuncDecl, *ast.FuncLit:
-		return true
-	}
-
-	return false
-}
-
 // isAssertion reports whether the name being visited is of a value that does all that its package does, but
 // knows the test: assert := assert.New(t) is how people use some packages.
 func isAssertion(runner *rules.Runner, id *ast.Ident) bool {
@@ -110,8 +69,12 @@ func isAssertion(runner *rules.Runner, id *ast.Ident) bool {
 		return false
 	}
 
-	call, ok := assign.Rhs[slices.Index(assign.Lhs, ast.Expr(id))].(*ast.CallExpr)
-	if !ok || len(call.Args) == 0 || !scope.IsTesting(runner, call.Args[0]) && !isMethod(call.Args[0], "T") {
+	call, ok := ast.Unparen(assign.Rhs[slices.Index(assign.Lhs, ast.Expr(id))]).(*ast.CallExpr)
+	if !ok || len(call.Args) == 0 {
+		return false
+	}
+
+	if arg := ast.Unparen(call.Args[0]); !scope.IsTesting(runner, arg) && !isMethod(arg, "T") {
 		return false
 	}
 

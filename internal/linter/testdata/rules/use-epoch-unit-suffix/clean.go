@@ -17,6 +17,11 @@ func named(at time.Time) {
 	_, _, _, _, _ = nowSec, now_seconds, secondsNow, epoch, nowMs
 	_, _, _, _, _ = nowMillis, millisecondsNow, nowUs, nowMicros, µs
 	_, _, _ = nowNs, nowNANO, NS
+
+	msSinceEpoch, usNow, start_ns_total := at.UnixMilli(), at.UnixMicro(), at.UnixNano()
+	nowms, unixtime, microserviceEpoch := at.UnixMilli(), at.Unix(), at.Unix()
+
+	_, _, _, _, _, _ = msSinceEpoch, usNow, start_ns_total, nowms, unixtime, microserviceEpoch
 }
 
 type record struct {

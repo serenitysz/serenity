@@ -27,16 +27,16 @@ func ImportPath(spec *ast.ImportSpec) string {
 }
 
 // ImportName returns the name that a file has for what it imports: the one that it says, or the one that a
-// package at such a path has. It is yaml for a.b/yaml/v2, a.b/yaml.v3 and a.b/go-yaml.
+// package at such a path has. It is yaml for a.b/yaml/v2, a.b/yaml.v3, a.b/go-yaml and a.b/yaml-go.
 func ImportName(spec *ast.ImportSpec) string {
 	if spec.Name != nil {
 		return spec.Name.Name
 	}
 
 	name, _ := LastName(ImportPath(spec))
-	name, _, _ = strings.Cut(strings.TrimPrefix(name, "go-"), ".")
+	name, _, _ = strings.Cut(name, ".")
 
-	return name
+	return strings.TrimSuffix(strings.TrimPrefix(name, "go-"), "-go")
 }
 
 // LastName returns the last element of an import path, or the one before it when the last is a major

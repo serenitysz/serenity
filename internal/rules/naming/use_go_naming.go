@@ -20,8 +20,8 @@ func UseGoNaming(allow []string, initialisms Initialisms) rules.Check {
 			return
 		}
 
-		if should := initialisms.goName(name); should != name && !allowed.Match(name) {
-			runner.Report(node.Pos(), rules.Issue{ArgStr1: rules.PackContext2(name, should)})
+		if initialisms.goName(name) != name && !allowed.Match(name) {
+			runner.Report(node.Pos(), rules.Issue{ArgStr1: rules.PackContext2(name, initialisms.better(runner, name))})
 		}
 	}
 }
@@ -34,7 +34,7 @@ func UseInitialisms(initialisms Initialisms) rules.Check {
 			return
 		}
 
-		runner.Report(node.Pos(), rules.Issue{ArgStr1: rules.PackContext2(name, initialisms.goName(name))})
+		runner.Report(node.Pos(), rules.Issue{ArgStr1: rules.PackContext2(name, initialisms.better(runner, name))})
 	}
 }
 

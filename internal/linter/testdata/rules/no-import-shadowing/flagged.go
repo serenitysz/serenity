@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml"
+	"github.com/openai/openai-go/v3"
 	toml "github.com/pelletier/go-toml/v2"
 	"gopkg.in/ini.v1"
 )
@@ -68,6 +69,8 @@ func statements(found chan string, value any) {
 	for io := 0; io < 3; io++ { // want `"io" hides the import of "io"; use another name`
 	}
 }
+
+func connect(openai *openai.Client) {} // want `"openai" hides the import of "github.com/openai/openai-go/v3"; use another name`
 
 // Each scope has its own variable, but the others only get another value.
 

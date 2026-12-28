@@ -82,6 +82,30 @@ func ReadLine() string { return "" }
 // Deprecated: it has another name now.
 func Readline() string { return ReadLine() }
 
+// ReadBytes is the old name, and the new one comes after it.
+//
+// Deprecated: use Readbytes.
+func ReadBytes() []byte { return Readbytes() }
+
+func Readbytes() []byte { return nil }
+
+// OpenDir is deprecated in favour of Opendir, which is in another file.
+func (f *file) OpenDir() {}
+
+type options struct {
+	UserID int // Deprecated: use UserId.
+	UserId int
+
+	// MaxSize is what Maxsize was called.
+	//
+	// Deprecated: use Maxsize.
+	MaxSize int
+	Maxsize int
+
+	Minsize int
+	MinSize int // DEPRECATED: use Minsize.
+}
+
 func über() {}
 
 func Über() {}

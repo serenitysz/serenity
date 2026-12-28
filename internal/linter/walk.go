@@ -102,12 +102,24 @@ func (w *walker) names(list []*ast.Ident) {
 	}
 }
 
-// defined visits the name that a := or a range declares. Anything else there does not compile.
+// defined visits a name on the left side of a := or a range. Anything else there does not compile.
+//
+// A := does not declare the names that its block has already, so what the rules say of one of these is dropped.
+// They run first since few names have an issue, and to know if a name is declared takes a search.
 func (w *walker) defined(expr ast.Expr) {
-	if id, ok := expr.(*ast.Ident); ok {
-		w.name(id)
-	} else {
+	id, ok := expr.(*ast.Ident)
+	if !ok {
 		w.expr(expr)
+		return
+	}
+
+	issues := w.runner.Issues
+	before := len(*issues)
+
+	w.name(id)
+
+	if len(*issues) > before && scope.Reassigns(w.stack, id) {
+		*issues = (*issues)[:before]
 	}
 }
 

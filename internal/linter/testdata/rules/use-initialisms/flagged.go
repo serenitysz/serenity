@@ -22,3 +22,14 @@ const (
 	isUtf8   = 2 // want `name "isUtf8" should be "isUTF8"`
 	Url2     = 3 // want `name "Url2" should be "URL2"`
 )
+
+// What only a function sees starts in lower case.
+func find(UserId int) (Url string) { // want `name "UserId" should be "userID"` `name "Url" should be "url"`
+	HttpUrl, first := "", 1 // want `name "HttpUrl" should be "httpURL"`
+	HttpUrl, second := "", 2
+	UserId, third := 3, 4
+
+	println(HttpUrl, UserId, first, second, third)
+
+	return Url
+}

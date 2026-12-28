@@ -33,8 +33,8 @@ func TestScopeAgreesWithTheTypeChecker(t *testing.T) {
 		o.checkPackage(library, fmt.Sprintf("random/%d", seed), map[string]string{"a.go": src})
 	}
 
-	for _, path := range sampled(packagesOfRealCode(library)) {
-		o.checkPackage(library, path, library.Sources(t, path))
+	for _, name := range sampled(packagesOfRealCode(library)) {
+		o.checkPackage(library, name, library.Sources(t, name))
 	}
 
 	for _, question := range []string{"Find", "Is", "Uses", "Of", "Underlying", "Basic", "LockOf"} {

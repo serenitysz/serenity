@@ -123,7 +123,7 @@ func ruleFixtures(tb testing.TB, path, src string) []*ruleFixture {
 	}
 
 	visits, recording := recordingRules()
-	runner := rules.Runner{File: file, Src: []byte(src), Fset: fset}
+	runner := rules.Runner{File: file, Src: []byte(src), Fset: fset, Issues: new([]rules.Issue)}
 	l.runFile(&runner, runner.File, recording)
 
 	runner.ConstCandidates, _ = fileCandidates(&runner)

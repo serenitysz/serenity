@@ -34,6 +34,7 @@ func TestImportName(t *testing.T) {
 		"fmt": "fmt", "net/http": "http", "math/rand/v2": "rand", "a.b/yaml": "yaml", "a.b/yaml/v2": "yaml", "a.b/yaml/v10": "yaml",
 		"a.b/yaml.v3": "yaml", "a.b/go-yaml": "yaml", "a.b/go-yaml/v4": "yaml", "a.b/c-d": "c-d", "a.b/yaml/v1": "v1", "a.b/yaml/v2beta1": "v2beta1",
 		"v2": "v2", "a.b/v": "v", "a.b/yaml/": "", "": "", "a.b/go-": "",
+		"a.b/openai-go": "openai", "a.b/openai-go/v3": "openai", "a.b/nats.go": "nats", "a.b/go": "go", "a.b/go-go": "go", "a.b/-go": "",
 	} {
 		spec := &ast.ImportSpec{Path: &ast.BasicLit{Value: strconv.Quote(path)}}
 		if got := ImportName(spec); got != want {
