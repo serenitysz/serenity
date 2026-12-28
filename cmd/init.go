@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 
 	"github.com/serenitysz/serenity/internal/config"
@@ -86,34 +85,11 @@ func (o *initOptions) create() error {
 		return exception.WithHint(exception.CommandError("unknown preset %q", o.preset), suggest.Hint(o.preset, presets...))
 	}
 
-	if err := config.CheckFormat(o.output); err != nil {
+	if err := config.Create(o.output, config.New(o.preset), o.force); err != nil {
 		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
-	if exists, err := config.Exists(o.output); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
-	} else if exists && !o.force {
-		return exception.WithHint(exception.CommandError("%s already exists", o.output), "add --force to overwrite it")
-	}
-
-	if other, err := config.OtherInDir(o.output); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
-	} else if other != "" {
-		return exception.WithHint(
-			exception.CommandError("there is already a config, %s, and a folder can only have one", other), "delete it first",
-		)
-	}
-
-	if err := config.Create(o.output, o.preset); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
-	}
-
-	flag := ""
-	if filepath.Dir(o.output) != "." || !config.IsConfigFile(o.output) {
-		flag = " -c " + o.output // no search from here finds it
-	}
-
-	s := render.Stdout
+	s, flag := render.Stdout, config.Flag(o.output)
 	s.Done("created %s with the preset %s", o.output, s.Paint(o.preset, render.Bold))
 	fmt.Fprintln(s)
 	s.Command("check", "serenity check"+flag+" ./...")

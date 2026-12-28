@@ -2,6 +2,7 @@ package linter
 
 import (
 	"cmp"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -713,6 +714,26 @@ func (l *Linter) skipsDir(dir string) bool {
 	segments := strings.Split(rules.RelPath(l.Config.Root, dir), "/")
 
 	return slices.ContainsFunc(l.exclude, func(g rules.Glob) bool { return g.MatchDir(segments) })
+}
+
+// GoFiles returns the Go files below dir, those of other modules too, but the ones that no run reads.
+func GoFiles(dir string) (files []string) {
+	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case err != nil || path == dir:
+			return nil // what cannot be read has no files to check
+		case entry.IsDir():
+			if skipDir(entry.Name()) {
+				return filepath.SkipDir
+			}
+		case strings.HasSuffix(path, ".go") && !ignoredByGo(entry.Name()):
+			files = append(files, path)
+		}
+
+		return nil
+	})
+
+	return files
 }
 
 // skipDir reports whether walking a directory tree leaves out the directory name, as the go

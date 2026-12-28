@@ -106,6 +106,9 @@ go build -o serenity .
 # Create serenity.json with the recommended preset.
 serenity init
 
+# Or create it from a config of Revive or golangci-lint.
+serenity migrate
+
 # Check the current module.
 serenity check ./...
 
@@ -156,12 +159,16 @@ serenity config internal/api/handler.go
     <td>Create <code>serenity.json</code>. <code>--preset</code> picks <code>recommended</code> (the default), <code>strict</code> or <code>none</code>, <code>-o</code> another file, <code>--force</code> overwrites it, and <code>-i</code> asks for each.</td>
   </tr>
   <tr>
+    <td><code>serenity migrate [linter]</code></td>
+    <td>Create <code>serenity.json</code> from the config of <code>revive</code> or <code>golangci</code>, and say what is not the same. See <a href="#migrate">From Revive or golangci-lint</a>.</td>
+  </tr>
+  <tr>
     <td><code>serenity config [file]</code></td>
     <td>Show every setting and rule that applies, and where it comes from: for the project, or for one file. <code>-f json</code> prints a <code>serenity.json</code> that says the same.</td>
   </tr>
   <tr>
     <td><code>serenity explain [rule...]</code></td>
-    <td>Say what a rule does, how to set it and how to ignore it. Without a rule it lists all of them. Add <code>-f json</code> for scripts and agents.</td>
+    <td>Say what a rule does, how to set it and how to ignore it. It also takes the name of a rule of Revive or golangci-lint. Without a rule it lists all of them. Add <code>-f json</code> for scripts and agents.</td>
   </tr>
   <tr>
     <td><code>serenity schema</code></td>
@@ -271,6 +278,75 @@ serenity config internal/api/handler.go
     <td>Use at most <code>n</code> threads instead of one for each CPU.</td>
   </tr>
 </table>
+
+<h3 id="migrate">From Revive or golangci-lint</h3>
+
+<p>
+  <code>serenity migrate</code> reads the <code>revive.toml</code> or the
+  <code>.golangci.yml</code> of a project, of version 1 or 2, and creates a config that
+  turns on what that one does, with the same limits and for the same files. It says
+  what is not the same here and which rules only the other linter has, and it leaves
+  the other config as it is.
+</p>
+
+</div>
+
+```sh
+# Create serenity.json, or only say what it would have.
+serenity migrate
+serenity migrate --dry-run
+
+# And turn on the rules that most projects want.
+serenity migrate --preset recommended
+
+# The rule here that does what one of another linter does.
+serenity explain argument-limit
+```
+
+<div align="center">
+
+<table align="center">
+  <tr>
+    <th>Flag</th>
+    <th>Description</th>
+  </tr>
+  <tr>
+    <td><code>--path file</code></td>
+    <td>Config to read. Without it, that is the one in the current folder, or in the closest one above it of the repository.</td>
+  </tr>
+  <tr>
+    <td><code>-o, --output file</code></td>
+    <td>File to create, next to the other config by default, or <code>-</code> to print it.</td>
+  </tr>
+  <tr>
+    <td><code>--preset name</code></td>
+    <td>Rules to add the migrated ones to: <code>none</code> (default), <code>recommended</code> or <code>strict</code>. What the other config turns off by its name stays off.</td>
+  </tr>
+  <tr>
+    <td><code>--similar</code></td>
+    <td>Also turn on the rules that only do something close to <code>wrapcheck</code>, <code>prealloc</code> and the check <code>unnamedResult</code> of <code>gocritic</code>.</td>
+  </tr>
+  <tr>
+    <td><code>--dry-run</code></td>
+    <td>Only say what it would do.</td>
+  </tr>
+  <tr>
+    <td><code>--force</code></td>
+    <td>Overwrite the file if there is one.</td>
+  </tr>
+  <tr>
+    <td><code>-f json</code></td>
+    <td>Print the config and the report as one JSON document, for scripts and agents.</td>
+  </tr>
+</table>
+
+<p>
+  Some limits have another number and give the same result: the 60 lines of
+  <code>funlen</code> are <code>62</code> here, as Serenity also counts the first and the
+  last line of a function. Excluded paths are regular expressions there and
+  <code>.gitignore</code>-style patterns here, so each one is only taken over when it
+  matches the same files of your project.
+</p>
 
 <h3 id="changed">Only new issues</h3>
 

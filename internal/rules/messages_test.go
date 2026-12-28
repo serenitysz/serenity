@@ -3,6 +3,7 @@ package rules
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -92,6 +93,29 @@ func TestReadmeHasEveryRule(t *testing.T) {
 	for _, name := range LintRules() {
 		if !strings.Contains(string(readme), "<td><code>"+name+"</code></td>") {
 			t.Errorf("the rules table of README.md does not have %s", name)
+		}
+	}
+}
+
+// Each rule of another linter has only one that takes its place, by its whole name or the last word.
+func TestReplacing(t *testing.T) {
+	t.Parallel()
+
+	for i := range registry {
+		meta := &registry[i]
+
+		for i, other := range slices.Concat(meta.Same, meta.Similar) {
+			for _, name := range []string{other, strings.ToUpper(other), other[strings.LastIndexByte(other, ' ')+1:]} {
+				if rule, same := Replacing(name); rule != meta || same != (i < len(meta.Same)) {
+					t.Errorf("%s of %s: got %+v, %t", name, meta.Name, rule, same)
+				}
+			}
+		}
+	}
+
+	for _, name := range []string{"", "revive", "staticcheck", "gosec", "max-params"} {
+		if rule, _ := Replacing(name); rule != nil {
+			t.Errorf("%q: got %s", name, rule.Name)
 		}
 	}
 }
