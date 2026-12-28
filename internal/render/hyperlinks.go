@@ -16,14 +16,10 @@ const (
 // HyperlinksEnv turns hyperlinks on with 1 and off with 0, whatever the terminal is.
 const HyperlinksEnv = "SERENITY_HYPERLINKS"
 
-// Link returns text as a hyperlink when f shows them, and the URL when it does not.
-func Link(f *os.File, text, url string) string {
+// showsLinks reports whether to print hyperlinks, to a terminal or not.
+func showsLinks(terminal bool) bool {
 	override := os.Getenv(HyperlinksEnv)
-	if override != "1" && (override == "0" || !IsTerminal(f) || !SupportsHyperlinks(os.Getenv)) {
-		return url
-	}
-
-	return LinkStart + url + LinkEnd + text + LinkClose
+	return override == "1" || override != "0" && terminal && SupportsHyperlinks(os.Getenv)
 }
 
 // SupportsHyperlinks reports whether the terminal that getenv describes shows OSC 8 hyperlinks.

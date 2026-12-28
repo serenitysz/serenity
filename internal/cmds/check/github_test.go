@@ -12,12 +12,22 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// The tests run as on the computer of a person, also in CI. Those of GitHub Actions ask for it.
+// The tests run as on the computer of a person, also in CI, but without the cache of that person. Those
+// of GitHub Actions ask for it.
 func TestMain(m *testing.M) {
 	_ = os.Unsetenv("GITHUB_ACTIONS")
 	_ = os.Unsetenv(summaryEnv)
 
-	os.Exit(m.Run())
+	cache, err := os.MkdirTemp("", "serenity-cache")
+	if err != nil {
+		panic(err)
+	}
+
+	_ = os.Setenv("SERENITY_CACHE_DIR", cache)
+	code := m.Run()
+	_ = os.RemoveAll(cache)
+
+	os.Exit(code)
 }
 
 // onGitHub runs the test as a step of a workflow, and returns the root of the repository and the
@@ -148,7 +158,7 @@ func TestGitHubKeepsTheLimitOfTheProject(t *testing.T) {
 	writeFile(t, filepath.Join(root, "a.go"), manyIssues(25))
 	writeFile(t, filepath.Join(root, "serenity.json"), strings.TrimSuffix(magicConfig, "}")+`,"issues":{"max":3}}`)
 
-	want := "3 issues found (3 warnings)\nStopped at the limit of 3. Use --max-issues 0 to see all."
+	want := "3 issues found (3 warnings)"
 
 	_, stderr, err := runCheck(t, root, &CheckOptions{})
 	if got := strings.Count(stderr, "Hint:"); got != 3 || err == nil || err.Error() != want {

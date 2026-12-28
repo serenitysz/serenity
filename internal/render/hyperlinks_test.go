@@ -1,8 +1,7 @@
 package render
 
 import (
-	"os"
-	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -61,23 +60,27 @@ func TestSupportsHyperlinks(t *testing.T) {
 }
 
 func TestLink(t *testing.T) {
-	file, err := os.Create(filepath.Join(t.TempDir(), "out"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-
 	const url = "https://example.com"
 
-	t.Setenv(HyperlinksEnv, "")
+	t.Setenv("FORCE_COLOR", "0")
 
-	if got := Link(file, "text", url); got != url {
-		t.Errorf("in a file: got %q", got)
-	}
+	for env, want := range map[string]string{
+		"":  "  page     " + url + "\n",
+		"1": "  page     " + LinkStart + url + LinkEnd + "text" + LinkClose + "\n",
+	} {
+		t.Setenv(HyperlinksEnv, env)
 
-	t.Setenv(HyperlinksEnv, "1")
+		var out strings.Builder
 
-	if got := Link(file, "text", url); got != "\x1b]8;;"+url+"\x1b\\text\x1b]8;;\x1b\\" {
-		t.Errorf("turned on: got %q", got)
+		s := ScreenOn(&out, nil)
+		s.Detail("page", "text", url, "")
+
+		if got := out.String(); got != want || s.colors {
+			t.Errorf("%s=%s: got %q, with colors: %v", HyperlinksEnv, env, got, s.colors)
+		}
+
+		if got := s.Link("text", url); (got == "text") != (env == "") {
+			t.Errorf("%s=%s: got the link %q", HyperlinksEnv, env, got)
+		}
 	}
 }

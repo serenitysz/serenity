@@ -9,8 +9,10 @@ import (
 var colorEnabled = detectColor(os.Getenv("FORCE_COLOR"), os.Getenv("NO_COLOR"), IsTerminal(os.Stderr))
 var forceNoColor bool
 
+func forcesColor(force string) bool { return force != "" && force != "0" && force != "false" }
+
 func detectColor(force, noColor string, terminal bool) bool {
-	if force != "" && force != "0" && force != "false" {
+	if forcesColor(force) {
 		return true
 	}
 

@@ -19,9 +19,11 @@ func TestTable(t *testing.T) {
 		{{Text: "long"}, {Text: "2"}, {Text: ""}},
 		{{Text: "x"}, {Text: ""}, {Text: "y"}},
 		{{Text: "z"}, {Text: ""}},
+		{{Text: "w"}, {Text: strings.Repeat("a ", 26) + "b c", Style: upper}},
 	})
 
-	want := "  a heading that is wider than the columns\n  é     <two>  last\n\n  long  2\n  x          y\n  z\n"
+	want := "  a heading that is wider than the columns\n  é     <two>  last\n\n  long  2\n  x          y\n  z\n" +
+		"  w     <" + strings.Repeat("a ", 25) + "a\n        b c>\n"
 	if got := out.String(); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

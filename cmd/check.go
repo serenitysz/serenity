@@ -15,24 +15,23 @@ func NewCheckCmd() *cobra.Command {
 	var threads uint16
 
 	cmd := &cobra.Command{
-		Use:   "check [path...]",
-		Short: "Check code for issues",
-		Long: `Check Go files for issues and optionally fix them.
+		Use:     "check [path...]",
+		Short:   "Find issues, and fix them with --write",
+		GroupID: codeGroup,
+		Long: `Find the issues in Go files, and fix them with --write. Without a path, it checks this folder and
+all that is below it.
 
-Exit codes:
-  0  no issues at or above --fail-on
-  1  issues at or above --fail-on
-  2  usage or configuration error
-  3  internal error`,
+The exit code is 1 when there are issues at or above --fail-on, 2 after an error in the command or in
+the config, and 3 after one inside Serenity.`,
 		Example: `  serenity check ./...
-  serenity check --write ./...
-  serenity check --changed                         # only the issues that this branch adds
-  serenity check --since HEAD                      # only the issues of the work not committed yet
-  serenity check --staged                          # only the issues of the next commit, for a hook
-  serenity check -f json ./...                     # one JSON document for scripts and agents
-  serenity check -f concise ./...                  # one line per issue
-  serenity check -f markdown=report.md ./...       # a table for a comment or a wiki
-  serenity check -f github -f sarif=serenity.sarif # GitHub annotations plus a SARIF file`,
+  serenity check --write ./...       # and apply safe fixes
+  serenity check --changed           # what this branch adds
+  serenity check --since HEAD        # what is not committed
+  serenity check --staged            # what git has staged
+  serenity check -f json             # one JSON document
+  serenity check -f concise          # one line per issue
+  serenity check -f markdown=out.md  # a table in a file
+  serenity check -f sarif=out.sarif  # for code scanning`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if threads > 0 {
 				runtime.GOMAXPROCS(int(threads))
@@ -40,6 +39,7 @@ Exit codes:
 
 			gcpolicy.Tune()
 
+			opts.Again = typed()
 			opts.ConfigPath, _ = cmd.Flags().GetString("config")
 
 			err := check.Run(cmd, args, opts)
@@ -49,32 +49,34 @@ Exit codes:
 		},
 	}
 
-	cmd.Flags().Uint16Var(&threads, "threads", 0, "Threads to use at most (default one for each CPU)")
 	addCheckFlags(cmd.Flags(), opts)
+	cmd.Flags().Uint16Var(&threads, "threads", 0, "Use at most `n` threads (default one for each CPU)")
 
 	return cmd
 }
 
 func addCheckFlags(flags *pflag.FlagSet, opts *check.CheckOptions) {
-	flags.Int("max-issues", 0,
-		"Most issues to report, 0 for no limit (default 20, all in GitHub Actions, or issues.max)")
+	flags.SortFlags = false
+
+	flags.BoolVarP(&opts.Write, "write", "w", false, "Apply the safe fixes")
+	flags.BoolVarP(&opts.Unsafe, "unsafe", "u", false, "With --write, apply the unsafe fixes too")
 	flags.BoolVar(&opts.Changed, "changed", false,
-		"Report only the issues that this branch adds, compared with the default one of origin or git.base")
+		"Only the issues that this branch adds, compared with git.base or the default branch of origin")
 	flags.StringVar(&opts.Since, "since", "",
-		"Same as --changed, compared with another branch or commit, such as origin/develop or HEAD")
+		"The same, compared with a `ref`: another branch or a commit, such as origin/develop or HEAD")
 	flags.BoolVar(&opts.Staged, "staged", false,
-		"Report only the issues that the next commit adds: it checks what git has staged, and not the files")
-	flags.BoolVarP(&opts.Unsafe, "unsafe", "u", false, "Apply unsafe fixes (requires --write)")
-	flags.BoolVarP(&opts.Write, "write", "w", false, "Write changes to files")
-	flags.Int64VarP(&opts.MaxFileSize, "max-file-size", "m", 0,
-		"Skip files with more bytes, 0 for no limit (default 0, or files.maxSize)")
+		"Only the issues that the next commit adds: it checks what git has staged, and not the files")
 	flags.StringArrayVarP(&opts.Formats, "format", "f", nil,
-		"Output format: pretty (default, stderr), concise, json, sarif, github or markdown (stdout).\n"+
-			"Add =<file> to write to a file. Repeat to emit several, e.g. -f github -f sarif=serenity.sarif.\n"+
-			"Falls back to $SERENITY_FORMAT (comma-separated). In GitHub Actions, the default also\n"+
-			"annotates the lines and adds a table to the page of the run")
+		"Output `format`: pretty (default, stderr), concise, json, sarif, github or markdown (stdout). "+
+			"Add =<file> to write to a file, and repeat it for several. "+
+			"Without it, those of $SERENITY_FORMAT, with commas. "+
+			"In GitHub Actions, the default also annotates the lines and adds a table to the page of the run")
 	flags.StringVar(&opts.FailOn, "fail-on", "",
-		"Lowest severity that exits with 1: error, warn, info or never (default warn, or issues.failOn)")
+		"Lowest `severity` that exits with 1: error, warn, info or never (default warn, or issues.failOn)")
+	flags.Int("max-issues", 0,
+		"Stop after `n` issues, 0 for no limit (default 20, none in GitHub Actions, or issues.max)")
+	flags.Int64VarP(&opts.MaxFileSize, "max-file-size", "m", 0,
+		"Skip files with more than `n` bytes, 0 for no limit (default 0, or files.maxSize)")
 }
 
 func init() {

@@ -1,46 +1,78 @@
 package check
 
 import (
-	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/serenitysz/serenity/internal/changes"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-func TestIssueSummaryErrIncludesAllSeverityCounts(t *testing.T) {
+// The summary says what the run found, and which command does more.
+func TestFooter(t *testing.T) {
 	t.Parallel()
 
-	summary := testReport(2, 1, 3)
-	summary.fixables = 2
+	for _, c := range []struct {
+		again, want string
+		report      report
+	}{
+		{
+			"serenity check", "fail  1 issue found (1 warning)\n",
+			report{counts: counts{total: 1, warnings: 1, failing: 1}},
+		},
+		{
+			"serenity check ./...", "fail  6 issues found (2 errors, 1 warning, and 3 info\n      diagnostics)\n\n" +
+				"  fix      serenity check ./... --write • 2 issues\n",
+			report{counts: counts{total: 6, errors: 2, warnings: 1, infos: 3, failing: 3, fixables: 2}},
+		},
+		{
+			"serenity check", "fail  3 issues found (3 warnings)\n\n" +
+				"  fix      serenity check --write • 1 issue\n  unsafe   serenity check --write --unsafe • 2 more\n",
+			report{counts: counts{total: 3, warnings: 3, failing: 3, fixables: 1, unsafeFixables: 2}},
+		},
+		{
+			"serenity check -w", "fail  3 issues found (3 warnings), 2 fixed\n\n  unsafe   serenity check -w --unsafe • 1 issue\n",
+			report{writeMode: true, counts: counts{total: 3, warnings: 3, failing: 1, fixed: 2, unsafeFixables: 1}},
+		},
+		{
+			"serenity check -w", "done  2 issues found (2 warnings), 2 fixed\n",
+			report{writeMode: true, counts: counts{total: 2, warnings: 2, fixed: 2}},
+		},
+		{
+			"serenity check --max-issues 1 a.go", "warn  1 issue found (1 info diagnostic)\n\n" +
+				"  all      serenity check a.go --max-issues 0 • stopped at 1\n",
+			report{limitReached: true, suppressed: 6, counts: counts{total: 1, infos: 1}},
+		},
+		{
+			"serenity check", "warn  1 issue found (1 info diagnostic; 6 suppressed)\n",
+			report{suppressed: 6, counts: counts{total: 1, infos: 1}},
+		},
+		{
+			"serenity check --staged", "fail  1 new issue found in staged files (1 warning)\n\n" +
+				"  fix      serenity check --since HEAD --write • 1 issue\n",
+			report{changes: &changes.Set{Staged: true}, counts: counts{total: 1, warnings: 1, failing: 1, fixables: 1}},
+		},
+	} {
+		var out strings.Builder
 
-	err := summary.result(false)
-	if !errors.Is(err, exception.ErrIssues) {
-		t.Fatalf("expected command error, got %v", err)
-	}
+		c.report.again = c.again
 
-	if got := exception.Message(err); got != "6 issues found (2 errors, 1 warning, and 3 info diagnostics), 2 issues are fixable. Use --write to apply automatic fixes." {
-		t.Fatalf("unexpected summary message: %q", got)
-	}
-}
+		if err := c.report.result(false); err == nil {
+			c.report.writeFooter(render.ScreenOn(&out, nil))
+		} else if exception.Write(&out, err, false); !errors.Is(err, exception.ErrIssues) {
+			t.Errorf("%s: got the error %v", c.again, err)
+		}
 
-func TestIssueSummaryErrHandlesWarningsOnly(t *testing.T) {
-	t.Parallel()
+		exception.Write(&out, c.report.result(true), false) // of a machine format: quiet
 
-	summary := testReport(0, 1, 0)
-
-	err := summary.result(false)
-	if !errors.Is(err, exception.ErrIssues) {
-		t.Fatalf("expected command error, got %v", err)
-	}
-
-	if got := exception.Message(err); got != "1 issue found (1 warning)" {
-		t.Fatalf("unexpected warnings-only summary: %q", got)
+		if got := out.String(); got != c.want {
+			t.Errorf("got\n%s\nwant\n%s", got, c.want)
+		}
 	}
 }
 
@@ -147,45 +179,6 @@ func TestIssueRendererHighlightsLongLineOverflow(t *testing.T) {
 	if !strings.Contains(got, "…") {
 		t.Fatalf("expected cropped long line to include ellipsis, got %q", got)
 	}
-}
-
-func TestSummaryErrorWritesFooterWithoutCommandPrefix(t *testing.T) {
-	summary := testReport(1, 0, 0)
-	summary.fixables = 1
-
-	err := summary.result(false)
-
-	var buf bytes.Buffer
-
-	render.SetNoColor(true)
-	defer render.SetNoColor(false)
-
-	exception.Write(&buf, err, true)
-
-	if got := buf.String(); got != "1 issue found (1 error), 1 issue is fixable. Use --write to apply automatic fixes.\n" {
-		t.Fatalf("unexpected summary rendering: %q", got)
-	}
-}
-
-func TestSummaryErrorMentionsUnsafeFixes(t *testing.T) {
-	summary := testReport(0, 1, 0)
-	summary.unsafeFixables = 1
-
-	err := summary.result(false)
-	if !errors.Is(err, exception.ErrIssues) {
-		t.Fatalf("expected command error, got %v", err)
-	}
-
-	if got := exception.Message(err); got != "1 issue found (1 warning), 1 issue requires --write --unsafe to apply automatic fixes" {
-		t.Fatalf("unexpected unsafe summary message: %q", got)
-	}
-}
-
-// testReport builds a report of errors, warnings and infos unfixed issues.
-func testReport(errs, warnings, infos int) *report {
-	return &report{counts: counts{
-		total: errs + warnings + infos, errors: errs, warnings: warnings, infos: infos, failing: errs + warnings + infos,
-	}}
 }
 
 func TestJoinSummaryPartsReadsAsAnEnglishList(t *testing.T) {

@@ -87,7 +87,7 @@ func TestChanged_Output(t *testing.T) {
 	r.Commit(nil)
 
 	stdout, stderr, err := checkArgs(t, r.Dir, "--since", "HEAD", "-f", "pretty", "-f", "markdown")
-	if err != nil || stderr != "No changed Go files to check since HEAD\n" || stdout != "### Serenity found no new issues since HEAD\n\n" {
+	if err != nil || stderr != "info  no changed Go files to check since HEAD\n" || stdout != "### Serenity found no new issues since HEAD\n\n" {
 		t.Errorf("nothing changed: got %q, %q and %v", stdout, stderr, err)
 	}
 
@@ -95,7 +95,7 @@ func TestChanged_Output(t *testing.T) {
 
 	head := r.Git("rev-parse", "HEAD")
 	for _, since := range []string{"HEAD", head, head[:6]} {
-		want := "No new issues in 1 changed file since " + since[:min(len(since), 7)] + "\n"
+		want := "done  no new issues in 1 changed file since " + since[:min(len(since), 7)] + "\n"
 		if _, stderr, err = checkArgs(t, r.Dir, "--since", since); err != nil || stderr != want {
 			t.Errorf("since %s: got %q and %v", since, stderr, err)
 		}
@@ -118,7 +118,7 @@ func TestStaged_Output(t *testing.T) {
 
 	r.Write(map[string]string{"b.go": manyIssues(2)})
 
-	if _, stderr, err := checkArgs(t, r.Dir, "--staged"); err != nil || stderr != "No staged Go files to check\n" {
+	if _, stderr, err := checkArgs(t, r.Dir, "--staged"); err != nil || stderr != "info  no staged Go files to check\n" {
 		t.Errorf("nothing staged: got %q and %v", stderr, err)
 	}
 
@@ -141,7 +141,7 @@ func TestStaged_Output(t *testing.T) {
 		}
 
 		want := map[string]string{"0": "2 new issues found in staged files (2 warnings)", "1": "1 new issue found in staged files (1 warning)"}[limit]
-		if exception.ExitCode(err) != exception.ExitIssues || !strings.HasPrefix(err.Error(), want) {
+		if exception.ExitCode(err) != exception.ExitIssues || err.Error() != want {
 			t.Errorf("limit %s: got the error %v, want %q", limit, err, want)
 		}
 
@@ -161,7 +161,7 @@ func TestStaged_Output(t *testing.T) {
 	r.Write(map[string]string{"b.go": "package p\n"})
 	r.Git("add", "b.go")
 
-	if _, stderr, err := checkArgs(t, r.Dir, "--staged"); err != nil || stderr != "No new issues in 1 staged file\n" {
+	if _, stderr, err := checkArgs(t, r.Dir, "--staged"); err != nil || stderr != "done  no new issues in 1 staged file\n" {
 		t.Errorf("without new issues: got %q and %v", stderr, err)
 	}
 
@@ -173,12 +173,12 @@ func TestStaged_Output(t *testing.T) {
 	})
 	r.Git("add", "b.go")
 
-	_, _, err := checkArgs(t, r.Dir, "--staged")
-	if want := "1 issue is fixable. Use --write --since HEAD to apply automatic fixes."; err == nil || !strings.HasSuffix(err.Error(), want) {
-		t.Errorf("got %v, want %q", err, want)
+	page, _, _ := checkArgs(t, r.Dir, "--staged", "-f", "markdown")
+	if want := "\n1 issue is fixable. Use --write --since HEAD to apply automatic fixes.\n"; !strings.Contains(page, want) {
+		t.Errorf("got\n%s\nwant %q", page, want)
 	}
 
-	if _, _, err = checkArgs(t, r.Dir, "--write", "--since", "HEAD"); err != nil {
+	if _, _, err := checkArgs(t, r.Dir, "--write", "--since", "HEAD"); err != nil {
 		t.Errorf("with the fix: got %v", err)
 	}
 }

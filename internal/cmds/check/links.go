@@ -42,15 +42,9 @@ func resolveLinks(outs []*output) error {
 		)
 	}
 
-	style, err := resolveLinkStyle(os.Getenv)
+	style, err := newLinkStyle()
 	if err != nil || override == "0" {
 		return err // @serenity-ignore no-unwrapped-errors: built by the exception constructors
-	}
-
-	if style.hostname && runtime.GOOS != "windows" {
-		// Without a name, the link is to this machine.
-		host, _ := os.Hostname()
-		style.prefix = string(appendURIPath([]byte(style.prefix), host))
 	}
 
 	for _, o := range outs {
@@ -65,6 +59,33 @@ func resolveLinks(outs []*output) error {
 	}
 
 	return nil
+}
+
+// FileLinks returns a function that links a text to a position in a file, if the screen shows links. A
+// mistake in a variable, which serenity check tells, leaves the text as it is.
+func FileLinks(s render.Screen) func(text, path string, line, column int) string {
+	var l links
+
+	if s.ShowsLinks() {
+		l.style, _ = newLinkStyle()
+		l.base, _ = os.Getwd()
+	}
+
+	return func(text, path string, line, column int) string {
+		return string(l.close(append(l.openPath(nil, path, line, column), text...)))
+	}
+}
+
+func newLinkStyle() (*linkStyle, error) {
+	style, err := resolveLinkStyle(os.Getenv)
+
+	if err == nil && style.hostname && runtime.GOOS != "windows" {
+		// Without a name, the link is to this machine.
+		host, _ := os.Hostname()
+		style.prefix = string(appendURIPath([]byte(style.prefix), host))
+	}
+
+	return style, err
 }
 
 func resolveLinkStyle(getenv func(string) string) (*linkStyle, error) {

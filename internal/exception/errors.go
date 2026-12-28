@@ -175,7 +175,7 @@ func Write(w io.Writer, err error, noColor bool) {
 	_, _ = fmt.Fprintf(w, "%s %s\n", render.Paint(label, color, noColor), Message(err))
 
 	if hint := Hint(err); hint != "" {
-		_, _ = fmt.Fprintf(w, "%s %s\n", render.Paint("hint:", render.Gray, noColor), hint)
+		_, _ = fmt.Fprintf(w, "%s %s\n", render.Paint("hint:", render.Gray, noColor), render.Wrap(hint, "      "))
 	}
 }
 

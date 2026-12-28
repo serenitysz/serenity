@@ -12,6 +12,8 @@ type CheckOptions struct {
 	Changed bool
 	Since   string
 	Staged  bool
+	// Again is the command that was typed, for the ones that the summary proposes.
+	Again string
 	// ForPeople is set by Run when the only output is the pretty one, on the terminal.
 	ForPeople bool
 }

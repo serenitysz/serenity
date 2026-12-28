@@ -22,8 +22,9 @@ func newInitCmd() *cobra.Command {
 	var opts initOptions
 
 	cmd := &cobra.Command{
-		Use:   "init",
-		Short: "Create a config file",
+		Use:     "init",
+		Short:   "Create a config file",
+		GroupID: configGroup,
 		Long: `Create a config file, with the rules of a preset:
 
   recommended  what most projects want
@@ -45,8 +46,9 @@ func newInitCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&opts.preset, "preset", config.Recommended, "Rules to start from: recommended, strict or none")
-	cmd.Flags().StringVarP(&opts.output, "output", "o", "serenity.json", "File to create")
+	cmd.Flags().StringVar(&opts.preset, "preset", config.Recommended,
+		"Start from the rules of a `preset`: recommended (default), strict or none")
+	cmd.Flags().StringVarP(&opts.output, "output", "o", "serenity.json", "Create this `file` (default serenity.json)")
 	cmd.Flags().BoolVar(&opts.force, "force", false, "Overwrite the file if there is one")
 	cmd.Flags().BoolVarP(&opts.interactive, "interactive", "i", false, "Ask for the file and the preset")
 

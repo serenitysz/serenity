@@ -88,9 +88,11 @@ func TestWriteIncludesHint(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	Write(&buf, WithHint(ConfigError("config file %q does not exist", "x.json"), "run serenity init"), true)
+	err := ConfigError("config file %q does not exist", "x.json")
+	Write(&buf, WithHint(err, "run serenity init to create one, or drop --config to use the recommended preset"), true)
 
-	want := "config error: config file \"x.json\" does not exist\nhint: run serenity init\n"
+	want := "config error: config file \"x.json\" does not exist\n" +
+		"hint: run serenity init to create one, or drop --config to\n      use the recommended preset\n"
 	if got := buf.String(); got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
