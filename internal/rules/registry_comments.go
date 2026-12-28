@@ -42,7 +42,7 @@ func Longest(words []string) int`,
 		Name:    "use-package-comments",
 		Summary: "Say what a package is for in a comment on its package clause, in one of its files.",
 		Message: "{package %a has no comment; say what it is for" +
-			"|comment on package %a is detached; drop the blank lines before the package clause" +
+			"|comment on package %a is detached; put it right above the package clause" +
 			"|comment on package %a should start with \"Package %a\"}",
 		Preset:   All,
 		Comments: true,

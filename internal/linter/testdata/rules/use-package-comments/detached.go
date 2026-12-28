@@ -4,4 +4,4 @@
 
 package sample
 
-// want 5 `comment on package sample is detached; drop the blank lines before the package clause`
+// want 5 `comment on package sample is detached; put it right above the package clause`
