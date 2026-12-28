@@ -3,12 +3,13 @@
 
     python3 bench/compare.py [--rounds 10] [--threads 4] [--suite all] [--workdir bench/.work]
 
-Two suites, each run on every project:
+Three suites, each run on every project:
 
 - defaults: each tool as it ships: Serenity's recommended preset, Revive's default rules and
   golangci-lint's default linters, which type-check the code. The tools do different work.
-- same-rules: the same seven rules in all three: the Serenity rules that Revive implements, run
-  by Serenity, by Revive, and by golangci-lint through its Revive linter (bench/same-rules/).
+- same-rules: Revive's default rules in all three: golangci-lint has them in its Revive linter,
+  and Serenity has what `serenity migrate` makes of Revive's config (bench/same-rules/).
+- all-rules: the same with every rule that both have and that needs no choice (bench/all-rules/).
 
 Everything that decides the result is pinned, so anyone can run the same benchmark:
 
@@ -35,6 +36,7 @@ import json
 import os
 import platform
 import random
+import re
 import shutil
 import statistics
 import subprocess
@@ -58,12 +60,16 @@ ROOT = os.path.dirname(HERE)
 
 SUITES = {
     "defaults": "each tool's default rules",
-    "same-rules": "the same seven rules in every tool (bench/same-rules/)",
+    "same-rules": "the 23 default rules of Revive in every tool (bench/same-rules/)",
+    "all-rules": "90 rules of Revive in every tool (bench/all-rules/)",
 }
 
 # Variables that would change what a tool does or how its runtime behaves.
 CLEARED = ("GOGC", "GOMEMLIMIT", "GODEBUG", "GOFLAGS", "GOWORK", "GOAMD64", "CGO_ENABLED", "GOOS", "GOARCH")
 CLEARED_PREFIXES = ("SERENITY_", "GOLANGCI_", "REVIVE_")
+
+# The start of an issue. Its text can have line breaks, when it quotes a string of the code.
+ISSUE = re.compile(rb"[^\s:]+\.go:\d+:")
 
 
 def die(msg):
@@ -133,15 +139,15 @@ def prepare(work, env):
 
 def command(suite, tool, binary, cache):
     """A tool with the suite's rules, reporting every issue on one line."""
-    same = os.path.join(HERE, "same-rules")
+    own = suite == "defaults"
     if tool == "serenity":
-        config = os.path.join(same, "serenity.json") if suite == "same-rules" else os.path.join(HERE, "config.json")
+        config = os.path.join(HERE, "config.json" if own else suite + "/serenity.json")
         return [binary, "check", "-c", config, "--max-issues", "0", "--fail-on", "never", "-f", "concise",
                 "./..."], {"SERENITY_CACHE_DIR": cache}
     if tool == "revive":
-        config = ["-config", os.path.join(same, "revive.toml")] if suite == "same-rules" else []
+        config = [] if own else ["-config", os.path.join(HERE, suite, "revive.toml")]
         return [binary, *config, "./..."], {}
-    config = ["-c", os.path.join(same, "golangci.yml")] if suite == "same-rules" else ["--no-config"]
+    config = ["--no-config"] if own else ["-c", os.path.join(HERE, suite, "golangci.yml")]
     return [binary, "run", *config, "--max-issues-per-linter=0", "--max-same-issues=0",
             "--output.text.print-issued-lines=false", "--show-stats=false", "./..."], {"GOLANGCI_LINT_CACHE": cache}
 
@@ -170,7 +176,7 @@ def measure(cmd, env, cwd):
         if code not in (0, 1):
             die(f"{cmd[0]} exited with {code} in {cwd}")
         out.seek(0)
-        issues = sum(1 for line in out if line.strip())
+        issues = sum(1 for line in out if ISSUE.match(line))
 
     rss = usage.ru_maxrss / (1024 * 1024 if sys.platform == "darwin" else 1024)  # bytes on macOS, KiB on Linux
     return {"wall_s": wall, "cpu_s": usage.ru_utime + usage.ru_stime, "rss_mb": rss, "issues": issues}

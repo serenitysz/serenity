@@ -1,14 +1,34 @@
 {
-  "linter": {
-    "preset": "none",
-    "rules": {
-      "max-func-lines": { "severity": "warn", "max": 20 },
-      "max-params": { "severity": "warn", "max": 5 },
-      "no-bare-returns": "warn",
-      "no-defer-in-loop": "warn",
-      "no-dot-imports": "warn",
-      "no-magic-numbers": "warn",
-      "use-context-first": "warn"
-    }
-  }
+	"$schema": "https://serenity-website-amber.vercel.app/schema.json",
+	"linter": {
+		"preset": "none",
+		"rules": {
+			"no-basic-context-keys": "warn",
+			"no-blank-imports": "warn",
+			"no-blank-range-value": "warn",
+			"no-builtin-shadowing": "warn",
+			"no-dot-imports": "warn",
+			"no-duration-unit-suffix": "warn",
+			"no-empty-blocks": "warn",
+			"no-generic-receiver-names": "warn",
+			"no-redundant-var-declarations": "warn",
+			"no-repeated-package-name": "warn",
+			"no-superfluous-else": "warn",
+			"no-unexported-returns": "warn",
+			"no-unreachable-code": "warn",
+			"no-unused-params": "warn",
+			"use-consistent-receiver-names": "warn",
+			"use-context-first": "warn",
+			"use-doc-comment-format": "warn",
+			"use-error-last": "warn",
+			"use-error-naming": "warn",
+			"use-error-string-format": "warn",
+			"use-errorf": "warn",
+			"use-exported-comments": "warn",
+			"use-go-naming": "warn",
+			"use-inc-dec": "warn",
+			"use-initialisms": "warn",
+			"use-package-comments": "warn"
+		}
+	}
 }

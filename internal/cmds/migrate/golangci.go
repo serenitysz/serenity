@@ -1053,6 +1053,8 @@ func (p *plan) leaveOut(rule *golangciExclusion) {
 		case all && rule.Source == "" && rule.PathExcept == "":
 			if rule.Path == "" {
 				p.off[it.rule] = true
+				p.notes = slices.DeleteFunc(p.notes, func(n note) bool { return n.About == it.from })
+
 				continue
 			}
 

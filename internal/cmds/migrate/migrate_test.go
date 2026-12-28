@@ -111,7 +111,7 @@ func TestReviveRules(t *testing.T) {
 		{"defer", `arguments = [["method-call"]]`, "", "its method-call check is not here"},
 		{"dot-imports", ``, `{"no-dot-imports":"warn"}`, ""},
 		{"dot-imports", `arguments = [{ allowed-packages = ["github.com/onsi/gomega"] }]`, `{"no-dot-imports":{"severity":"warn","allow":["github.com/onsi/gomega"]}}`, ""},
-		{"empty-block", ``, `{"no-empty-blocks":"warn"}`, ""},
+		{"empty-block", ``, `{"no-empty-blocks":"warn"}`, "a block with a comment in it is fine here"},
 		{"error-strings", ``, `{"use-error-string-format":"warn"}`, "here it also finds a capital letter at the start"},
 		{"error-strings", `arguments = ["fail.New"]`, `{"use-error-string-format":{"severity":"warn","functions":["fail.New"]}}`, "here it also finds a capital letter at the start"},
 		{"get-return", ``, `{"use-getter-return":"warn"}`, ""},
@@ -122,6 +122,7 @@ func TestReviveRules(t *testing.T) {
 		{"imports-blocklist", `arguments = ["log", "net/**"]`, `{"no-restricted-imports":{"severity":"warn","packages":["log","net/..."]}}`, ""},
 		{"imports-blacklist", `arguments = ["crypto/md5"]`, `{"no-restricted-imports":{"severity":"warn","packages":["crypto/md5"]}}`, ""},
 		{"imports-blocklist", `arguments = ["log", "crypto/**/pkix"]`, `{"no-restricted-imports":{"severity":"warn","packages":["crypto/.../pkix","log"]}}`, ""},
+		{"modifies-value-receiver", ``, `{"no-value-receiver-changes":"warn"}`, "a change that the method reads later is fine here"},
 		{"identical-branches", ``, `{"no-identical-branches":"warn"}`, "here it also finds the cases of a switch that do the same"},
 		{"identical-ifelseif-branches", ``, `{"no-identical-branches":"warn"}`, "here it also finds the cases of a switch that do the same"},
 		{"identical-switch-branches", ``, `{"no-identical-branches":"warn"}`, ""},
@@ -559,7 +560,7 @@ func TestGolangciRules(t *testing.T) {
 		"revive without settings": {
 			`enable: [revive]`,
 			`{"no-basic-context-keys":"error","no-blank-imports":"error","no-blank-range-value":"error","no-builtin-shadowing":"error","no-dot-imports":"error","no-duration-unit-suffix":"error","no-empty-blocks":"error","no-generic-receiver-names":"error","no-redundant-var-declarations":"error","no-repeated-package-name":"error","no-superfluous-else":"error","no-unexported-returns":"error","no-unreachable-code":"error","no-unused-params":"error","use-consistent-receiver-names":"error","use-context-first":"error","use-doc-comment-format":"error","use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-errorf":"error","use-exported-comments":"error","use-go-naming":"error","use-inc-dec":"error","use-initialisms":"error","use-package-comments":"error"}`, ``,
-			[]string{"here it also finds a capital letter at the start"},
+			[]string{"a block with a comment in it is fine here", "here it also finds a capital letter at the start"},
 		},
 		"revive with only a severity": {
 			`enable: [revive, lll]
@@ -604,6 +605,7 @@ func TestGolangciRules(t *testing.T) {
       - { text: "S1002", source: x, linters: [staticcheck] }`,
 			`{"no-defer-in-loop":"error","no-empty-blocks":"error","use-error-string-format":"error"}`, ``,
 			[]string{
+				"a block with a comment in it is fine here",
 				"its exclusion by source has no equivalent: // Deprecated:",
 				"its exclusion by source has no equivalent: // Deprecated:",
 				"its exclusion by path-except has no equivalent: _test\\.go",
@@ -764,7 +766,7 @@ disabled = true
 		t.Errorf("got the files and the issues %s", got)
 	}
 
-	if len(r.Unmatched)+len(r.Differences) > 0 {
+	if len(r.Unmatched) > 0 || len(r.Differences) != 1 || r.Differences[0].About != "revive empty-block" {
 		t.Errorf("got the unmatched %v and the differences %v", r.Unmatched, r.Differences)
 	}
 }
@@ -858,6 +860,8 @@ warn  1 difference
   mnd  it only looks at numbers in some places, and this
        rule anywhere
 
+info  nothing else is on in .golangci.yml, so it can go
+
   check    serenity check ./...
 `},
 		"dry run": {"revive.toml", "\ufeff" + one, Options{DryRun: true, Again: "serenity migrate --dry-run --preset none"}, `info  would create serenity.json from revive.toml, with 2 rules
@@ -865,9 +869,12 @@ warn  1 difference
   dot-imports  no-dot-imports
   empty-block  no-empty-blocks
 
-warn  1 difference
-  exit code  Revive exits with 0 even with issues; to keep
-             that, set issues.failOn to never
+warn  2 differences
+  empty-block  a block with a comment in it is fine here
+  exit code    Revive exits with 0 even with issues; to keep
+               that, set issues.failOn to never
+
+info  nothing else is on in revive.toml, so it can go
 
   create   serenity migrate --preset none
 `},
@@ -875,6 +882,9 @@ warn  1 difference
 
   dot-imports  no-dot-imports
   empty-block  no-empty-blocks
+
+warn  1 difference
+  empty-block  a block with a comment in it is fine here
 
 info  nothing else is on in revive.toml, so it can go
 

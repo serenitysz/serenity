@@ -15,6 +15,8 @@ func TestNamesOfRevive(t *testing.T) {
 		usual   = `"no-std-package-names":"warn","no-vague-package-names":{"severity":"warn","allow":[` + extra + `]},`
 		capital = "names such as Close and close are fine here"
 		code    = "code that is commented out is fine here"
+		once    = "a package has one issue here, and one for each file there"
+		short   = "names of one or two letters, such as B and X1, are fine here"
 		header  = "the pattern also sees the // and the line ends here, so one for several lines must have them"
 	)
 
@@ -26,16 +28,16 @@ func TestNamesOfRevive(t *testing.T) {
 		{"import-shadowing", ``, `{"no-import-shadowing":"warn"}`, nil},
 		{"confusing-naming", ``, `{"no-confusing-names":"warn"}`, []string{capital}},
 		{"epoch-naming", ``, `{"use-epoch-unit-suffix":"warn"}`, nil},
-		{"unexported-naming", ``, `{"use-lowercase-locals":"warn"}`, nil},
+		{"unexported-naming", ``, `{"use-lowercase-locals":"warn"}`, []string{short}},
 
 		{"filename-format", ``, `{"use-file-name-pattern":"warn"}`, nil},
 		{"filename-format", `['^[a-z_]+\.go$']`, `{"use-file-name-pattern":{"severity":"warn","pattern":"^[a-z_]+\\.go$"}}`, nil},
 
-		{"package-directory-mismatch", ``, `{"use-matching-package-name":"warn"}`, nil},
-		{"package-directory-mismatch", `[{ ignoreDirectories = [] }]`, `{"use-matching-package-name":"warn"}`, nil},
+		{"package-directory-mismatch", ``, `{"use-matching-package-name":"warn"}`, []string{once}},
+		{"package-directory-mismatch", `[{ ignoreDirectories = [] }]`, `{"use-matching-package-name":"warn"}`, []string{once}},
 		{
 			"package-directory-mismatch", `[{ ignore-directories = ["testcases", "internal/gen"] }]`,
-			`{"use-matching-package-name":{"severity":"warn","allow":["testcases","internal/gen"]}}`, nil,
+			`{"use-matching-package-name":{"severity":"warn","allow":["testcases","internal/gen"]}}`, []string{once},
 		},
 
 		{"comment-spacings", ``, `{"use-comment-spacing":"warn"}`, []string{code}},
@@ -190,7 +192,7 @@ func TestNamesOfGolangci(t *testing.T) {
     rules:
       - { text: "comment-spacings: no space", linters: [revive] }
       - { text: "doesn't have an appropriate header", linters: [revive] }`,
-			`{"no-import-shadowing":"error"}`, []string{code, header}, nil,
+			`{"no-import-shadowing":"error"}`, nil, nil, // and nothing about the two that are off
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
