@@ -186,9 +186,7 @@ func nameOf(spec *ast.ImportSpec) string {
 		return ""
 	}
 
-	name, _ := defaultImportName(path)
-
-	return name
+	return rules.ImportName(spec)
 }
 
 // isUsed reports whether a file uses a package called name: it has a name.X, and nothing in it declares the name.

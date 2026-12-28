@@ -169,6 +169,8 @@ func strictest(a, b rules.RuleConfig) rules.RuleConfig {
 		a.Min = b.Min
 	}
 
+	a.Pattern = cmp.Or(a.Pattern, b.Pattern)
+
 	if a.Packages != nil {
 		packages := maps.Clone(b.Packages)
 		for path, message := range a.Packages {

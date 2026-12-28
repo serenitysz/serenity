@@ -215,12 +215,36 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.File, comments.UseExportedComments(set.Kinds))
 	case rules.UsePackageCommentsID:
 		on(&a.File, comments.UsePackageComments)
+	case rules.UseCommentSpacingID:
+		on(&a.File, comments.UseCommentSpacing(rules.Strings(set.Allow)))
+	case rules.UseFileHeaderID:
+		on(&a.File, comments.UseFileHeader(set.Pattern))
 	case rules.MaxReceiverNameLengthID:
 		on(&a.FuncDecl, naming.MaxReceiverNameLength(limit))
 	case rules.UseExportedNamePatternID:
 		on(&a.Name, naming.UseExportedNamePattern(set.Pattern))
 	case rules.UseImportAliasPatternID:
 		on(&a.ImportSpec, naming.UseImportAliasPattern(set.Pattern))
+	case rules.NoConfusingNamesID:
+		on(&a.FuncDecl, naming.NoConfusingNames)
+		on(&a.StructType, naming.NoConfusingNames)
+	case rules.NoImportShadowingID:
+		on(&a.Name, naming.NoImportShadowing)
+	case rules.NoStdPackageNamesID:
+		on(&a.File, naming.NoStdPackageNames(set.Kinds, rules.Strings(set.Allow)))
+	case rules.NoVaguePackageNamesID:
+		on(&a.File, naming.NoVaguePackageNames(set.Words, rules.Strings(set.Allow)))
+	case rules.UseEpochUnitSuffixID:
+		on(&a.AssignStmt, naming.UseEpochUnitSuffix)
+		on(&a.ValueSpec, naming.UseEpochUnitSuffix)
+	case rules.UseFileNamePatternID:
+		on(&a.File, naming.UseFileNamePattern(set.Pattern))
+	case rules.UseLowercaseLocalsID:
+		on(&a.Name, naming.UseLowercaseLocals(initialisms(a.set)))
+	case rules.UseMatchingPackageNameID:
+		on(&a.File, naming.UseMatchingPackageName(rules.Strings(set.Allow)))
+	case rules.UsePackageNameFormatID:
+		on(&a.File, naming.UsePackageNameFormat(set.Pattern))
 	case rules.NoBlankRangeValueID:
 		on(&a.RangeStmt, style.NoBlankRangeValue)
 	case rules.NoRedundantVarDeclarationsID:

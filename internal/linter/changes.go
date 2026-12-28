@@ -129,6 +129,7 @@ func (l *Linter) perhapsNew(p *pkg) ([]*rules.Issue, []spot) {
 
 // spotsBefore returns where p had issues before the changes of set. It lints what can have had others:
 // the old texts, those of the files that are gone included, and the files that perhapsNew has issues of.
+// An issue about the whole package can go from any other file to a new one.
 func (l *Linter) spotsBefore(p *pkg, set *changes.Set) []spot {
 	dir := filepath.Dir(p.files[0].path)
 
@@ -158,6 +159,8 @@ func (l *Linter) spotsBefore(p *pkg, set *changes.Set) []spot {
 
 	slices.Sort(paths)
 
+	hasNew := slices.ContainsFunc(p.files, func(f *file) bool { return same[f.path] == nil && texts[f.path] == nil })
+
 	old := newPackage(newPackageJob(p.job.path, paths), paths)
 	old.texts = texts
 
@@ -166,7 +169,7 @@ func (l *Linter) spotsBefore(p *pkg, set *changes.Set) []spot {
 	for i, f := range old.files {
 		if now := same[f.path]; now == nil {
 			f.src = texts[f.path]
-		} else if f.src = now.src; !now.depends || len(now.issues) == 0 {
+		} else if f.src = now.src; !now.depends || len(now.issues) == 0 && !hasNew {
 			continue
 		}
 

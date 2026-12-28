@@ -14,7 +14,7 @@ severity = "error"
   arguments = [4]
 [rule.increment-decrement]
   severity = "warning"
-[rule.file-header]
+[rule.time-equal]
 -- a.go --
 package a
 
@@ -32,11 +32,14 @@ info  would change 1 comment in 1 file
   argument-limit       max-params • max 4
   increment-decrement  use-inc-dec
 
-warn  1 difference
-  exit code  Revive exits with 0 even with issues; to keep
-             that, set issues.failOn to never
+warn  2 differences
+  time-equal  it needs the types of the code, which Serenity
+              does not look at; staticcheck finds the same
+              (QF1009)
+  exit code   Revive exits with 0 even with issues; to keep
+              that, set issues.failOn to never
 
 info  no match here, keep them in Revive:
-  file-header
+  time-equal
 
   create   serenity migrate --comments

@@ -222,11 +222,11 @@ func TestCacheDirThatIsAFile(t *testing.T) {
 }
 
 func TestFormatSize(t *testing.T) {
-	for bytes, want := range map[int64]string{
+	for size, want := range map[int64]string{
 		0: "0 B", 999: "999 B", 1000: "1.0 kB", 999_949: "999.9 kB", 999_951: "1.0 MB", 35_799_816: "35.8 MB", 2_000_000_000: "2.0 GB",
 	} {
-		if got := formatSize(bytes); got != want {
-			t.Errorf("%d: got %q, want %q", bytes, got, want)
+		if got := formatSize(size); got != want {
+			t.Errorf("%d: got %q, want %q", size, got, want)
 		}
 	}
 }

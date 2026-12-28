@@ -20,11 +20,11 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-func run(t *testing.T, format string, names ...string) string {
+func run(t *testing.T, formatName string, names ...string) string {
 	t.Helper()
 
 	var out strings.Builder
-	if err := Run(&out, names, format); err != nil {
+	if err := Run(&out, names, formatName); err != nil {
 		t.Fatal(err)
 	}
 
@@ -229,12 +229,12 @@ func TestExamples(t *testing.T) {
 func readRules(t *testing.T, set string) *rules.Config {
 	t.Helper()
 
-	path := filepath.Join(t.TempDir(), "serenity.json")
-	if err := os.WriteFile(path, []byte(`{"linter":{"preset":"none","rules":{`+set+`}},"cache":{"use":false}}`), 0o600); err != nil {
+	file := filepath.Join(t.TempDir(), "serenity.json")
+	if err := os.WriteFile(file, []byte(`{"linter":{"preset":"none","rules":{`+set+`}},"cache":{"use":false}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	cfg, err := config.Read(path)
+	cfg, err := config.Read(file)
 	if err != nil {
 		t.Fatalf("%s: %v", set, err)
 	}
@@ -265,19 +265,26 @@ func TestExamplesOfCode(t *testing.T) {
 				tt.code = "package example\n\n" + importsOf(tt.code) + tt.code
 			}
 
+			// For the rules about its path, the code starts with it.
 			file := "example.go"
-			if strings.Contains(tt.code, "testing.") {
+			if line, _, _ := strings.Cut(tt.code, "\n"); strings.HasSuffix(line, ".go") {
+				file = strings.TrimPrefix(line, "// ")
+			} else if strings.Contains(tt.code, "testing.") {
 				file = "example_test.go"
 			}
 
-			path := filepath.Join(t.TempDir(), file)
-			if err := os.WriteFile(path, []byte(tt.code+"\n"), 0o600); err != nil {
+			file = filepath.Join(t.TempDir(), file)
+			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(file, []byte(tt.code+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 
 			has := false
 
-			err := l.Run([]string{path}, func() linter.Renderer {
+			err := l.Run([]string{file}, func() linter.Renderer {
 				return func(issues []rules.Issue, _ linter.Sources) func() error {
 					for _, issue := range issues {
 						if has = true; rules.GetRuleName(issue.ID) != name {

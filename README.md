@@ -907,10 +907,21 @@ config error: 3 problems in the config file
   <tr><td><code>use-error-naming</code></td><td>Start the names of error variables with Err, or with err when only the package uses them.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>use-go-naming</code></td><td>Write names in camel case, as Go does, and not with underscores.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
   <tr><td><code>use-initialisms</code></td><td>Write initialisms such as ID and URL in one case, as the standard library does.</td><td>strict</td><td><code>allow</code>, <code>words</code></td><td></td></tr>
+  <tr><td><code>no-confusing-names</code></td><td>Give functions, methods and fields names that differ in more than capital letters.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-import-shadowing</code></td><td>Give a variable another name than a package that the file imports, which it would hide.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-std-package-names</code></td><td>Give a package another name than those of the standard library, so that a file can use both.</td><td>strict</td><td><code>allow</code>, <code>kinds</code></td><td></td></tr>
+  <tr><td><code>no-vague-package-names</code></td><td>Name a package after what it is for, and not util or common.</td><td>strict</td><td><code>allow</code>, <code>words</code></td><td></td></tr>
+  <tr><td><code>use-epoch-unit-suffix</code></td><td>End the name of a Unix time with its unit, since the number does not say which one it is in.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>use-file-name-pattern</code></td><td>Use file names that match a pattern.</td><td>strict</td><td><code>pattern</code></td><td></td></tr>
+  <tr><td><code>use-lowercase-locals</code></td><td>Start the names of parameters, results and local variables with a lower-case letter.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>use-matching-package-name</code></td><td>Give a package the name of its folder, which is what people see when they import it.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>use-package-name-format</code></td><td>Write the name of a package in lower case and without underscores.</td><td>strict</td><td><code>pattern</code></td><td></td></tr>
   <tr><th align="left">Comments</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>use-doc-comment-format</code></td><td>Start the comment on an exported name with that name, so that go doc and searches read well.</td><td>all</td><td><code>kinds</code></td><td></td></tr>
   <tr><td><code>use-exported-comments</code></td><td>Say what each exported name is for in a comment.</td><td>all</td><td><code>kinds</code></td><td></td></tr>
   <tr><td><code>use-package-comments</code></td><td>Say what a package is for in a comment on its package clause, in one of its files.</td><td>all</td><td></td><td>safe</td></tr>
+  <tr><td><code>use-comment-spacing</code></td><td>Put a space between the // of a comment and its text.</td><td>all</td><td><code>allow</code></td><td>safe</td></tr>
+  <tr><td><code>use-file-header</code></td><td>Start each file with the same comment, such as a copyright.</td><td>none</td><td><code>pattern</code></td><td></td></tr>
   <tr><th align="left">Style</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>use-inc-dec</code></td><td>Use ++ and -- to change a value by one.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>no-blank-range-value</code></td><td>Leave _ out of a range that does not use the value.</td><td>strict</td><td></td><td>safe</td></tr>

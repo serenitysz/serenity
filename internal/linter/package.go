@@ -14,6 +14,7 @@ import (
 
 	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/rules/naming"
 )
 
 // pkg is a package while its files are linted, by any workers that are free.
@@ -43,7 +44,10 @@ type pkg struct {
 	// headers are those of its files, once a rule asks: see headersFor.
 	headers        []rules.Header
 	readingHeaders sync.Once
-	// goMinor is the version of Go that the issues depend on, or 0 when no rule asked for it.
+	// twins are the names of functions that differ only in capital letters, once a rule asks.
+	twins        []string
+	findingTwins sync.Once
+	// goMinor is the version of Go that the issues depend on, or 0 when no rule asked for it: see goVersions.
 	goMinor atomic.Int32
 	// texts are what the files of its folder had, by path, when it is an old version: nil for one that
 	// was not there. The others are the same now.
@@ -63,6 +67,7 @@ func (p *pkg) forget() {
 	p.searches.Clear()
 	p.lockTypes, p.findingLocks = nil, sync.Once{}
 	p.headers, p.readingHeaders = nil, sync.Once{}
+	p.twins, p.findingTwins = nil, sync.Once{}
 }
 
 // file is one file of a package.
@@ -317,6 +322,24 @@ func mayDefer(src, name []byte) bool {
 		if isChained || !bytes.HasPrefix(after, []byte("(")) || bytes.Contains(line, []byte("defer ")) {
 			return true
 		}
+	}
+}
+
+// twinsIn returns the function that tells the rules which names of functions the package has twice, but for
+// capital letters. A rule that finds one looks for its declaration, and then its file depends on the others.
+func (l *Linter) twinsIn(p *pkg) func() []string {
+	return func() []string {
+		p.findingTwins.Do(func() {
+			p.twins = naming.Twins(func(yield func([]byte) bool) {
+				for i, f := range p.files {
+					if l.read(p, i) && !yield(f.src) {
+						return
+					}
+				}
+			})
+		})
+
+		return p.twins
 	}
 }
 

@@ -2,7 +2,8 @@ package imports
 
 import (
 	"go/ast"
-	"strings"
+	"iter"
+	"maps"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -21,7 +22,7 @@ func NoRedundantImportAlias(runner *rules.Runner, node ast.Node) {
 
 	_, std := stdPackages[path]
 
-	defaultName, versioned := defaultImportName(path)
+	defaultName, versioned := rules.LastName(path)
 	if versioned && !std {
 		// The package of example.com/yaml/v2 may be yaml, at major version 2 of its module,
 		// or v2, as in k8s.io/api/autoscaling/v2: the path does not tell.
@@ -44,29 +45,5 @@ func NoRedundantImportAlias(runner *rules.Runner, node ast.Node) {
 	}
 }
 
-// defaultImportName returns the last element of path, or the one before it when the last is a
-// major version, as in math/rand/v2, and whether it is.
-func defaultImportName(path string) (name string, versioned bool) {
-	i := strings.LastIndexByte(path, '/')
-	if i < 0 {
-		return path, false
-	}
-
-	if !isMajorVersion(path[i+1:]) {
-		return path[i+1:], false
-	}
-
-	path = path[:i]
-
-	return path[strings.LastIndexByte(path, '/')+1:], true
-}
-
-// isMajorVersion reports whether elem is v2 or above: v0 and v1 are never in a module's path.
-func isMajorVersion(elem string) bool {
-	digits, ok := strings.CutPrefix(elem, "v")
-	if !ok || digits == "" || digits[0] == '0' || digits == "1" {
-		return false
-	}
-
-	return strings.Trim(digits, "0123456789") == ""
-}
+// StdPackages returns the paths of the packages of the standard library whose name is the end of their path.
+func StdPackages() iter.Seq[string] { return maps.Keys(stdPackages) }

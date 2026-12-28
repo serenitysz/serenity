@@ -214,6 +214,9 @@ const (
 	sinceGo22  = "since Go 1.22 each turn of a loop has its own variables, so it finds nothing"
 	// countsDefault is about cyclomatic complexity.
 	countsDefault = "a default counts there, and not here"
+
+	// codeIsFine is about comments without a space at the start.
+	codeIsFine = "code that is commented out is fine here"
 )
 
 // idle reports whether a rule of Revive checks nothing, since only its arguments say what it looks for.
@@ -221,6 +224,8 @@ func idle(from string, args []any) bool {
 	switch from {
 	case revive + " comments-density":
 		return whole(argument(args, 0), 0) == 0
+	case revive + " file-header":
+		return text(argument(args, 0)) == ""
 	case revive + " file-length-limit":
 		return whole(optionsOf(args)["max"], 0) == 0
 	}
@@ -405,6 +410,22 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 		if options["allowedpackages"] != nil {
 			p.note(it.from, "its allowed-packages are not allowed here")
 		}
+	case "package-naming":
+		return packageNaming(it, options)
+	case "package-directory-mismatch":
+		folders, _ := options["ignoredirectories"].([]any)
+		set.Allow = unlessEmpty(folders)
+	case "confusing-naming":
+		p.note(it.from, "names such as Close and close are fine here")
+	case "comment-spacings":
+		set.Allow = unlessEmpty(args)
+		p.note(it.from, codeIsFine)
+	case "filename-format":
+		set.Pattern = text(argument(args, 0))
+	case "file-header":
+		// It looks for the pattern in the comment without its marks and line ends.
+		set.Pattern = startOfText.ReplaceAllString(text(argument(args, 0)), `${1}^(//|/\*)`)
+		p.note(it.from, "the pattern also sees the // and the line ends here, so one for several lines must have them")
 	}
 
 	return true
@@ -454,6 +475,51 @@ func (p *plan) structTag(it *item, args []any) {
 
 	p.note(it.from, "what protobuf, required and validate tags say is not checked here")
 }
+
+// packageNaming sets what a config of Revive says of the names of packages, which are for several rules here.
+func packageNaming(it *item, options map[string]any) bool {
+	is := func(option string) bool { return options[option] == true }
+
+	switch it.rule {
+	case "use-package-name-format":
+		it.set.Pattern = text(options["conventionnamecheckregex"])
+		return !is("skipconventionnamecheck")
+	case "no-std-package-names":
+		if is("checkcollisionwithallstd") {
+			it.set.Kinds = []string{"common", "other"}
+		}
+
+		return !is("skipcollisionwithcommonstd")
+	}
+
+	more, _ := options["userdefinedbadnames"].([]any)
+	it.set.Words = unlessEmpty(rules.Strings(more))
+
+	allow := func(names ...string) {
+		for _, name := range names {
+			if !slices.ContainsFunc(it.set.Words, func(word string) bool { return strings.EqualFold(word, name) }) {
+				it.set.Allow = append(it.set.Allow, name)
+			}
+		}
+	}
+
+	if !is("checkextrabadname") {
+		allow("api", "helpers", "miscellaneous", "models", "shared", "utilities")
+	}
+
+	if is("skipdefaultbadnamecheck") {
+		allow("common", "interfaces", "misc", "types", "util", "utils")
+	}
+
+	if is("skiptoplevelcheck") {
+		allow("pkg")
+	}
+
+	return is("checkextrabadname") || !is("skipdefaultbadnamecheck") || !is("skiptoplevelcheck") || len(more) > 0
+}
+
+// startOfText matches the ^ that a pattern starts with, after its flags.
+var startOfText = regexp.MustCompile(`^(\(\?\w+\))?\^`)
 
 // documented sets the kinds of names that the rules about comments look at. The options of exported add
 // some kinds or leave them out, and one is about another rule here.

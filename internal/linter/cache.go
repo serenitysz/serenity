@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	// v15: packages tell the version of Go that their issues depend on.
-	cacheSchemaVersion = "v15"
+	// v16: packages tell the version of Go that their issues depend on, and if they are the root of a module.
+	cacheSchemaVersion = "v16"
 	cacheHashSize      = sha256.Size
 	// racyWindow is how long before a run a file must have last changed for the run to store
 	// its stamps, like git's racy index entries: another change within the same clock tick
@@ -45,7 +45,7 @@ type cacheStore struct {
 	build string
 	// settledBefore: the stamps of files changed since, in Unix nanoseconds, are not stored.
 	settledBefore int64
-	// goVersion returns the version of Go for the code of a folder.
+	// goVersion returns the version of Go for the code of a folder, as goVersions has it.
 	goVersion func(dir string) int
 
 	entries []cacheEntry // sorted by key; they alias the file's bytes

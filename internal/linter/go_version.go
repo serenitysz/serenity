@@ -10,10 +10,15 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// oldestGo is what go takes for a go.mod that does not say it.
-const oldestGo = 16
+const (
+	// oldestGo is what go takes for a go.mod that does not say it.
+	oldestGo = 16
+	// ofRoot is a bit that the version of a folder has when the go.mod is in the folder itself.
+	ofRoot = 1 << 16
+)
 
-// goVersions has the minor version of Go 1 that the code of each folder is for, once a rule asks.
+// goVersions has the minor version of Go 1 that the code of each folder is for, once a rule asks, with
+// ofRoot when the folder is the one of the module.
 type goVersions struct {
 	mu     sync.Mutex
 	minors map[string]int
@@ -38,9 +43,9 @@ func (v *goVersions) find(dir string) int {
 	}
 
 	if src, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
-		minor = goMinor(string(src))
+		minor = goMinor(string(src)) | ofRoot
 	} else if above := filepath.Dir(dir); above != dir {
-		minor = v.find(above)
+		minor = v.find(above) &^ ofRoot
 	} else {
 		minor = rules.NewestGo
 	}
@@ -64,15 +69,13 @@ func goMinor(mod string) int {
 	return oldestGo
 }
 
-// goFor returns the function that tells the rules which version of Go the code of p is for.
-func (l *Linter) goFor(p *pkg) func() int {
-	return func() int {
-		minor := p.goMinor.Load()
-		if minor == 0 {
-			minor = int32(l.goVersions.of(filepath.Dir(p.files[0].path)))
-			p.goMinor.Store(minor)
-		}
-
-		return int(minor)
+// goFor returns what goVersions has for the folder of p, which its issues depend on from then on.
+func (l *Linter) goFor(p *pkg) int {
+	minor := p.goMinor.Load()
+	if minor == 0 {
+		minor = int32(l.goVersions.of(filepath.Dir(p.files[0].path)))
+		p.goMinor.Store(minor)
 	}
+
+	return int(minor)
 }
