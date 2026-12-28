@@ -157,3 +157,12 @@ func helper(done chan int) (err error) {
 
 	return err
 }
+
+// Nothing is called _.
+func blank() (_ []byte, err error) {
+	go func() {
+		_, _ = fetch()
+	}()
+
+	return nil, nil
+}

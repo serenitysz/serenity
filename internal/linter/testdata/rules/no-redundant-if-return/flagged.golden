@@ -77,11 +77,7 @@ func remove(name string) error {
 type box[T any] struct{ value T }
 
 func (b box[T]) check(visit func(T) error) error {
-	if err := visit(b.value); err != nil {
-		return err
-	}
-
-	return nil
+	return visit(b.value)
 }
 
 func (b *box[T]) both(visit func(T) error) error {
@@ -93,11 +89,7 @@ func (b *box[T]) both(visit func(T) error) error {
 		return nil
 	}
 
-	if err := func() error { return errEmpty }(); err != nil {
-		return err
-	}
-
-	return nil
+	return func() error { return errEmpty }()
 }
 
 // want 19 `the error of check is nil when nothing went wrong, so return it without this if`

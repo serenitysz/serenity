@@ -35,6 +35,10 @@ func NoCapturedResults(runner *rules.Runner, node ast.Node) {
 				stack := append(slices.Clip(runner.Stack), n.Call, lit)
 
 				for id := range scope.Uses(stack, lit.Body, name.Name, i) {
+					if isInGoroutine(lit.Body, id) {
+						continue // that one has the issue
+					}
+
 					if writes(lit.Body, name.Name, index, token.NoPos) || writes(body, name.Name, index, n.End()) {
 						runner.Report(id.Pos(), rules.Issue{ArgStr1: id.Name})
 					}
@@ -46,6 +50,20 @@ func NoCapturedResults(runner *rules.Runner, node ast.Node) {
 			}
 		}
 	}
+}
+
+// isInGoroutine reports whether a name is in a goroutine that body starts.
+func isInGoroutine(body *ast.BlockStmt, id *ast.Ident) (found bool) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		if start, ok := n.(*ast.GoStmt); ok {
+			lit, isLit := start.Call.Fun.(*ast.FuncLit)
+			found = found || isLit && lit.Body.Pos() < id.Pos() && id.Pos() < lit.Body.End()
+		}
+
+		return !found
+	})
+
+	return found
 }
 
 // function returns the type and the body of a function, or nil for another node.

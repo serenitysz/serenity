@@ -61,3 +61,13 @@ var literal = func() (n int) {
 
 	return n
 }
+
+func nested() (err error) {
+	go func() {
+		go func() {
+			_, err = fetch() // want `the goroutine uses the result "err" of a function that can return before it ends; give it a variable of its own`
+		}()
+	}()
+
+	return err
+}

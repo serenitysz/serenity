@@ -34,6 +34,8 @@ func (r *Types) Of(stack []ast.Node, expr ast.Expr) ast.Expr {
 		return r.Of(stack, e.X)
 	case *ast.CompositeLit:
 		return e.Type
+	case *ast.FuncLit:
+		return e.Type
 	case *ast.TypeAssertExpr:
 		return e.Type
 	case *ast.UnaryExpr:
@@ -120,23 +122,21 @@ func (r *Types) Basic(stack []ast.Node, expr ast.Expr) string {
 			return x
 		}
 	case *ast.CallExpr:
-		if id, ok := e.Fun.(*ast.Ident); ok && rules.IsBasicType(id.Name) {
+		if id, ok := e.Fun.(*ast.Ident); ok && rules.IsBasicType(id.Name) && !isHidden(stack, id) {
 			return id.Name
 		}
 	case *ast.Ident:
-		switch e.Name {
-		case "true", "false":
-			return "bool"
-		case "iota":
-			return "int"
-		}
-
-		if d, at := r.find(stack, e); d != nil && d.Value != nil {
-			return r.Basic(at, d.Value)
+		switch name := predeclaredConstants[e.Name]; {
+		case name != "" && !isHidden(stack, e):
+			return name
+		default:
+			if d, at := r.find(stack, e); d != nil && d.Value != nil {
+				return r.Basic(at, d.Value)
+			}
 		}
 	}
 
-	if id, ok := r.Of(stack, expr).(*ast.Ident); ok && rules.IsBasicType(id.Name) {
+	if id, ok := r.Of(stack, expr).(*ast.Ident); ok && rules.IsBasicType(id.Name) && !isHidden(stack, id) {
 		return id.Name
 	}
 
@@ -145,6 +145,14 @@ func (r *Types) Basic(stack []ast.Node, expr ast.Expr) string {
 
 var defaultTypes = map[token.Token]string{
 	token.INT: "int", token.FLOAT: "float64", token.IMAG: "complex128", token.CHAR: "rune", token.STRING: "string",
+}
+
+var predeclaredConstants = map[string]string{"true": "bool", "false": "bool", "iota": "int"}
+
+// isHidden reports whether the file declares a predeclared name anew.
+func isHidden(stack []ast.Node, id *ast.Ident) bool {
+	d, _ := Find(stack, id)
+	return d != nil
 }
 
 // Elem returns the type of the elements of typ, a map, a slice or an array.
@@ -159,39 +167,84 @@ func (r *Types) Elem(typ ast.Expr) ast.Expr {
 	return nil
 }
 
-// result returns the type of a call: of the first result of a function of the package, or the
-// one that make is given.
+// result returns the type of a call: of the first result of a function, or the one that make is given.
 func (r *Types) result(stack []ast.Node, call *ast.CallExpr) ast.Expr {
-	fn, ok := call.Fun.(*ast.Ident)
-	if !ok {
-		if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
-			r.Foreign = r.Foreign || r.isForeign(stack, sel.X)
-		}
-
-		return nil
-	}
-
-	if fn.Name == "make" && len(call.Args) > 0 {
+	if IsNamed(call.Fun, "make") && len(call.Args) > 0 && !isHidden(stack, call.Fun.(*ast.Ident)) {
 		return call.Args[0]
 	}
 
-	// A local variable may hold another function of the same name.
-	if d, at := Find(stack, fn); d != nil && at > 0 {
+	fn := r.signature(stack, ast.Unparen(call.Fun))
+	if fn == nil || fn.TypeParams != nil || fn.Results.NumFields() == 0 {
 		return nil
 	}
 
-	for file := range r.Runner.FilesDeclaring(fn.Name) {
-		for _, decl := range file.Decls {
-			f, ok := decl.(*ast.FuncDecl)
-			if !ok || f.Recv != nil || f.Name.Name != fn.Name {
-				continue
-			}
+	return fn.Results.List[0].Type
+}
 
-			if results := f.Type.Results; f.Type.TypeParams == nil && results.NumFields() > 0 {
-				return results.List[0].Type
-			}
+// signature returns the type of fn, a function or a method of the package or a value, or nil.
+func (r *Types) signature(stack []ast.Node, fn ast.Expr) *ast.FuncType {
+	switch f := fn.(type) {
+	case *ast.Ident:
+		if _, at := Find(stack, f); at > 0 {
+			break // a variable of a function
+		}
 
+		if decl := r.function("", f.Name); decl != nil {
+			return decl.Type
+		}
+	case *ast.SelectorExpr:
+		if r.Foreign = r.Foreign || r.isForeign(stack, f.X); r.Foreign {
 			return nil
+		}
+
+		if method := r.method(r.Of(stack, f.X), f.Sel.Name); method != nil {
+			return method
+		}
+	}
+
+	typ, _ := r.Underlying(r.Of(stack, fn)).(*ast.FuncType)
+
+	return typ
+}
+
+// method returns the type of a method that a type has itself, or nil.
+func (r *Types) method(typ ast.Expr, name string) *ast.FuncType {
+	if ptr, ok := typ.(*ast.StarExpr); ok {
+		typ = ptr.X
+	}
+
+	if in, ok := r.Underlying(typ).(*ast.InterfaceType); ok && in.Methods != nil {
+		for _, field := range in.Methods.List {
+			if fn, ok := field.Type.(*ast.FuncType); ok && IsNamed(field.Names[0], name) {
+				return fn
+			}
+		}
+	}
+
+	id, ok := typ.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+
+	if _, at := Find(r.Runner.Stack, id); at > 0 {
+		return nil
+	}
+
+	if decl := r.function(id.Name, name); decl != nil {
+		return decl.Type
+	}
+
+	return nil
+}
+
+// function returns the declaration of a function of the package or, with the name of a type, of a method.
+func (r *Types) function(receiver, name string) *ast.FuncDecl {
+	for file := range r.Runner.FilesDeclaring(name) {
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == name && (fn.Recv != nil) == (receiver != "") &&
+				rules.ReceiverType(fn) == receiver {
+				return fn
+			}
 		}
 	}
 
@@ -260,9 +313,10 @@ func (r *Types) packageVar(name string) ast.Expr {
 	return nil
 }
 
-// Underlying follows the names of types declared in the package to what they stand for.
+// Underlying follows the names of types declared in the package to what they stand for. It returns the name of
+// a type parameter, and of a type that a function declares.
 func (r *Types) Underlying(typ ast.Expr) ast.Expr {
-	for range maxTypeSteps {
+	for step := range maxTypeSteps {
 		if paren, ok := typ.(*ast.ParenExpr); ok {
 			typ = paren.X
 			continue
@@ -270,6 +324,10 @@ func (r *Types) Underlying(typ ast.Expr) ast.Expr {
 
 		id, ok := typ.(*ast.Ident)
 		if !ok || rules.IsBasicType(id.Name) {
+			return typ
+		}
+
+		if _, at := Find(r.Runner.Stack, id); at > 0 && step == 0 {
 			return typ
 		}
 

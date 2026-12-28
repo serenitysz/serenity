@@ -80,7 +80,7 @@ func same(list []int) {
 }
 
 // With numbers that can be NaN, both x < y and x >= y are false.
-func floats(x, y float64, f func() int) {
+func floats(x, y float64, f func() float64) {
 	if x < y { // want `the else ends with a return, so turn the condition around to leave early, and outdent this block`
 		println("less")
 	} else {

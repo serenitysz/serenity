@@ -25,7 +25,12 @@ func TestAgreesWithTheTypeChecker(t *testing.T) {
 	w.WriteString("package p\n")
 
 	for i := range functions {
-		fmt.Fprintf(&w, "func f%d(x bool, c chan int) int {\n", i)
+		params := "x bool, c chan int"
+		if i%8 == 0 {
+			params += ", panic func(int)" // which is another one than Go has
+		}
+
+		fmt.Fprintf(&w, "func f%d(%s) int {\n", i, params)
 		w.list(3, "", "")
 		w.WriteString("}\n")
 	}
@@ -78,6 +83,10 @@ func (w *writer) list(depth int, leave, label string) {
 
 func (w *writer) statement(depth int, leave, label string) {
 	simple := []string{"return 0", "return 0", "panic(0)", "x = !x", "goto end"}
+	if w.IntN(4) == 0 {
+		simple = []string{"return 0;;", "panic(0);;", "(panic((0)))", "(panic)(0)", ";"}
+	}
+
 	if leave != "" {
 		simple = append(simple, strings.Split(leave, ",")...)
 	}

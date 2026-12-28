@@ -27,8 +27,13 @@ func NoUncheckedTypeAssertions(allowBlank bool) rules.Check {
 
 		kind := uint32(panicsOnMismatch)
 
-		if ok := second(runner.Parent); ok != nil {
-			if allowBlank || !scope.IsNamed(ok, "_") || isAskedForNil(runner) {
+		parent := 1
+		for isParen(runner.Ancestor(parent)) {
+			parent++
+		}
+
+		if ok := second(runner.Ancestor(parent)); ok != nil {
+			if allowBlank || !scope.IsNamed(ok, "_") || isAskedForNil(runner, parent) {
 				return
 			}
 
@@ -37,8 +42,14 @@ func NoUncheckedTypeAssertions(allowBlank bool) rules.Check {
 			return
 		}
 
-		runner.Report(n.Pos(), rules.Issue{ArgInt1: kind, ArgStr1: string(runner.Text(n.Type.Pos(), n.Type.End()))})
+		// Not the start of the expression, which all the assertions of a chain have in common.
+		runner.Report(n.Lparen, rules.Issue{ArgInt1: kind, ArgStr1: string(runner.Text(n.Type.Pos(), n.Type.End()))})
 	}
+}
+
+func isParen(n ast.Node) bool {
+	_, ok := n.(*ast.ParenExpr)
+	return ok
 }
 
 // second returns the second name of a statement that gets two values from one expression, or nil.
@@ -59,16 +70,17 @@ func second(stmt ast.Node) ast.Expr {
 	return nil
 }
 
-// isAskedForNil reports whether the assertion is as in if v, _ := x.(*T); v != nil.
-func isAskedForNil(runner *rules.Runner) bool {
-	stmt, ok := runner.Ancestor(rules.Grandparent).(*ast.IfStmt)
-	if !ok || stmt.Init != runner.Parent {
+// isAskedForNil reports whether the assertion is as in if v, _ := x.(*T); v != nil. assign is the depth of the
+// statement that has it.
+func isAskedForNil(runner *rules.Runner, assign int) bool {
+	stmt, ok := runner.Ancestor(assign + 1).(*ast.IfStmt)
+	if !ok || stmt.Init != runner.Ancestor(assign) {
 		return false
 	}
 
-	cond, ok := stmt.Cond.(*ast.BinaryExpr)
+	cond, ok := ast.Unparen(stmt.Cond).(*ast.BinaryExpr)
 	for ok && cond.Op == token.LAND {
-		cond, ok = cond.X.(*ast.BinaryExpr)
+		cond, ok = ast.Unparen(cond.X).(*ast.BinaryExpr)
 	}
 
 	return ok && cond.Op == token.NEQ && scope.IsNamed(cond.Y, "nil")
@@ -110,7 +122,11 @@ func isKnownToHold(runner *rules.Runner, n *ast.TypeAssertExpr) bool {
 // holds, or nil when the statement panics too.
 func answer(runner *rules.Runner, stmt ast.Stmt, n *ast.TypeAssertExpr) (ok ast.Expr, asked bool) {
 	assign, isAssign := stmt.(*ast.AssignStmt)
-	if !isAssign || len(assign.Rhs) != 1 || assign.Rhs[0] == ast.Expr(n) || !runner.IsSameCode(assign.Rhs[0], n) {
+	if !isAssign || len(assign.Rhs) != 1 {
+		return nil, false
+	}
+
+	if x := ast.Unparen(assign.Rhs[0]); x == ast.Expr(n) || !runner.IsSameCode(x, n) {
 		return nil, false
 	}
 

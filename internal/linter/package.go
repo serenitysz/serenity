@@ -53,6 +53,16 @@ type pkg struct {
 	before [][]spot
 
 	next, left atomic.Int64 // the file to lint next, and how many are not done
+	// changed is set when a fix changed a file, until those that depend on others are linted again.
+	changed bool
+}
+
+// forget drops what the rules found in the texts of the files, as fixes changed some of them.
+func (p *pkg) forget() {
+	p.changed = true
+	p.searches.Clear()
+	p.lockTypes, p.findingLocks = nil, sync.Once{}
+	p.headers, p.readingHeaders = nil, sync.Once{}
 }
 
 // file is one file of a package.
@@ -244,7 +254,10 @@ func mayDefer(src, name []byte) bool {
 			continue
 		}
 
-		if !bytes.HasPrefix(after, []byte("(")) || bytes.Contains(line, []byte("defer ")) {
+		// The defer of a chain of calls can be on a line above.
+		isChained := bytes.HasSuffix(bytes.TrimRight(src[:from], blanks+"\n"), []byte(".")) && len(bytes.TrimSpace(line)) == 0
+
+		if isChained || !bytes.HasPrefix(after, []byte("(")) || bytes.Contains(line, []byte("defer ")) {
 			return true
 		}
 	}

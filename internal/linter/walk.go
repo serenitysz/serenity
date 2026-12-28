@@ -203,7 +203,7 @@ func (w *walker) use(id *ast.Ident) {
 			continue
 		}
 
-		if _, at := scope.Find(w.stack, id); w.stack[at] != p.fn {
+		if _, at := scope.Find(w.stack, id); w.stack[at] != p.fn || scope.IsReplaced(p.fn, id) {
 			continue
 		}
 

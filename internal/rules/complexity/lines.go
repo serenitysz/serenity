@@ -39,7 +39,8 @@ func countLines(runner *rules.Runner) (count lines) {
 		}
 	}
 
-	src, at := runner.Src, 0
+	src := runner.Src
+	at := len(src) - len(bytes.TrimPrefix(src, []byte("\ufeff"))) // a byte order mark is not code
 
 	for _, group := range runner.File.Comments {
 		for _, comment := range group.List {

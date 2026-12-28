@@ -116,7 +116,7 @@ func identicalElse(runner *rules.Runner, n *ast.IfStmt) {
 }
 
 func blockText(runner *rules.Runner, block *ast.BlockStmt) []byte {
-	return bytes.TrimSpace(runner.Text(block.Lbrace+1, block.Rbrace))
+	return bytes.TrimSpace(rules.WithoutSuppressions(runner.Text(block.Lbrace+1, block.Rbrace)))
 }
 
 // identicalClauses reports a case that does what one before it does.
@@ -131,7 +131,8 @@ func identicalClauses(runner *rules.Runner, n *ast.SwitchStmt, allowDefault bool
 
 		// The comments count, also the one at the end of the last line.
 		end := clause.End()
-		text := bytes.TrimSpace(runner.Text(clause.Colon+1, end+token.Pos(len(runner.RestOfLine(end)))))
+		text := runner.Text(clause.Colon+1, end+token.Pos(len(runner.RestOfLine(end))))
+		text = bytes.TrimSpace(rules.WithoutSuppressions(text))
 
 		if i := indexOf(seen, text); i >= 0 {
 			runner.Report(clause.Pos(), rules.Issue{ArgInt1: sameAsAbove, ArgInt2: runner.Line(seen[i].node.Pos())})

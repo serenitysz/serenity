@@ -53,6 +53,15 @@ func commented(n int) int {
 	}
 }
 
+// The comment after the brace would join the one above it.
+func ends(n int) {
+	if n > 0 {
+		return
+	} else { // want `the if block ends with a return, so drop this else and outdent its code`
+		println(n) // n
+	} // end
+}
+
 // Only the first condition is known to be false in the last else.
 func labeled(n int) {
 end:

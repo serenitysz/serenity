@@ -22,7 +22,7 @@ var messages [ruleIDLimit]atomic.Pointer[[]part]
 //
 // RuleMetadata.Message is a text with marks for what is in the issue:
 //
-//   - %1 and %2 are the two texts of ArgStr1, in quotes, and %a and %b are the same without them.
+//   - %1 and %2 are the two texts of ArgStr1, in quotes, and %a and %b are the same without them, on one line.
 //   - %n is ArgInt1, and %m is ArgInt2.
 //   - [...] is left out when one of the marks in it stands for nothing: an empty text, or 0.
 //   - {a|b|c} is one of the options, the one that ArgInt1 says. The first one is 0.
@@ -59,9 +59,9 @@ func appendParts(dst []byte, parts []part, issue *Issue) []byte {
 		case '2':
 			dst = appendQuote(dst, second)
 		case 'a':
-			dst = append(dst, first...)
+			dst = appendLine(dst, first)
 		case 'b':
-			dst = append(dst, second...)
+			dst = appendLine(dst, second)
 		case 'n':
 			dst = strconv.AppendUint(dst, uint64(issue.ArgInt1), 10)
 		case 'm':
@@ -112,6 +112,23 @@ func parseMessage(message string) []part {
 		}
 
 		all = append(all, p)
+	}
+}
+
+// appendLine appends a text as one line. Code can take several, as a chain of calls does.
+func appendLine(dst []byte, s string) []byte {
+	for {
+		line, rest, found := strings.Cut(s, "\n")
+		if !found {
+			return append(dst, s...)
+		}
+
+		line = strings.TrimRight(line, " \t\r")
+		dst = append(dst, line...)
+
+		if s = strings.TrimLeft(rest, " \t\r\n"); s != "" && !strings.HasSuffix(line, ".") {
+			dst = append(dst, ' ')
+		}
 	}
 }
 

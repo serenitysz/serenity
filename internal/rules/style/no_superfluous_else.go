@@ -42,10 +42,22 @@ func NoSuperfluousElse(keepScope, skipBools bool) rules.Check {
 			issue.ArgStr1 = flow.Called(stmt.Body)
 		}
 
-		pos := stmt.Body.End()
-		pos += token.Pos(bytes.LastIndex(runner.Text(pos, body.Pos()), []byte("else")))
+		runner.ReportFixable(elseOf(runner, stmt), issue, c.outdent(stmt))
+	}
+}
 
-		runner.ReportFixable(pos, issue, c.outdent(stmt))
+// elseOf returns the position of the else of an if. The comments around it can have the word too.
+func elseOf(runner *rules.Runner, stmt *ast.IfStmt) token.Pos {
+	for pos := stmt.Body.End(); ; {
+		text := runner.Text(pos, stmt.Else.Pos())
+		at := bytes.Index(text, []byte("else"))
+
+		comment := bytes.Index(text[:at], []byte("/*"))
+		if comment < 0 {
+			return pos + token.Pos(at)
+		}
+
+		pos += token.Pos(comment + bytes.Index(text[comment:], []byte("*/")) + len("*/"))
 	}
 }
 
@@ -118,6 +130,12 @@ func (c *chain) outdent(stmt *ast.IfStmt) *rules.Edit {
 	code := bytes.TrimRight(c.runner.Text(from, c.body.Rbrace), " \t\r\n")
 	if len(code) == 0 {
 		return c.runner.Replace(stmt.Body.End(), to, "")
+	}
+
+	// What follows the brace would go into a comment at the end of the code.
+	last := code[bytes.LastIndexByte(code, '\n')+1:]
+	if rules.HasComment(last) && len(bytes.TrimSpace(c.runner.RestOfLine(to))) > 0 {
+		return nil
 	}
 
 	return c.runner.Replace(stmt.Body.End(), from, c.runner.LineBreak()).

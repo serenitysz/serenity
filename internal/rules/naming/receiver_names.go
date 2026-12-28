@@ -15,7 +15,7 @@ func NoGenericReceiverNames(runner *rules.Runner, node ast.Node) {
 	case id.Name == "_":
 		runner.ReportFixable(id.Pos(), rules.Issue{ArgStr1: id.Name, ArgInt1: 1},
 			runner.Replace(id.Pos(), node.(*ast.FuncDecl).Recv.List[0].Type.Pos(), ""))
-	case isGeneric(id.Name):
+	case isGeneric(id.Name) && typ != "":
 		runner.Report(id.Pos(), rules.Issue{ArgStr1: rules.PackContext2(id.Name, typ)})
 	}
 }

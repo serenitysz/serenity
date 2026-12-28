@@ -16,18 +16,21 @@ const commaOkValues = 2
 // in the file, and an empty one when it says nothing of the type.
 func Find(stack []ast.Node, ident *ast.Ident) (*Declaration, int) {
 	name, use := ident.Name, ident.Pos()
+	if name == "_" {
+		return nil, 0 // nothing can refer to it
+	}
 
 	for i := len(stack) - 1; i >= 0; i-- {
 		var d *Declaration
 
 		switch n := stack[i].(type) {
 		case *ast.BlockStmt:
-			d = lastIn(n.List, name, use)
+			d = inBlock(stack[:i], n.List, name, use)
 		case *ast.CaseClause:
-			d = lastIn(n.Body, name, use)
+			d = inBlock(stack[:max(i-1, 0)], n.Body, name, use) // the switch has a block around its clauses
 		case *ast.CommClause:
-			if d = lastIn(n.Body, name, use); d == nil {
-				d = before(n.Comm, name, use)
+			if d = before(n.Comm, name, use); d == nil {
+				d = firstIn(n.Body, name, use)
 			}
 		case *ast.IfStmt:
 			d = before(n.Init, name, use)
@@ -38,7 +41,7 @@ func Find(stack []ast.Node, ident *ast.Ident) (*Declaration, int) {
 		case *ast.TypeSwitchStmt:
 			if d = before(n.Init, name, use); d == nil {
 				// The symbol of switch v := x.(type) has a different type in each clause.
-				if declaresName(n.Assign, name) && n.Assign.End() <= use {
+				if isSymbol(n, name) && n.Assign.End() <= use {
 					return &Declaration{}, i
 				}
 			}
@@ -120,23 +123,62 @@ type Declaration struct {
 	First, Element ast.Expr
 }
 
-// lastIn returns the last declaration of name among the statements of a block that end before use: a
-// name is in scope from the end of the statement that declares it, so in flag := flag == true the
-// right-hand flag is the outer one.
-func lastIn(list []ast.Stmt, name string, use token.Pos) *Declaration {
-	var found *Declaration
-
+// firstIn returns the declaration of name among the statements of a block that end before use: a name is in
+// scope from the end of the statement that declares it, so in flag := flag == true the right-hand flag is
+// the outer one. A second := with the name declares nothing, as in b, err := f() after a, err := f().
+func firstIn(list []ast.Stmt, name string, use token.Pos) *Declaration {
 	for _, stmt := range list {
 		if stmt.End() > use {
 			break
 		}
 
 		if d := in(stmt, name); d != nil {
-			found = d
+			return d
 		}
 	}
 
-	return found
+	return nil
+}
+
+// inBlock is firstIn for the block of a function or of a clause, which is in the last node of stack. A := at the top
+// of it can also give another value to what the node declares: a parameter, or the symbol of a type switch.
+func inBlock(stack []ast.Node, list []ast.Stmt, name string, use token.Pos) *Declaration {
+	d := firstIn(list, name, use)
+	if d == nil || len(stack) == 0 {
+		return d
+	}
+
+	declared := false
+
+	switch n := stack[len(stack)-1].(type) {
+	case *ast.FuncDecl:
+		declared = inFields(name, n.Recv, n.Type.Params, n.Type.Results) != nil
+	case *ast.FuncLit:
+		declared = inFields(name, n.Type.Params, n.Type.Results) != nil
+	case *ast.TypeSwitchStmt:
+		declared = isSymbol(n, name)
+	}
+
+	if declared {
+		return nil
+	}
+
+	return d
+}
+
+// IsReplaced reports whether use, a parameter of fn, has another value than the caller gave it: that of a :=
+// at the top of the function, before it.
+func IsReplaced(fn ast.Node, use *ast.Ident) bool {
+	var body *ast.BlockStmt
+
+	switch f := fn.(type) {
+	case *ast.FuncDecl:
+		body = f.Body
+	case *ast.FuncLit:
+		body = f.Body
+	}
+
+	return body != nil && firstIn(body.List, use.Name, use.Pos()) != nil
 }
 
 func before(stmt ast.Stmt, name string, use token.Pos) *Declaration {
@@ -265,19 +307,11 @@ func InFile(file *ast.File, name string) *Declaration {
 	return nil
 }
 
-func declaresName(stmt ast.Stmt, name string) bool {
-	assign, ok := stmt.(*ast.AssignStmt)
-	if !ok || assign.Tok != token.DEFINE {
-		return false
-	}
+// isSymbol reports whether name is the one that a type switch declares.
+func isSymbol(n *ast.TypeSwitchStmt, name string) bool {
+	assign, ok := n.Assign.(*ast.AssignStmt)
 
-	for _, lhs := range assign.Lhs {
-		if IsNamed(lhs, name) {
-			return true
-		}
-	}
-
-	return false
+	return ok && len(assign.Lhs) > 0 && IsNamed(assign.Lhs[0], name)
 }
 
 func isCommaOk(expr ast.Expr) bool {

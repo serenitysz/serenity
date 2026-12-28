@@ -120,3 +120,9 @@ func shadowed(os exiter, t *testing.T) {
 	t.Skip("on")
 	println("runs")
 }
+
+// This panic is another one than Go has.
+func ownPanic(panic func(string)) {
+	panic("not really")
+	println("still here")
+}

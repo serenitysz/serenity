@@ -370,15 +370,17 @@ func (p *suppressionParser) scope(sup *Suppression, group *ast.CommentGroup, sta
 	lineStart := bytes.LastIndexByte(p.src[:start], '\n') + 1
 	sup.From, sup.To = p.line(start), p.line(end)
 
-	if len(bytes.TrimSpace(p.src[lineStart:start])) > 0 || !p.endsLine(end) {
+	if len(bytes.Trim(p.src[lineStart:start], " \t\r\ufeff")) > 0 || !p.endsLine(end) {
 		sup.Scope = ScopeLine
 		return
 	}
 
 	sup.Scope = ScopeBlock
 
-	// The comments of a group, such as those that document a function, all go with what is below.
+	// The comments of a group, such as those that document a function, all go with what is below. And without
+	// code there, one of them can have the issue, such as a line that is too long.
 	code := commentEnd(p.src, p.tokens.Offset(group.List[len(group.List)-1].Pos()))
+	sup.To = p.line(code)
 
 	if p.endsLine(code) {
 		code = skipBlanks(p.src, code) + 1
@@ -528,6 +530,24 @@ type directive struct {
 	suffix string // such as -file, with whatever else is joined to the marker
 	rules  []string
 	reason string
+}
+
+// WithoutSuppressions returns code without its suppression comments. A rule that takes a comment for a reason
+// leaves them out: with one for that rule, it would say nothing, and the suppression would cover no issue.
+func WithoutSuppressions(src []byte) []byte {
+	for {
+		marker := bytes.Index(src, []byte(SuppressionMarker))
+		if marker < 0 {
+			return src
+		}
+
+		start := max(bytes.LastIndex(src[:marker], []byte("//")), bytes.LastIndex(src[:marker], []byte("/*")))
+		if start < 0 || commentEnd(src, start) < marker {
+			return src // it is in a string
+		}
+
+		src = slices.Concat(bytes.TrimRight(src[:start], " \t\r\n"), src[commentEnd(src, start):])
+	}
 }
 
 // parseDirective reads a comment. One that starts with the marker counts even when it is wrong,

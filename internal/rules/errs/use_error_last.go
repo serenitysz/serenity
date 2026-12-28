@@ -11,7 +11,7 @@ import (
 // says whether there was an error to get, as in v, ok := m[k].
 func UseErrorLast(runner *rules.Runner, node ast.Node) {
 	fn := node.(*ast.FuncDecl)
-	if fn.Type.Results == nil {
+	if fn.Type.Results.NumFields() == 0 {
 		return
 	}
 

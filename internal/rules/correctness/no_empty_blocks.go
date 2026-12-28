@@ -50,5 +50,5 @@ func holdsComment(runner *rules.Runner, block *ast.BlockStmt) bool {
 		return false
 	}
 
-	return bytes.IndexByte(src[open+1:end], '/') >= 0
+	return bytes.IndexByte(rules.WithoutSuppressions(src[open+1:end]), '/') >= 0
 }

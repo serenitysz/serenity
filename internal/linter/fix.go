@@ -55,14 +55,7 @@ func (l *Linter) applyFixes(p *pkg) error {
 	before := slices.Clone(p.files)
 
 	for pass := 1; ; pass++ {
-		var changed []int
-
-		for i, f := range p.files {
-			if slices.ContainsFunc(f.issues, l.fixes) {
-				changed = append(changed, i)
-			}
-		}
-
+		changed := l.toFix(p)
 		if len(changed) == 0 {
 			break
 		}
@@ -83,7 +76,37 @@ func (l *Linter) applyFixes(p *pkg) error {
 	return p.writeFixes(before)
 }
 
-// fixPass applies the fixes of the changed files, and lints what the fixes can change.
+// toFix returns the files that have an issue this run fixes. When none is left, it lints the files again whose
+// issues the others decide: a fix in one can solve an issue of another, or bring one.
+func (l *Linter) toFix(p *pkg) (files []int) {
+	for {
+		for i, f := range p.files {
+			if slices.ContainsFunc(f.issues, l.fixes) {
+				files = append(files, i)
+			}
+		}
+
+		if len(files) > 0 || !p.changed {
+			return files
+		}
+
+		var again []int
+
+		for i, f := range p.files {
+			if f.depends && len(p.files) > 1 {
+				again = append(again, i)
+			}
+		}
+
+		p.changed = false
+
+		parallel.For(l.Workers, len(again), func(k int) { l.lintFile(p, again[k]) })
+		l.settle(p)
+		l.markOld(p)
+	}
+}
+
+// fixPass applies the fixes of the changed files, and lints these again.
 func (l *Linter) fixPass(p *pkg, changed []int) error {
 	parsed := make([]parsedFile, len(changed))
 	errs := make([]error, len(changed))
@@ -99,6 +122,8 @@ func (l *Linter) fixPass(p *pkg, changed []int) error {
 	for k, i := range changed {
 		p.files[i] = parsed[k].file
 	}
+
+	p.forget()
 
 	each(func(k int) { l.lintTree(p, changed[k], parsed[k]) })
 

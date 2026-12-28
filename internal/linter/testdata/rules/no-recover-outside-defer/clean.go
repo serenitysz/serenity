@@ -33,6 +33,17 @@ func handlers(w *worker, job func()) {
 	job()
 }
 
+func (w *worker) handleNext() {
+	recover()
+}
+
+func chained(w *worker, job func()) {
+	defer w.
+		handleNext()
+
+	job()
+}
+
 // Something else can defer these.
 func given(run func(func())) {
 	run(func() {
