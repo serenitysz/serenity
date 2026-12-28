@@ -6,11 +6,10 @@ import (
 )
 
 var docsCmd = &cobra.Command{
-	Use:   "docs",
-	Short: "Open Serenity documentation in the browser quickly",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return docs.Open()
-	},
+	Use:     "docs",
+	Short:   "Open the documentation in the browser",
+	GroupID: ownGroup,
+	RunE:    func(cmd *cobra.Command, args []string) error { return docs.Open() },
 }
 
 func init() {

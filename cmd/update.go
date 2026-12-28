@@ -12,8 +12,9 @@ func newUpdateCmd() *cobra.Command {
 	var check, refresh bool
 
 	cmd := &cobra.Command{
-		Use:   "update [version]",
-		Short: "Replace serenity with its latest version, or with another one",
+		Use:     "update [version]",
+		Short:   "Install the latest version, or another one",
+		GroupID: ownGroup,
 		Long: `Replace the running binary with the latest release, or with the version given, which can be
 older. The archive must have the checksum that the release publishes.
 
@@ -21,7 +22,7 @@ A serenity that Homebrew or the go command installed is not replaced: update pri
 command that does it.`,
 		Example: `  serenity update          # the latest version
   serenity update v0.3.1   # that version
-  serenity update --check  # only tell whether there is a newer one`,
+  serenity update --check  # only say if there is one`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if refresh {

@@ -96,7 +96,7 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 	l := linter.New(cfg, options)
 
 	rep := newReport(failOn)
-	rep.writeMode, rep.changes = opts.Write, options.Changes
+	rep.writeMode, rep.again, rep.changes = opts.Write, opts.Again, options.Changes
 	docs := newDocuments(rep, outs)
 
 	if err := l.Run(targets, docs.newRenderer); err != nil {

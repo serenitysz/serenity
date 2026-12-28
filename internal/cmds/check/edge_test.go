@@ -204,7 +204,11 @@ func TestLimitReachedFollowsTheEffectiveLimit(t *testing.T) {
 
 // A list that ended at the limit looks complete, so the summary says that it may not be.
 func TestSummarySaysThatTheRunStoppedAtItsLimit(t *testing.T) {
-	const notice = "Stopped at the limit of 2. Use --max-issues 0 to see all."
+	const (
+		notice = "\n\nStopped at the limit of 2. Use --max-issues 0 to see all.\n\n"
+		row    = "\n  all      serenity check --max-issues 0 • stopped at 2\n"
+		line   = "warn  stopped at the limit of 2, see all with --max-issues 0\n"
+	)
 
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "a.go"), manyIssues(3))
@@ -213,19 +217,17 @@ func TestSummarySaysThatTheRunStoppedAtItsLimit(t *testing.T) {
 		writeFile(t, filepath.Join(dir, "serenity.json"),
 			strings.TrimSuffix(magicConfig, "}")+`,"issues":{"max":`+limit+`}}`)
 
-		page, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{"pretty", "markdown"}})
-		if err == nil {
-			t.Fatalf("limit %s: no issues", limit)
-		}
+		opts := &CheckOptions{Formats: []string{"pretty", "markdown"}, FailOn: "never", Again: "serenity check"}
 
-		if strings.HasSuffix(err.Error(), "\n"+notice) != stopped || strings.Contains(page, "\n\n"+notice+"\n\n") != stopped {
-			t.Errorf("limit %s: got the summary\n%v\nand the page\n%s", limit, err, page)
+		page, stderr, _ := runCheck(t, dir, opts)
+		if strings.HasSuffix(stderr, row) != stopped || strings.Contains(page, notice) != stopped {
+			t.Errorf("limit %s: got the summary\n%s\nand the page\n%s", limit, stderr, page)
 		}
 
 		// concise has no summary, and only issues in stdout.
 		want := ""
 		if stopped {
-			want = notice + "\n"
+			want = line
 		}
 
 		lines, stderr, _ := runCheck(t, dir, &CheckOptions{Formats: []string{"concise"}})
@@ -233,7 +235,7 @@ func TestSummarySaysThatTheRunStoppedAtItsLimit(t *testing.T) {
 			t.Errorf("limit %s: concise wrote %q to stderr, and to stdout\n%s", limit, stderr, lines)
 		}
 
-		if _, stderr, _ = runCheck(t, dir, &CheckOptions{Formats: []string{"concise", "pretty"}}); strings.Contains(stderr, notice) {
+		if _, stderr, _ = runCheck(t, dir, &CheckOptions{Formats: []string{"concise", "pretty"}}); strings.Contains(stderr, line) {
 			t.Errorf("limit %s: the summary and concise both have the notice", limit)
 		}
 	}

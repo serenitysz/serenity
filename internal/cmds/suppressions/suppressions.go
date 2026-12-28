@@ -2,11 +2,11 @@
 package suppressions
 
 import (
-	"cmp"
 	"fmt"
 	"io"
 	"os"
 	"slices"
+	"strconv"
 
 	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/cmds/document"
@@ -121,35 +121,67 @@ func newAnswer(files []linter.FileSuppressions, only []string) *answer {
 	return doc
 }
 
-// Print writes the suppressions of each file under its path, and their total.
+// Print writes the suppressions of each file under its path, as their comments have them, and the total.
 func (d *answer) Print(s render.Screen) {
 	if d.Summary.Total == 0 {
-		fmt.Fprintln(s, "No suppressions found")
+		s.Info("no suppressions")
 		return
 	}
 
-	for i := 0; i < len(d.Suppressions); {
-		path := d.Suppressions[i].Path
-		fmt.Fprintln(s, path)
+	var (
+		rows = make([][]render.Cell, 0, len(d.Suppressions))
+		path string
+		link = check.FileLinks(s)
+	)
 
-		var rows [][]render.Cell
+	for i := range d.Suppressions {
+		sup := &d.Suppressions[i]
 
-		for ; i < len(d.Suppressions) && d.Suppressions[i].Path == path; i++ {
-			sup := &d.Suppressions[i]
-			at, reason := fmt.Sprintf("%d:%d", sup.Line, sup.Column), cmp.Or(sup.Reason, "(no reason)")
-			rows = append(rows, []render.Cell{{Text: at}, {Text: sup.Rule}, {Text: sup.Scope}, {Text: reason}})
+		if sup.Path != path {
+			if path = sup.Path; i > 0 {
+				rows = append(rows, nil)
+			}
+
+			rows = append(rows, []render.Cell{{Text: path, Style: s.Style(render.Bold)}})
 		}
 
-		s.Table(rows)
+		rows = append(rows, []render.Cell{
+			{Text: strconv.Itoa(sup.Line) + ":" + strconv.Itoa(sup.Column), Style: func(at string) string {
+				return s.Paint(link(at, sup.Path, sup.Line, sup.Column), render.Gray)
+			}},
+			commentCell(s, sup),
+		})
 	}
 
-	fmt.Fprintf(s, "\n%s in %s", count(d.Summary.Total, "suppression"), count(d.Summary.Files, "file"))
-
-	if d.Summary.WithoutReason > 0 {
-		fmt.Fprintf(s, ", %d without a reason", d.Summary.WithoutReason)
-	}
-
+	s.Table(rows)
 	fmt.Fprintln(s)
+
+	total := count(d.Summary.Total, "suppression") + " in " + count(d.Summary.Files, "file")
+	if n := d.Summary.WithoutReason; n > 0 {
+		s.Warn("%s, %d without a reason", total, n)
+	} else {
+		s.Info("%s", total)
+	}
+}
+
+// commentCell has what the comment of a suppression says: the rule, what it covers when that is more than
+// a line, and the reason.
+func commentCell(s render.Screen, sup *suppression) render.Cell {
+	scope, reason, color := ": ", sup.Reason, ""
+	if sup.Scope != rules.ScopeLine.String() {
+		scope = " (" + sup.Scope + "): "
+	}
+
+	if reason == "" {
+		reason, color = "no reason", render.Yellow
+	}
+
+	return render.Cell{Text: sup.Rule + scope + reason, Style: func(text string) string {
+		rest := text[len(sup.Rule):]
+		rule := s.Link(sup.Rule, version.RuleDocsURL(sup.Rule))
+
+		return s.Paint(rule, render.Blue) + s.Paint(rest[:len(scope)], render.Gray) + s.Paint(rest[len(scope):], color)
+	}}
 }
 
 func count(n int, name string) string {

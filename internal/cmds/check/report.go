@@ -24,6 +24,7 @@ type report struct {
 	blob         string
 	failOn       rules.FailOn
 	writeMode    bool
+	again        string // see CheckOptions.Again
 	limitReached bool
 	suppressed   int // see suppressedTotal
 	fixPasses    int // how many times it fixed the package that took the most

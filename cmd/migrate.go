@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"os"
-	"strings"
 
 	"github.com/serenitysz/serenity/internal/cmds/migrate"
 	"github.com/serenitysz/serenity/internal/gcpolicy"
@@ -13,8 +12,9 @@ func newMigrateCmd() *cobra.Command {
 	var opts migrate.Options
 
 	cmd := &cobra.Command{
-		Use:   "migrate [revive|golangci]",
-		Short: "Create a config from the one of Revive or golangci-lint",
+		Use:     "migrate [revive|golangci]",
+		Short:   "Create a config from Revive or golangci-lint",
+		GroupID: configGroup,
 		Long: `Create a config that turns on what the one of Revive or golangci-lint does, with the same limits
 and for the same files, and say what is not the same here. The other config stays as it is.
 
@@ -25,10 +25,10 @@ With --comments, those that hide an issue from the other linter, such as //nolin
 here. A name that has no rule here stays in its comment. If there is a serenity.json already, only
 the comments change.`,
 		Example: `  serenity migrate
-  serenity migrate --dry-run               # only say what it would do
+  serenity migrate --dry-run             # change nothing
   serenity migrate golangci --path ci/lint.yml
-  serenity migrate --preset recommended    # and the rules that most projects want
-  serenity migrate --comments              # and the comments, right away or later on`,
+  serenity migrate --preset recommended  # with its rules
+  serenity migrate --comments            # and //nolint`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
@@ -40,7 +40,7 @@ the comments change.`,
 			}
 
 			opts.Verbose, _ = cmd.Flags().GetBool("verbose")
-			opts.Again = strings.Join(append([]string{"serenity"}, os.Args[1:]...), " ")
+			opts.Again = typed()
 
 			gcpolicy.Tune()
 
@@ -49,9 +49,10 @@ the comments change.`,
 	}
 
 	flags := cmd.Flags()
-	flags.StringVar(&opts.Path, "path", "", "Config to read, instead of the one that a search finds")
-	flags.StringVarP(&opts.Output, "output", "o", "", "File to create, or - to print it (default serenity.json)")
-	flags.StringVar(&opts.Preset, "preset", "none", "Rules to add the migrated ones to: none, recommended or strict")
+	flags.StringVar(&opts.Path, "path", "", "Read this `file`, instead of the one that a search finds")
+	flags.StringVarP(&opts.Output, "output", "o", "", "Create this `file`, or print it with - (default serenity.json)")
+	flags.StringVar(&opts.Preset, "preset", "none",
+		"Add to the rules of a `preset`: none (default), recommended or strict")
 	flags.BoolVar(&opts.Similar, "similar", false, "Also turn on the rules that are only similar")
 	flags.BoolVar(&opts.Comments, "comments", false, "Also replace the comments that hide issues, like //nolint")
 	flags.BoolVar(&opts.Force, "force", false, "Overwrite the file if there is one")

@@ -12,8 +12,49 @@ import (
 	"github.com/serenitysz/serenity/internal/version"
 )
 
-// footer is the summary the pretty format prints after the issues.
-func (r *report) footer() string {
+// writeFooter writes what ends the pretty format: the summary, and the commands that do more than this run.
+func (r *report) writeFooter(s render.Screen) {
+	text := render.Wrap(r.summary(), "      ")
+
+	switch {
+	case r.failed():
+		s.Fail("%s", text)
+	case r.fixed == r.total:
+		s.Done("%s", text)
+	default:
+		s.Warn("%s", text)
+	}
+
+	if r.fixables+r.unsafeFixables > 0 || r.limitReached {
+		fmt.Fprintln(s)
+	}
+
+	next := func(label, command, note string) { s.Detail(label, s.Paint(command, render.Bold), "", " • "+note) }
+
+	fix := strings.Replace(r.again, "--staged", "--since HEAD", 1) // --write does not go with --staged
+	if !r.writeMode {
+		fix += " --write"
+	}
+
+	if r.fixables > 0 {
+		next("fix", fix, pluralize(r.fixables, "issue"))
+	}
+
+	switch {
+	case r.unsafeFixables > 0 && r.fixables > 0:
+		next("unsafe", fix+" --unsafe", fmt.Sprintf("%d more", r.unsafeFixables))
+	case r.unsafeFixables > 0:
+		next("unsafe", fix+" --unsafe", pluralize(r.unsafeFixables, "issue"))
+	}
+
+	if r.limitReached {
+		all := strings.Replace(r.again, fmt.Sprintf(" --max-issues %d", r.total), "", 1)
+		next("all", all+" --max-issues 0", fmt.Sprintf("stopped at %d", r.total))
+	}
+}
+
+// summary counts the issues in a line. It is also the error of a run that fails.
+func (r *report) summary() string {
 	details := r.describe()
 	if n, ok := r.suppressedTotal(); ok && n > 0 {
 		details += fmt.Sprintf("; %d suppressed", n)
@@ -22,12 +63,8 @@ func (r *report) footer() string {
 	noun, where := r.about()
 	text := fmt.Sprintf("%s found%s (%s)", pluralize(r.total, noun), where, details)
 
-	if fixes := r.fixes(); fixes != "" {
-		text += ", " + fixes
-	}
-
-	if limit := r.limit(); limit != "" {
-		text += "\n" + limit
+	if r.fixed > 0 {
+		text += fmt.Sprintf(", %d fixed", r.fixed)
 	}
 
 	return text
@@ -112,10 +149,11 @@ func (r *report) describe() string {
 func (r *report) finish(outs []*output) error {
 	onStderr := prettyOnStderr(outs)
 	isConcise := func(o *output) bool { return o.spec.format == formatConcise }
+	s := render.ScreenOn(os.Stderr, os.Stderr)
 
 	switch {
 	case onStderr && !r.failed() && r.total > 0:
-		writeFooter(os.Stderr, r.footer(), false)
+		r.writeFooter(s)
 	case onStderr && r.changes != nil && r.total == 0:
 		// Without a word, a run that compared with the wrong branch would look the same.
 		_, since := r.about()
@@ -125,15 +163,14 @@ func (r *report) finish(outs []*output) error {
 			kind, since = "staged", ""
 		}
 
-		text := "No " + kind + " Go files to check" + since
 		if r.changedFiles > 0 {
-			text = "No new issues in " + pluralize(r.changedFiles, kind+" file") + since
+			s.Done("no new issues in %s%s", pluralize(r.changedFiles, kind+" file"), since)
+		} else {
+			s.Info("no %s Go files to check%s", kind, since)
 		}
-
-		fmt.Fprintln(os.Stderr, render.Paint(text, render.Green, false))
 	case !onStderr && r.limitReached && slices.ContainsFunc(outs, isConcise):
 		// concise has only issues, so nothing else tells that there can be more.
-		writeFooter(os.Stderr, r.limit(), false)
+		s.Warn("stopped at the limit of %d, see all with --max-issues 0", r.total)
 	}
 
 	return r.result(!onStderr)
@@ -146,7 +183,7 @@ func (r *report) result(quiet bool) error {
 		return nil
 	}
 
-	return summaryError{message: r.footer(), quiet: quiet}
+	return summaryError{r, quiet}
 }
 
 func fixableText(count int) string {
@@ -193,28 +230,22 @@ func joinSummaryParts(parts []string) string {
 
 // summaryError ends a run whose issues reach the fail-on threshold (exit code 1).
 type summaryError struct {
-	message string
-	quiet   bool
+	report *report
+	quiet  bool
 }
 
 func (e summaryError) Error() string {
-	return e.message
+	return e.report.summary()
 }
 
 func (e summaryError) Unwrap() error {
 	return exception.ErrIssues
 }
 
-func (e summaryError) WriteCLI(w io.Writer, noColor bool) {
-	if e.quiet {
-		return
+func (e summaryError) WriteCLI(w io.Writer, _ bool) {
+	if !e.quiet {
+		e.report.writeFooter(render.ScreenOn(w, w))
 	}
-
-	writeFooter(w, e.message, noColor)
-}
-
-func writeFooter(w io.Writer, message string, noColor bool) {
-	_, _ = fmt.Fprintf(w, "%s\n", render.Paint(message, render.Yellow, noColor))
 }
 
 func pluralize(count int, singular string) string {

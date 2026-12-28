@@ -22,7 +22,7 @@ var rootCmd = &cobra.Command{
 	SilenceErrors: true,
 	Version:       version.Version,
 	Use:           "serenity <command> [flags]",
-	Short:         "Serenity is an aggressive, no-noise and ultra fast Go linter",
+	Short:         "An aggressive, no-noise and ultra fast Go linter",
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		noColor, err := cmd.Flags().GetBool("no-color")
 		if err != nil {
@@ -57,7 +57,8 @@ func Exec() {
 
 func init() {
 	rootCmd.PersistentFlags().Bool("no-color", false, "Remove color from the output")
-	rootCmd.PersistentFlags().Bool("verbose", false, "Print additional diagnostics and processed files")
+	rootCmd.PersistentFlags().Bool("verbose", false, "Print long lists of migrate in full")
 	rootCmd.PersistentFlags().StringP("config", "c", "",
-		"Config file (default the serenity.json of this folder, or of the closest one above)")
+		"Config `file` (default the closest serenity.json from this folder up)")
+	rootCmd.Flags().BoolP("version", "v", false, "Print the version")
 }

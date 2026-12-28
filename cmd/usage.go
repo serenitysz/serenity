@@ -71,14 +71,7 @@ func unknownCommandError(cmd *cobra.Command, name string) error {
 		)
 	}
 
-	var names []string
-
-	for _, sub := range cmd.Commands() {
-		if sub.IsAvailableCommand() {
-			names = append(names, sub.Name())
-		}
-	}
-
+	names := commandNames(cmd)
 	hint := "the commands are " + strings.Join(names, ", ")
 
 	if closest := suggest.Closest(name, names); closest != "" {
@@ -88,6 +81,16 @@ func unknownCommandError(cmd *cobra.Command, name string) error {
 	}
 
 	return exception.WithHint(exception.CommandError("unknown command %q for %s", name, cmd.CommandPath()), hint)
+}
+
+func commandNames(cmd *cobra.Command) (names []string) {
+	for _, sub := range cmd.Commands() {
+		if sub.IsAvailableCommand() {
+			names = append(names, sub.Name())
+		}
+	}
+
+	return names
 }
 
 // isPath reports whether an argument looks like something to check.
@@ -129,6 +132,9 @@ func valueOf(flag *pflag.Flag) string {
 }
 
 func helpHint(cmd *cobra.Command) string { return "run " + cmd.CommandPath() + " --help" }
+
+// typed returns the command as it was typed, for the ones that a command proposes.
+func typed() string { return strings.Join(append([]string{"serenity"}, os.Args[1:]...), " ") }
 
 // formatValues returns the values of -f and --format in the command line. The parser stops at
 // the first flag it does not know, so it may not have seen them.

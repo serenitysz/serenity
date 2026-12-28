@@ -5,11 +5,13 @@ import (
 	"runtime"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/version"
 )
 
-const docsURL = version.DocsURL
+const docsURL = version.DocsURL + "docs"
 
+// Open opens the documentation in the browser, and says where it is for a machine without one.
 func Open() error {
 	var cmd *exec.Cmd
 
@@ -23,8 +25,13 @@ func Open() error {
 	}
 
 	if err := cmd.Start(); err != nil {
-		return exception.InternalError("could not open the Serenity documentation in your browser: %w", err)
+		return exception.WithHint(
+			exception.InternalError("could not open the browser: %w", err),
+			"the documentation is at "+docsURL,
+		)
 	}
+
+	render.Stdout.Info("opening %s", render.Stdout.Paint(docsURL, render.Blue))
 
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/serenitysz/serenity/internal/cmds/document"
@@ -25,6 +26,8 @@ type CleanOptions struct {
 	Format   string
 	Projects []string
 	DryRun   bool
+	// Again is this command as it was typed, for the one that a dry run proposes.
+	Again string
 }
 
 type infoDocument struct {
@@ -52,6 +55,8 @@ type cleanDocument struct {
 	Bytes     int64    `json:"bytes"`
 	Packages  int      `json:"packages"`
 	NotCached []string `json:"notCached"`
+
+	again string
 }
 
 // Dir writes the cache directory. It does not have to exist, or to be one.
@@ -105,7 +110,7 @@ func Clean(w io.Writer, paths []string, opts CleanOptions) error {
 
 		doc := &cleanDocument{
 			Version: schemaVersion, Serenity: version.Version, Dir: dir, DryRun: opts.DryRun,
-			Bytes: removed.Bytes, Packages: removed.Packages, NotCached: removed.NotCached,
+			Bytes: removed.Bytes, Packages: removed.Packages, NotCached: removed.NotCached, again: opts.Again,
 		}
 		if doc.NotCached == nil {
 			doc.NotCached = []string{} // [] in the document, not null
@@ -198,46 +203,56 @@ func newInfoDocument(dir string, info linter.CacheInfo) *infoDocument {
 func (d *infoDocument) Print(s render.Screen) {
 	const minute = "2006-01-02 15:04"
 
-	text := "Directory:  " + d.Dir +
-		"\nSize:       " + formatSize(d.Bytes) +
-		"\nIndexes:    " + strconv.Itoa(d.Indexes) + " (one per project and config)" +
-		"\nPackages:   " + strconv.Itoa(d.Packages) + "\n"
+	s.Title("cache")
+	fmt.Fprintln(s)
+	s.Detail("folder", d.Dir, "", "")
+
+	if d.Bytes == 0 {
+		s.Detail("size", "empty", "", "")
+		return
+	}
+
+	s.Detail("size", formatSize(d.Bytes), "", " • "+count(d.Packages, "package")+" in "+count(d.Indexes, "index file"))
 
 	if d.Oldest != nil {
-		text += "Oldest:     " + d.Oldest.Local().Format(minute) +
-			"\nNewest:     " + d.Newest.Local().Format(minute) + "\n"
+		s.Detail("written", d.Oldest.Local().Format(minute), "", " • the oldest index file")
+		s.Detail("", d.Newest.Local().Format(minute), "", " • the newest one")
 	}
 
 	if d.Outdated.Files > 0 {
-		text += "Outdated:   " + count(d.Outdated.Files, "file") + ", " + formatSize(d.Outdated.Bytes) +
-			" (serenity cache clean removes them)\n"
+		s.Detail("unused", formatSize(d.Outdated.Bytes), "", " • "+count(d.Outdated.Files, "file")+" of other versions")
 	}
 
-	fmt.Fprint(s, text)
+	fmt.Fprintln(s)
+	s.Command("clean", "serenity cache clean")
 }
 
 func (d *cleanDocument) Print(s render.Screen) {
-	verb := "Removed "
-	if d.DryRun {
-		verb = "Would remove "
+	what := count(d.Packages, "package") + " (" + formatSize(d.Bytes) + ")"
+	if d.Packages == 0 {
+		what = formatSize(d.Bytes) + " of unused files"
 	}
 
-	text := ""
-
 	switch {
-	case d.Packages > 0:
-		text = verb + count(d.Packages, "package") + " (" + formatSize(d.Bytes) + ") from " + d.Dir + "\n"
-	case d.Bytes > 0:
-		text = verb + formatSize(d.Bytes) + " of outdated files from " + d.Dir + "\n"
-	case len(d.NotCached) == 0:
-		text = "The cache is empty: " + d.Dir + "\n"
+	case d.Bytes == 0 && len(d.NotCached) == 0:
+		s.Info("the cache is empty")
+	case d.Bytes == 0:
+	case d.DryRun:
+		s.Info("would remove %s", what)
+	default:
+		s.Done("removed %s", what)
 	}
 
 	for _, path := range d.NotCached {
-		text += "Nothing cached for " + path + "\n"
+		s.Info("nothing cached for %s", path)
 	}
 
-	fmt.Fprint(s, text)
+	fmt.Fprintln(s)
+	s.Detail("folder", d.Dir, "", "")
+
+	if d.DryRun && d.Bytes > 0 {
+		s.Command("clean", strings.Replace(d.again, " --dry-run", "", 1))
+	}
 }
 
 func count(n int, noun string) string {

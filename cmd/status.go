@@ -7,8 +7,10 @@ import (
 )
 
 var statusCmd = &cobra.Command{
-	Use:   "status",
-	Short: "Show the version, the platform and whether the config is valid",
+	Use:     "status",
+	Short:   "Show the version, and check the config",
+	Long:    "Show the version, the platform and the config that applies, with what is wrong in it.",
+	GroupID: ownGroup,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		path, err := cmd.Flags().GetString("config")
 		if err != nil {

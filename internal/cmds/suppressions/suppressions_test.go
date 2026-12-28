@@ -2,6 +2,7 @@ package suppressions
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,18 +43,21 @@ func project(t *testing.T) {
 func TestRunPretty(t *testing.T) {
 	project(t)
 
-	const file, block, line = "  1:4  no-bare-returns   file   old code\n",
-		"  5:4  max-params        block  a table\n  5:4  no-magic-numbers  block  a table\n",
-		"  3:14  no-magic-numbers  line  (no reason)\n"
+	const a, b = "  a.go\n  1:4%s  no-bare-returns (file): old code\n" +
+		"  5:4%[1]s  max-params (block): a table\n  5:4%[1]s  no-magic-numbers (block): a table\n",
+		"  a-b/b.go\n  3:14  no-magic-numbers: no reason\n\n"
 
 	for _, tt := range []struct {
 		args, rules []string
 		want        string
 	}{
-		{nil, nil, "a-b/b.go\n" + line + "a.go\n" + file + block + "\n4 suppressions in 2 files, 1 without a reason\n"},
-		{[]string{"a.go"}, nil, "a.go\n" + file + block + "\n3 suppressions in 1 file\n"},
-		{[]string{"./..."}, []string{"no-bare-returns"}, "a.go\n  1:4  no-bare-returns  file  old code\n\n1 suppression in 1 file\n"},
-		{[]string{"c", "skipped"}, nil, "No suppressions found\n"},
+		{nil, nil, b + fmt.Sprintf(a, " ") + "\nwarn  4 suppressions in 2 files, 1 without a reason\n"},
+		{[]string{"a.go"}, nil, fmt.Sprintf(a, "") + "\ninfo  3 suppressions in 1 file\n"},
+		{
+			[]string{"./..."}, []string{"no-bare-returns"},
+			"  a.go\n  1:4  no-bare-returns (file): old code\n\ninfo  1 suppression in 1 file\n",
+		},
+		{[]string{"c", "skipped"}, nil, "info  no suppressions\n"},
 	} {
 		var out strings.Builder
 		if err := Run(&out, tt.args, Options{Format: "pretty", Rules: tt.rules}); err != nil {
