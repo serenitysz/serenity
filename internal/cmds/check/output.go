@@ -33,7 +33,7 @@ func (r *report) writeFooter(s render.Screen) {
 
 	fix := strings.Replace(r.again, "--staged", "--since HEAD", 1) // --write does not go with --staged
 	if !r.writeMode {
-		fix += " --write"
+		fix = withFlag(fix, " --write")
 	}
 
 	if r.fixables > 0 {
@@ -42,15 +42,24 @@ func (r *report) writeFooter(s render.Screen) {
 
 	switch {
 	case r.unsafeFixables > 0 && r.fixables > 0:
-		next("unsafe", fix+" --unsafe", fmt.Sprintf("%d more", r.unsafeFixables))
+		next("unsafe", withFlag(fix, " --unsafe"), fmt.Sprintf("%d more", r.unsafeFixables))
 	case r.unsafeFixables > 0:
-		next("unsafe", fix+" --unsafe", pluralize(r.unsafeFixables, "issue"))
+		next("unsafe", withFlag(fix, " --unsafe"), pluralize(r.unsafeFixables, "issue"))
 	}
 
 	if r.limitReached {
 		all := strings.Replace(r.again, fmt.Sprintf(" --max-issues %d", r.total), "", 1)
-		next("all", all+" --max-issues 0", fmt.Sprintf("stopped at %d", r.total))
+		next("all", withFlag(all, " --max-issues 0"), fmt.Sprintf("stopped at %d", r.total))
 	}
+}
+
+// withFlag adds a flag to a command, at its start when there is a --, as what follows one is a path.
+func withFlag(command, flag string) string {
+	if strings.Contains(command, " -- ") {
+		return strings.Replace(command, " check", " check"+flag, 1)
+	}
+
+	return command + flag
 }
 
 // summary counts the issues in a line. It is also the error of a run that fails.

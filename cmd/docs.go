@@ -9,6 +9,7 @@ var docsCmd = &cobra.Command{
 	Use:     "docs",
 	Short:   "Open the documentation in the browser",
 	GroupID: ownGroup,
+	Args:    cobra.NoArgs,
 	RunE:    func(*cobra.Command, []string) error { return docs.Open() },
 }
 

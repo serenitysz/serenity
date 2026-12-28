@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/suggest"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -77,7 +78,7 @@ func unknownCommandError(cmd *cobra.Command, name string) error {
 	if closest := suggest.Closest(name, names); closest != "" {
 		hint = "did you mean " + cmd.CommandPath() + " " + closest + "?"
 	} else if !cmd.HasParent() && isPath(name) {
-		hint = "did you mean " + cmd.CommandPath() + " check " + name + "?"
+		hint = "did you mean " + cmd.CommandPath() + " check " + render.Quote(name) + "?"
 	}
 
 	return exception.WithHint(exception.CommandError("unknown command %q for %s", name, cmd.CommandPath()), hint)
@@ -133,8 +134,24 @@ func valueOf(flag *pflag.Flag) string {
 
 func helpHint(cmd *cobra.Command) string { return "run " + cmd.CommandPath() + " --help" }
 
+// atMostOne accepts one argument, or none.
+func atMostOne(cmd *cobra.Command, args []string) error {
+	if len(args) > 1 {
+		return exception.CommandError("%s takes one argument, not %d", cmd.CommandPath(), len(args))
+	}
+
+	return nil
+}
+
 // typed returns the command as it was typed, for the ones that a command proposes.
-func typed() string { return strings.Join(append([]string{"serenity"}, os.Args[1:]...), " ") }
+func typed() string {
+	command := "serenity"
+	for _, arg := range os.Args[1:] {
+		command += " " + render.Quote(arg)
+	}
+
+	return command
+}
 
 // formatValues returns the values of -f and --format in the command line. The parser stops at
 // the first flag it does not know, so it may not have seen them.

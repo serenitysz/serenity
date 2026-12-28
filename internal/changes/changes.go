@@ -237,6 +237,14 @@ type entry struct {
 func (e entry) Name() string { return e.name }
 func (e entry) IsDir() bool  { return e.folder }
 
+func (e entry) Type() os.FileMode {
+	if e.folder {
+		return os.ModeDir
+	}
+
+	return 0
+}
+
 // path returns the path of a file from its name in the folder that git runs in.
 func (s *Set) path(name string) string { return filepath.Join(s.dir, filepath.FromSlash(name)) }
 

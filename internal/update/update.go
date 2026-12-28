@@ -15,6 +15,9 @@ import (
 	"github.com/serenitysz/serenity/internal/version"
 )
 
+// tryAgain is what to do when the releases do not answer, or with something else.
+const tryAgain = "try again, or download it from " + releasesURL
+
 var stdout = render.Stdout
 
 // Run puts a release, or the latest one with "", in the place of the running binary. With check it
@@ -96,7 +99,7 @@ func findTarget(ctx context.Context, wanted string) (string, error) {
 
 	switch {
 	case err != nil:
-		return "", exception.InternalError("could not look for a new version: %w", err)
+		return "", exception.WithHint(exception.InternalError("could not look for a new version: %w", err), tryAgain)
 	case latest == "":
 		stdout.Title(stdout.Paint(version.Version, render.Gray), "• no version has been released yet")
 		return "", nil
@@ -120,7 +123,7 @@ func installRelease(ctx context.Context, exe, to string) error {
 	}
 
 	if err != nil {
-		return exception.InternalError("could not download Serenity %s: %w", to, err)
+		return exception.WithHint(exception.InternalError("could not download Serenity %s: %w", to, err), tryAgain)
 	}
 
 	describe(ctx, stdout, to)

@@ -66,22 +66,20 @@ func (o *initOptions) ask(noColor bool) (bool, error) {
 	var err error
 
 	if o.output, err = prompts.Input("Which file?", o.output, noColor); err != nil {
-		return false, exception.InternalError("could not read the config path: %w", err)
+		return false, err
 	}
 
 	if o.preset, err = prompts.Input("Which preset: recommended, strict, all or none?", o.preset, noColor); err != nil {
-		return false, exception.InternalError("could not read the preset: %w", err)
+		return false, err
 	}
 
 	if exists, err := config.Exists(o.output); err != nil || !exists || o.force {
 		return err == nil, err
 	}
 
-	if o.force, err = prompts.Confirm("Overwrite "+o.output+"?", noColor); err != nil {
-		return false, exception.InternalError("could not confirm whether to overwrite %q: %w", o.output, err)
-	}
+	o.force, err = prompts.Confirm("Overwrite "+o.output+"?", noColor)
 
-	return o.force, nil
+	return o.force, err
 }
 
 func (o *initOptions) create() error {

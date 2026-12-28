@@ -9,7 +9,6 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -19,13 +18,12 @@ import (
 	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/writefile"
 )
 
 // maxFixPasses is how many times a run fixes a package: a fix can make room for another, and two
 // rules that undo each other would go on forever.
 const maxFixPasses = 10
-
-const defaultFileMode = os.FileMode(0o644)
 
 // fixedFile is what a file that fixes rewrote keeps between passes.
 type fixedFile struct {
@@ -51,8 +49,10 @@ func (l *Linter) newFixedFile(src []byte) *fixedFile {
 }
 
 // applyFixes rewrites the files of p that have an issue this run fixes, until no fix is left. The
-// issues of the files are then those of what is on disk.
+// issues of the files are then those of what is on disk, with an error too.
 func (l *Linter) applyFixes(p *pkg) error {
+	before := slices.Clone(p.files)
+
 	for pass := 1; ; pass++ {
 		var changed []int
 
@@ -72,13 +72,14 @@ func (l *Linter) applyFixes(p *pkg) error {
 		}
 
 		if err := l.fixPass(p, changed); err != nil {
+			copy(p.files, before)
 			return err // @serenity-ignore no-unwrapped-errors: they are CLI errors already
 		}
 
 		l.countPass(pass)
 	}
 
-	return p.writeFixes()
+	return p.writeFixes(before)
 }
 
 // fixPass applies the fixes of the changed files, and lints what the fixes can change.
@@ -133,9 +134,8 @@ func (l *Linter) warnUnsettled(p *pkg, files []int) {
 	}
 }
 
-// writeFixes writes the fixed files. One that something else changed since it was read stays as
-// it is now: the fixes are for the text that was read.
-func (p *pkg) writeFixes() error {
+// writeFixes writes the fixed files. One that it cannot write goes back to what it was before.
+func (p *pkg) writeFixes(before []*file) error {
 	var errs []error
 
 	for i, f := range p.files {
@@ -143,24 +143,35 @@ func (p *pkg) writeFixes() error {
 			continue
 		}
 
-		now, err := readfile.File(f.path)
-		changed := err != nil || !bytes.Equal(now, f.fix.original)
-
-		readfile.Free(now)
-
-		if changed {
-			errs = append(errs, exception.InternalError("%q changed while it was being fixed, so it stays as it is", f.path))
-			continue
-		}
-
-		if err := os.WriteFile(f.path, f.src, defaultFileMode); err != nil {
-			errs = append(errs, exception.InternalError("could not write %q after applying fixes: %w", f.path, err))
+		if err := writeFix(f); err != nil {
+			errs = append(errs, err)
+			p.files[i] = before[i]
 		} else if p.inputs != nil {
 			errs = append(errs, p.inputs[i].refresh(f.src))
 		}
 	}
 
 	return errors.Join(errs...)
+}
+
+// writeFix writes a fixed file. One that something else changed since it was read stays as it is now: the
+// fixes are for the text that was read.
+func writeFix(f *file) error {
+	now, err := readfile.File(f.path)
+	defer readfile.Free(now)
+
+	switch {
+	case err == nil && bytes.Equal(now, f.src):
+		return nil // through a link to it
+	case err != nil || !bytes.Equal(now, f.fix.original):
+		return exception.InternalError("%q changed while it was being fixed, so it stays as it is", f.path)
+	}
+
+	if err := writefile.Replace(f.path, now, f.src); err != nil {
+		return exception.InternalError("could not write the fixes of %q: %w", f.path, errors.Unwrap(err))
+	}
+
+	return nil
 }
 
 // fixes reports whether this run fixes issue.

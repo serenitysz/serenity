@@ -341,26 +341,43 @@ func TestWrite_LeavesAFileThatChangedMeanwhile(t *testing.T) {
 	t.Parallel()
 
 	path := filepath.Join(t.TempDir(), "a.go")
+	read := &file{path: path, src: []byte("read")}
+
+	// write puts a fix in the file, and returns what the package has then.
+	write := func() (*file, error) {
+		p := &pkg{files: []*file{{path: path, src: []byte("fixed"), fix: &fixedFile{original: read.src}}}}
+		err := p.writeFixes([]*file{read})
+
+		return p.files[0], err
+	}
+
 	if err := os.WriteFile(path, []byte("edited"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	p := &pkg{files: []*file{{path: path, src: []byte("fixed"), fix: &fixedFile{original: []byte("read")}}}}
-
-	err := p.writeFixes()
-	if err == nil || !strings.Contains(err.Error(), "changed while it was being fixed") {
-		t.Errorf("got %v", err)
+	left, err := write()
+	if left != read || err == nil || !strings.Contains(err.Error(), "changed while it was being fixed") {
+		t.Errorf("got the file with %q and %v", left.src, err)
 	}
 
 	if got, _ := os.ReadFile(path); string(got) != "edited" {
 		t.Errorf("the file now has %q", got)
 	}
 
+	// A run can find a file by two names, one of them a link. It is fine when the other one has the fix already.
+	if err := os.WriteFile(path, []byte("fixed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if left, err := write(); left == read || err != nil {
+		t.Errorf("got the file with %q and %v", left.src, err)
+	}
+
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := p.writeFixes(); err == nil {
+	if left, err := write(); left != read || err == nil {
 		t.Error("no error for a file that is gone")
 	}
 

@@ -22,7 +22,7 @@ func newCompletionCmd() *cobra.Command {
   serenity completion fish | source
   serenity completion powershell | Out-String | iex`,
 		ValidArgs: shells,
-		Args:      cobra.MaximumNArgs(1),
+		Args:      atMostOne,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			switch root, shell := cmd.Root(), strings.Join(args, ""); shell {
 			case "":

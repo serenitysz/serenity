@@ -2,6 +2,7 @@ package prompts
 
 import (
 	"bufio"
+	"cmp"
 	"fmt"
 	"os"
 	"strings"
@@ -20,19 +21,20 @@ func Input(label, def string, noColor bool) (string, error) {
 		def,
 	)
 
-	input, err := reader.ReadString('\n')
+	value, err := answer()
 
-	if err != nil {
-		return "", exception.InternalError("could not read interactive input: %w", err)
+	return cmp.Or(value, def), err
+}
+
+// answer reads a line, the last of which can end without a line break.
+func answer() (string, error) {
+	line, err := reader.ReadString('\n')
+	if err != nil && line == "" {
+		return "", exception.WithHint(exception.CommandError("there is no answer to read"),
+			"without a terminal, use the other flags and not --interactive")
 	}
 
-	value := strings.TrimSpace(input)
-
-	if value == "" {
-		return def, nil
-	}
-
-	return value, nil
+	return strings.TrimSpace(line), nil
 }
 
 func Confirm(label string, noColor bool) (bool, error) {
@@ -46,15 +48,12 @@ func Confirm(label string, noColor bool) (bool, error) {
 	fmt.Printf("%s ", render.Paint(">", render.Blue, noColor))
 
 	for {
-		input, err := reader.ReadString('\n')
-
+		value, err := answer()
 		if err != nil {
-			return false, exception.InternalError("could not read interactive input: %w", err)
+			return false, err
 		}
 
-		value := strings.ToLower(strings.TrimSpace(input))
-
-		switch value {
+		switch strings.ToLower(value) {
 		case "y", "yes":
 			return true, nil
 		case "", "n", "no":

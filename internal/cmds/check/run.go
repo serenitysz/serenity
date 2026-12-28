@@ -248,6 +248,10 @@ func ResolveTargets(args []string) ([]string, error) {
 		}
 
 		if info.IsDir() {
+			if err := canList(abs); err != nil {
+				return nil, exception.CommandError("could not read the folder %q: %w", arg, errors.Unwrap(err))
+			}
+
 			abs = withTrailingSeparator(abs)
 		}
 
@@ -255,6 +259,16 @@ func ResolveTargets(args []string) ([]string, error) {
 	}
 
 	return widest(targets), nil
+}
+
+// canList returns an error for a folder that a run would find empty, as it cannot read it.
+func canList(dir string) error {
+	folder, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+
+	return folder.Close()
 }
 
 // widest returns the targets that no other one covers, in output order: an issue limit then keeps the

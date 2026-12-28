@@ -2,6 +2,7 @@ package linter
 
 import (
 	"cmp"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -357,17 +358,18 @@ func (w *worker) lintFiles(p *pkg) {
 func (w *worker) finish(p *pkg) {
 	l := w.run.l
 
-	err := l.closePackage(p)
+	var unfixed interface{ Unwrap() []error } // what errors.Join returns
+	if errors.As(l.closePackage(p), &unfixed) {
+		for _, err := range unfixed.Unwrap() {
+			render.Warnf("%s", exception.Message(err))
+		}
+	}
 
-	switch {
-	case err != nil:
-		render.Warnf("%s  %s", p.job.path, exception.Message(err))
-		clear(p.job.chunks)
-	case l.needsWhole():
+	if l.needsWhole() {
 		issues := p.fixedAndLeft()
 		w.run.first.addAll(issues)
 		w.renderAll(p.job, issues, l.sources(p))
-	default:
+	} else {
 		for _, f := range p.files {
 			p.job.issues += len(f.issues)
 
@@ -377,10 +379,7 @@ func (w *worker) finish(p *pkg) {
 		}
 	}
 
-	if err == nil {
-		l.suppressed.Add(int64(p.suppressed()))
-	}
-
+	l.suppressed.Add(int64(p.suppressed()))
 	w.end(p.job)
 	w.free(p)
 }
@@ -656,16 +655,24 @@ func newPackageJob(path string, files []string) *packageJob {
 	return &packageJob{path: path, files: files, starts: []int{0}, done: make(chan struct{})}
 }
 
-// walk sends the packages under dir in output order. It skips a directory it cannot read, one
-// the issue limit, files.exclude or a run about changes rules out, and, below the target, other
-// modules.
+// walk sends the packages under dir in output order. It skips a directory that the issue limit,
+// files.exclude or a run about changes rules out, and, below the target, other modules.
 func (r *run) walk(dir string, target bool) {
 	if r.first.excludesDir(dir) || r.l.skipsDir(dir) || !r.l.changes.Below(dir) {
 		return
 	}
 
 	entries, err := r.l.changes.ReadDir(dir)
-	if err != nil || (!target && isNestedModule(entries)) {
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return // something removed it since its parent was read
+	case err != nil:
+		render.Warnf("%s  could not read the folder, so nothing in it was checked: %v; "+
+			"if that is fine, add it to files.exclude", dir, errors.Unwrap(err))
+
+		return
+	case !target && isNestedModule(entries):
 		return
 	}
 
@@ -685,6 +692,9 @@ type dirItem struct {
 	subdir  string
 	segment int
 }
+
+// noText is the type of what has no text to read. A named pipe would even keep a run waiting for one.
+const noText = fs.ModeNamedPipe | fs.ModeSocket | fs.ModeDevice | fs.ModeCharDevice
 
 // scan splits the entries of dir into the job of its Go files and what to send, in output order.
 func scan(dir string, entries []os.DirEntry) (*packageJob, []dirItem) {
@@ -711,7 +721,7 @@ func scan(dir string, entries []os.DirEntry) (*packageJob, []dirItem) {
 				items = append(items, dirItem{subdir: inside + name})
 				inSegment = false
 			}
-		case strings.HasSuffix(name, ".go") && !ignoredByGo(name):
+		case strings.HasSuffix(name, ".go") && !ignoredByGo(name) && entry.Type()&noText == 0:
 			if !inSegment {
 				items = append(items, dirItem{segment: len(job.starts)})
 				job.starts = append(job.starts, len(job.files))

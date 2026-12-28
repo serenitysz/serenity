@@ -13,6 +13,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/suggest"
 )
 
@@ -61,7 +62,7 @@ func find(linter string) (string, error) {
 		case len(found) > 1:
 			return "", exception.WithHint(
 				exception.CommandError("found more than one config: %s", strings.Join(found, ", ")),
-				"say which one: serenity migrate --path "+found[0],
+				"say which one: serenity migrate --path "+render.Quote(found[0]),
 			)
 		}
 
@@ -82,7 +83,7 @@ func isFile(path string) bool {
 func read(path string) (map[string]any, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, exception.CommandError("could not read %q: %w", path, err)
+		return nil, exception.CommandError("could not read %q: %w", path, errors.Unwrap(err))
 	}
 
 	data, tree := bytes.TrimPrefix(data, []byte("\ufeff")), map[string]any{}
@@ -181,6 +182,6 @@ func linterOf(name, path string, tree map[string]any) (string, error) {
 
 	return "", exception.WithHint(
 		exception.CommandError("cannot tell which linter %s is for", path),
-		"say it: serenity migrate revive --path "+path+", or golangci",
+		"say it: serenity migrate revive --path "+render.Quote(path)+", or golangci",
 	)
 }

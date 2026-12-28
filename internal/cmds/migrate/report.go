@@ -402,7 +402,7 @@ func (o *Options) found() string {
 
 	for _, arg := range []struct{ flag, value string }{{" ", o.Linter}, {" --path ", o.Path}, {" -o ", o.Output}} {
 		if arg.value != "" {
-			command += arg.flag + arg.value
+			command += arg.flag + render.Quote(arg.value)
 		}
 	}
 

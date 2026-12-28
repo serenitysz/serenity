@@ -101,7 +101,7 @@ func sameText(inputs []packageInput) bool {
 }
 
 // closePackage settles a package whose files are all linted, fixes it if the run does, and stores
-// it in the cache.
+// it in the cache. The error is a list, with one for each file that it could not fix.
 func (l *Linter) closePackage(p *pkg) error {
 	l.settle(p)
 	l.markOld(p)

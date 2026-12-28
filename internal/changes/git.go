@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/serenitysz/serenity/internal/exception"
 )
@@ -140,6 +141,7 @@ type reader struct {
 	in     io.WriteCloser
 	pipe   io.ReadCloser
 	out    *bufio.Reader // of pipe
+	said   bytes.Buffer  // about a failure
 }
 
 func (r *reader) start() {
@@ -151,6 +153,7 @@ func (r *reader) start() {
 		r.in, inErr = cmd.StdinPipe()
 		r.pipe, outErr = cmd.StdoutPipe()
 		r.out = bufio.NewReader(r.pipe)
+		cmd.Stderr, cmd.WaitDelay = &r.said, time.Second // a fetch can leave something that keeps it open
 
 		if r.err = cmp.Or(inErr, outErr); r.err == nil {
 			r.err = cmd.Start()
@@ -207,18 +210,29 @@ func (r *reader) load(blobs map[string]string) (map[string][]byte, error) {
 
 		// "<blob> blob <size>", the text and a line break.
 		if _, err := fmt.Fscanf(r.out, blobs[path]+" blob %d\n", &size); err != nil {
-			return nil, exception.InternalError("could not read %q from git: %w", path, err)
+			return nil, r.failed(path, err)
 		}
 
 		text := make([]byte, size+1)
 		if _, err := io.ReadFull(r.out, text); err != nil {
-			return nil, exception.InternalError("could not read %q from git: %w", path, err)
+			return nil, r.failed(path, err)
 		}
 
 		texts[path] = text[:size:size]
 	}
 
 	return texts, nil
+}
+
+// failed ends git and returns the error of a text that it did not give: what git says, or else err.
+func (r *reader) failed(path string, err error) error {
+	r.close()
+
+	if r.said.Len() > 0 {
+		err = firstLine(r.said.String())
+	}
+
+	return exception.InternalError("could not read %q from git: %w", path, err)
 }
 
 // all runs git commands at the same time and returns what each prints.
@@ -256,11 +270,17 @@ func (s *Set) git(args ...string) ([]byte, error) {
 
 	var failed *exec.ExitError
 	if errors.As(err, &failed) {
-		message, _, _ := strings.Cut(string(failed.Stderr), "\n")
-		err = errors.New(strings.TrimPrefix(message, "fatal: "))
+		err = firstLine(string(failed.Stderr))
 	}
 
 	return out, err
+}
+
+// firstLine returns the error in what git says, which starts with the cause.
+func firstLine(said string) error {
+	message, _, _ := strings.Cut(said, "\n")
+
+	return errors.New(strings.TrimPrefix(message, "fatal: "))
 }
 
 // special are the characters that mean something in the patterns of git.
