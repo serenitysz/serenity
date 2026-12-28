@@ -1,7 +1,6 @@
-# golangci-lint running only its Revive linter, with the rules of revive.toml: the same
-# rules as the other two tools. Generated files are skipped by the criterion Serenity uses, a
-# "Code generated ... DO NOT EDIT." line before the package clause; Revive skips a file with
-# that line anywhere.
+# golangci-lint with only its Revive linter, and the rules of revive.toml. It skips a generated file
+# as Serenity does, by a "Code generated ... DO NOT EDIT." line before the package clause; Revive
+# looks for that line anywhere. Without uniq-by-line, it shows one issue per line of code.
 version: "2"
 linters:
   default: none
@@ -10,18 +9,30 @@ linters:
   settings:
     revive:
       rules:
-        - name: dot-imports
+        - name: blank-imports
         - name: context-as-argument
-        - name: argument-limit
-          arguments: [5]
-        - name: add-constant
-          arguments:
-            - maxLitCount: "1000000000"
-              allowInts: "0,1"
-        - name: defer
-          arguments: [["loop"]]
-        - name: bare-return
-        - name: function-length
-          arguments: [0, 20]
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
   exclusions:
     generated: strict
+issues:
+  uniq-by-line: false

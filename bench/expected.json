@@ -7,30 +7,47 @@
     },
     "gin": {
       "serenity": 87,
-      "golangci-lint": 63,
-      "revive": 167
+      "revive": 167,
+      "golangci-lint": 63
     },
     "caddy": {
       "serenity": 55,
-      "revive": 539,
-      "golangci-lint": 423
+      "golangci-lint": 423,
+      "revive": 539
     }
   },
   "same-rules": {
     "cobra": {
-      "revive": 272,
-      "golangci-lint": 259,
-      "serenity": 281
+      "revive": 180,
+      "golangci-lint": 180,
+      "serenity": 181
     },
     "gin": {
-      "revive": 667,
-      "golangci-lint": 592,
-      "serenity": 711
+      "revive": 167,
+      "golangci-lint": 167,
+      "serenity": 170
     },
     "caddy": {
-      "golangci-lint": 2540,
-      "serenity": 2824,
-      "revive": 2791
+      "golangci-lint": 539,
+      "serenity": 543,
+      "revive": 539
+    }
+  },
+  "all-rules": {
+    "cobra": {
+      "revive": 1969,
+      "golangci-lint": 1969,
+      "serenity": 1606
+    },
+    "gin": {
+      "serenity": 1949,
+      "golangci-lint": 2508,
+      "revive": 2508
+    },
+    "caddy": {
+      "golangci-lint": 11824,
+      "serenity": 10800,
+      "revive": 11824
     }
   }
 }
