@@ -67,7 +67,7 @@ type names struct {
 
 // namesOf returns the names for the rules that a config has on. Revive alone does not read the comments
 // of golangci-lint, which reads those of Revive.
-func namesOf(cfg *rules.LinterConfig, matches []match, linter string) names {
+func namesOf(cfg *rules.LinterConfig, matches []match, linterName string) names {
 	n := names{map[string][]string{}, map[string]bool{}}
 	add := func(rule string, keys ...string) {
 		for _, key := range keys {
@@ -91,7 +91,7 @@ func namesOf(cfg *rules.LinterConfig, matches []match, linter string) names {
 			n.only["revive:"+check] = true
 		}
 
-		if linter == revive {
+		if linterName == revive {
 			continue
 		}
 

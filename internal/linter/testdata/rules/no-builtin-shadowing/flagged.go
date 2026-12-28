@@ -28,3 +28,21 @@ func longest(new []string, cap int) (len int) { // want `"new" hides the predecl
 type set[comparable any] map[string]comparable // want `"comparable" hides the predeclared type of the same name`
 
 func (append *store) close() {} // want `"append" hides the predeclared function of the same name`
+
+// A := only declares the names that its block does not have yet.
+func reassign(cap int) error { // want `"cap" hides the predeclared function of the same name`
+	len, err := size() // want `"len" hides the predeclared function of the same name`
+	len, last := size()
+	cap, last2 := size()
+
+	if len, err := size(); err == nil { // want `"len" hides the predeclared function of the same name`
+		len, err := size() // want `"len" hides the predeclared function of the same name`
+		println(len, err)
+	}
+
+	println(len, cap, last, last2)
+
+	return err
+}
+
+func size() (int, error) { return 0, nil }

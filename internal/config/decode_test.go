@@ -74,6 +74,7 @@ func TestReadReportsProblems(t *testing.T) {
 		"skip":               {inRules(`"max-file-lines":{"skip":["comment"]}`), `unknown value "comment" for linter.rules.max-file-lines.skip[0]; did you mean "comments"?`, "comments"},
 		"allowed string":     {inRules(`"no-repeated-strings":{"allow":[1]}`), `allow[0] must be a string, not 1`, ""},
 		"allowed in":         {inRules(`"no-repeated-strings":{"allowIn":["*Error"]}`), `allowIn[0] is not a valid regular expression`, ""},
+		"no header":          {inRules(`"use-file-header":"warn"`), `linter.rules.use-file-header does nothing without "pattern"`, ""},
 		"packages":           {inRules(`"no-restricted-imports":{"packages":"log"}`), `packages must be a list of strings or an object with a message for each, not "log"`, ""},
 		"package":            {inRules(`"no-restricted-imports":{"packages":["log",1]}`), `packages[1] must be a string, not 1`, ""},
 		"message":            {inRules(`"no-restricted-imports":{"packages":{"log":1}}`), `packages.log must be a string, not 1`, ""},
@@ -169,6 +170,17 @@ func TestReadReportsEveryProblemInOrder(t *testing.T) {
 	}
 }
 
+// chosen returns the setting of an override that keeps a rule from being idle, or one of another rule for a
+// rule that needs none.
+func chosen(name string) string {
+	needs := rules.RuleNamed(name).Needs()
+	if needs == "" {
+		return `"use-const":"off"`
+	}
+
+	return `"` + name + `":{"` + needs + `":` + rules.RuleNamed(name).Setting(needs).Example + `}`
+}
+
 // Every rule takes its name as a key, with a severity or with the settings that all rules have.
 func TestEveryRuleHasSettings(t *testing.T) {
 	t.Parallel()
@@ -178,9 +190,7 @@ func TestEveryRuleHasSettings(t *testing.T) {
 			`"error"`, `"off"`, `{}`, `{"use":false}`,
 			`{"severity":"info","fix":"none"}`, `{"severity":"off","fix":"safe"}`, `{"fix":"unsafe"}`,
 		} {
-			// The settings in the override keep the rules that need one from being idle.
-			src := `{"linter":{"rules":{"` + name + `":` + value + `},"overrides":[{"files":["a"],"rules":{
-				"no-restricted-imports":{"packages":["log"]},"min-comment-density":{"min":1}}}]}}`
+			src := `{"linter":{"rules":{"` + name + `":` + value + `},"overrides":[{"files":["a"],"rules":{` + chosen(name) + `}}]}}`
 
 			if problems := decode("a", []byte(src), base(), nil); len(problems) != 0 {
 				t.Errorf("%s: %v", src, problems)

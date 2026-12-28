@@ -11,6 +11,10 @@ cmp stdout strict.out
 !1 serenity check -f concise -c all.json
 cmp stdout all.out
 
+-- go.mod --
+module example.com/a
+
+go 1.26
 -- none.json --
 { "linter": { "preset": "none" } }
 -- strict.json --

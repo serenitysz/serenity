@@ -27,6 +27,12 @@ type Runner struct {
 	// run come first, in the order in which readers look for what a package says of itself: doc.go, then
 	// the file with its name, and then the others. Nil stands for a file without a folder.
 	Headers iter.Seq[Header]
+	// Twins returns the names of functions and methods that the package seems to have twice, but for capital
+	// letters: naming.Twins says which count. Nil stands for a package without any.
+	Twins func() []string
+	// InRoot reports whether the folder of the file has the go.mod of its module: people give that one the
+	// name that they want. Nil stands for a file without a folder.
+	InRoot func() bool
 	// GoMinor returns the minor version of Go 1 that the code is for. Nil stands for the newest one.
 	GoMinor         func() int
 	Fset            *token.FileSet
@@ -478,6 +484,20 @@ const (
 	NoRedundantBuildTagsID
 	NoRedundantFormatID
 	NoRedundantTestMainExitID
+
+	// Those about names of packages, files, imports and locals, and about how a comment is written.
+
+	NoConfusingNamesID
+	NoImportShadowingID
+	NoStdPackageNamesID
+	NoVaguePackageNamesID
+	UseEpochUnitSuffixID
+	UseFileNamePatternID
+	UseLowercaseLocalsID
+	UseMatchingPackageNameID
+	UsePackageNameFormatID
+	UseCommentSpacingID
+	UseFileHeaderID
 
 	ruleIDLimit
 )

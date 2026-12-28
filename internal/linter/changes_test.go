@@ -234,7 +234,7 @@ func TestChanges_OnlyNewIssues(t *testing.T) {
 func TestChanges_StagedFileAlone(t *testing.T) {
 	const (
 		declares = "package p\n\nvar level = 1\n\nfunc get() int { return level }\n"
-		changes  = "package p\n\nfunc set(n int) { level = n }\n"
+		assigns  = "package p\n\nfunc set(n int) { level = n }\n"
 	)
 
 	r := gittest.New(t)
@@ -244,7 +244,7 @@ func TestChanges_StagedFileAlone(t *testing.T) {
 
 	r.Write(map[string]string{"a.go": declares})
 	r.Git("add", "-A")
-	r.Write(map[string]string{"b.go": changes, "untracked.go": changes, "untracked.s": "level"})
+	r.Write(map[string]string{"b.go": assigns, "untracked.go": assigns, "untracked.s": "level"})
 
 	for _, target := range []string{a, r.Dir} {
 		newIssues(r, 1, Options{}, target) // the cache then has what the disk makes of it

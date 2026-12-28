@@ -96,7 +96,10 @@ func (i *Initialisms) inCase(word string, first bool) string {
 }
 
 // goName returns a name in camel case, with its initialisms in one case.
-func (i *Initialisms) goName(name string) string {
+func (i *Initialisms) goName(name string) string { return i.camelCase(name, false) }
+
+// camelCase is goName, but writes the first word in lower case when small is set.
+func (i *Initialisms) camelCase(name string, small bool) string {
 	var b strings.Builder
 
 	trimmed := strings.TrimLeft(name, "_")
@@ -118,9 +121,16 @@ func (i *Initialisms) goName(name string) string {
 		}
 
 		end := nextWord(trimmed, start)
+		if small && start == 0 {
+			end = firstWord(trimmed[:end])
+		}
 
 		word := trimmed[start:end]
-		if shouts && !i.has(word) {
+
+		switch {
+		case small && start == 0:
+			word = strings.ToLower(word)
+		case shouts && !i.has(word):
 			word = title(strings.ToLower(word))
 		}
 

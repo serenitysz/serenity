@@ -260,8 +260,8 @@ func (w *worker) next() *packageJob {
 			jobs = nil // there are no more
 		case p := <-w.run.files:
 			w.lintFiles(p)
-		case render := <-w.run.chunks:
-			render(w.render)
+		case renderChunk := <-w.run.chunks:
+			renderChunk(w.render)
 		case <-w.run.finished:
 			return nil
 		}
@@ -453,16 +453,16 @@ func (w *worker) renderAll(job *packageJob, issues []rules.Issue, sources Source
 }
 
 // renderList renders issues in chunks, or leaves them to the writer when they are too many.
-func (r *run) renderList(render Renderer, issues []rules.Issue, sources Sources) []chunk {
+func (r *run) renderList(renderer Renderer, issues []rules.Issue, sources Sources) []chunk {
 	if len(issues) > issuesPerPart {
 		return []chunk{{issues: issues, sources: sources}}
 	}
 
-	return r.renderChunks(render, issues, sources)
+	return r.renderChunks(renderer, issues, sources)
 }
 
 // renderChunks renders issues in chunks, some on idle workers when there are many.
-func (r *run) renderChunks(render Renderer, issues []rules.Issue, sources Sources) []chunk {
+func (r *run) renderChunks(renderer Renderer, issues []rules.Issue, sources Sources) []chunk {
 	var rendering sync.WaitGroup
 	defer rendering.Wait()
 
@@ -477,21 +477,21 @@ func (r *run) renderChunks(render Renderer, issues []rules.Issue, sources Source
 		}
 
 		if i+1 == len(chunks) {
-			c.write = render(c.issues, sources)
+			c.write = renderer(c.issues, sources)
 			break
 		}
 
 		rendering.Add(1)
 
-		renderChunk := func(render Renderer) {
+		renderChunk := func(renderer Renderer) {
 			defer rendering.Done()
-			c.write = render(c.issues, sources)
+			c.write = renderer(c.issues, sources)
 		}
 
 		select {
 		case r.chunks <- renderChunk:
 		default:
-			renderChunk(render)
+			renderChunk(renderer)
 		}
 	}
 

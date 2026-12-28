@@ -225,12 +225,7 @@ func lintSources(
 ) ([]rules.Issue, map[string]string) {
 	t.Helper()
 
-	dir := t.TempDir()
-	for name, text := range src {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dir := writeSources(t, src)
 
 	issues, err := New(cfg, opts).ProcessPath(dir)
 	if err != nil {
@@ -238,6 +233,24 @@ func lintSources(
 	}
 
 	return issues, readSources(t, dir)
+}
+
+// writeSources writes the files into a new folder and returns its path. Rules look at its name too.
+func writeSources(t *testing.T, src map[string]string) string {
+	t.Helper()
+
+	dir := filepath.Join(t.TempDir(), "sample")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, text := range src {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return dir
 }
 
 const wantMarker = "// want "
@@ -377,12 +390,7 @@ func TestGolden_FixesOfTheCache(t *testing.T) {
 		src, opts := readSources(t, dir), Options{Write: true, Unsafe: true}
 		wantIssues, want := lintSources(t, src, cfg, opts)
 
-		work := t.TempDir()
-		for name, text := range src {
-			if err := os.WriteFile(filepath.Join(work, name), []byte(text), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
+		work := writeSources(t, src)
 
 		run := func(cfg *rules.Config, opts Options) []string {
 			issues, err := New(cfg, opts).ProcessPath(work)

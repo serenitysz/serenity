@@ -164,4 +164,152 @@ func userUrl(userId int) string`,
 func userURL(userID int) string`,
 		Same: []string{"revive var-naming", "staticcheck ST1003"},
 	},
+	{
+		ID:      NoConfusingNamesID,
+		Name:    "no-confusing-names",
+		Summary: "Give functions, methods and fields names that differ in more than capital letters.",
+		Message: "%1 and %2 differ only in capital letters; give one of them another name",
+		Preset:  Strict,
+		Wrong: `
+func readURL(path string) error
+
+func readUrl(path string) error`,
+		Right: `
+func readURL(path string) error
+
+func readLocalURL(path string) error`,
+		Same: []string{"revive confusing-naming"},
+	},
+	{
+		ID:      NoImportShadowingID,
+		Name:    "no-import-shadowing",
+		Summary: "Give a variable another name than a package that the file imports, which it would hide.",
+		Message: "%1 hides the import of %2; use another name",
+		Preset:  Strict,
+		Wrong: `
+import "net/url"
+
+func host(url *url.URL) string { return url.Host }`,
+		Right: `
+import "net/url"
+
+func host(u *url.URL) string { return u.Host }`,
+		Same: []string{"revive import-shadowing", "gocritic importShadow"},
+	},
+	{
+		ID:       NoStdPackageNamesID,
+		Name:     "no-std-package-names",
+		Summary:  "Give a package another name than those of the standard library, so that a file can use both.",
+		Message:  "package name %1 is that of %2 in the standard library; use another one",
+		Preset:   Strict,
+		Defaults: RuleConfig{Kinds: []string{"common"}},
+		Settings: []Setting{
+			{Key: "allow", Example: `["errors"]`, Summary: "Names of the standard library that a package can have."},
+			{
+				Key: "kinds", Values: `enum:"common,other"`,
+				Summary: "The packages that count: those that most programs use, and the other ones.",
+			},
+		},
+		Wrong: `
+package http
+
+type Client struct{ retries int }`,
+		Right: `
+package httpclient
+
+type Client struct{ retries int }`,
+		Same: []string{"revive package-naming"},
+	},
+	{
+		ID:      NoVaguePackageNamesID,
+		Name:    "no-vague-package-names",
+		Summary: "Name a package after what it is for, and not util or common.",
+		Message: "package name %1 says nothing of what the package is for; name it after that",
+		Preset:  Strict,
+		Settings: []Setting{
+			{Key: "allow", Example: `["api", "types"]`, Summary: "Names that a package can have."},
+			{Key: "words", Example: `["lib"]`, Summary: "More names that say nothing, besides the usual ones."},
+		},
+		Wrong: `
+package utils
+
+func ParseSize(text string) (bytes int64, err error)`,
+		Right: `
+package filesize
+
+func Parse(text string) (bytes int64, err error)`,
+		Same: []string{"revive package-naming"},
+	},
+	{
+		ID:      UseEpochUnitSuffixID,
+		Name:    "use-epoch-unit-suffix",
+		Summary: "End the name of a Unix time with its unit, since the number does not say which one it is in.",
+		Message: "%1 is in {seconds|milliseconds|microseconds|nanoseconds}; say so in its name, such as %2",
+		Preset:  Strict,
+		Wrong: `
+var started = time.Now().UnixMilli()`,
+		Right: `
+var startedMs = time.Now().UnixMilli()`,
+		Same: []string{"revive epoch-naming"},
+	},
+	{
+		ID:       UseFileNamePatternID,
+		Name:     "use-file-name-pattern",
+		Summary:  "Use file names that match a pattern.",
+		Message:  "file name %1 does not match the configured naming pattern",
+		Preset:   Strict,
+		Defaults: RuleConfig{Pattern: `^[A-Za-z0-9_][A-Za-z0-9_.-]*\.go$`},
+		Settings: []Setting{{Key: "pattern", Summary: "The regular expression that the name of each file must match."}},
+		Wrong: `
+// user store.go
+package store`,
+		Right: `
+// user_store.go
+package store`,
+		Same: []string{"revive filename-format"},
+	},
+	{
+		ID:      UseLowercaseLocalsID,
+		Name:    "use-lowercase-locals",
+		Summary: "Start the names of parameters, results and local variables with a lower-case letter.",
+		Message: "%1 is only known in its function; start its name in lower case[, as %2]",
+		Preset:  Strict,
+		Wrong: `
+func greet(Name string) string { return "Hello, " + Name }`,
+		Right: `
+func greet(name string) string { return "Hello, " + name }`,
+		Same: []string{"revive unexported-naming", "gocritic captLocal"},
+	},
+	{
+		ID:      UseMatchingPackageNameID,
+		Name:    "use-matching-package-name",
+		Summary: "Give a package the name of its folder, which is what people see when they import it.",
+		Message: "package %1 is in the folder %2; give both the same name",
+		Preset:  Strict,
+		Settings: []Setting{
+			{Key: "allow", Example: `["gen"]`, Summary: "Folders whose packages can have any name."},
+		},
+		Wrong: `
+// storage/store.go
+package store`,
+		Right: `
+// storage/store.go
+package storage`,
+		Same: []string{"revive package-directory-mismatch"},
+	},
+	{
+		ID:      UsePackageNameFormatID,
+		Name:    "use-package-name-format",
+		Summary: "Write the name of a package in lower case and without underscores.",
+		Message: "package name %1 {should have no capital letters or underscores|" +
+			"does not match the configured pattern}[; use %2]",
+		Preset:   Strict,
+		Defaults: RuleConfig{Pattern: "^[^A-Z_]+$"},
+		Settings: []Setting{{Key: "pattern", Summary: "The regular expression that the name of each package must match."}},
+		Wrong: `
+package user_store`,
+		Right: `
+package userstore`,
+		Same: []string{"revive package-naming", "staticcheck ST1003"},
+	},
 }

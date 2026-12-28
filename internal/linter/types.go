@@ -41,7 +41,8 @@ type ActiveRules struct {
 	InterfaceType  []rules.Rule
 	TypeAssertExpr []rules.Rule
 	// Name has those about the names that a declaration gives: an *ast.Ident whose parent declares it.
-	// Labels are not among them, nor _ and the dot of an import.
+	// Labels are not among them, nor _ and the dot of an import. They also see a name that a := only gives
+	// another value, but what they report there is dropped.
 	Name []rules.Rule
 	// Unused has those about the parameters and the receivers that a function with a body does not use:
 	// an *ast.Ident whose parent is the function. They run after its body.

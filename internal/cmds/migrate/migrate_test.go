@@ -245,15 +245,16 @@ func TestEveryEquivalentIsMigrated(t *testing.T) {
 	const all = `version: "2"
 linters:
   default: none
-  enable: [cyclop, depguard, errname, forbidigo, forcetypeassert, funlen, gocognit, goconst, gocritic, gocyclo, gomodguard, gomodguard_v2, govet, lll, mnd, modernize, nakedret, nestif, perfsprint, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck]
+  enable: [cyclop, depguard, errname, forbidigo, forcetypeassert, funlen, gocognit, goconst, gocritic, gocyclo, goheader, gomodguard, gomodguard_v2, govet, lll, mnd, modernize, nakedret, nestif, perfsprint, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck]
   settings:
     depguard: { rules: { main: { deny: [{ pkg: log$, desc: use log/slog }] } } }
-    gocritic: { enabled-checks: [builtinShadow, builtinShadowDecl, deferInLoop, nestingReduce, tooManyResultsChecker, unnamedResult] }
+    gocritic: { enabled-checks: [builtinShadow, builtinShadowDecl, deferInLoop, importShadow, nestingReduce, tooManyResultsChecker, unnamedResult] }
+    goheader: { template: Copyright }
     gomodguard: { blocked: { modules: [{ github.com/pkg/errors: { recommendations: [errors] } }] } }
     gomodguard_v2: { blocked: [{ module: github.com/a/b, reason: old }] }
     revive:
       enable-all-rules: true
-      rules: [{ name: comments-density, arguments: [5] }, { name: file-length-limit, arguments: [{ max: 9 }] }, { name: imports-blocklist, arguments: [fmt] }, { name: receiver-naming, arguments: [{ max-length: 1 }] }]
+      rules: [{ name: comments-density, arguments: [5] }, { name: file-header, arguments: [Copyright] }, { name: file-length-limit, arguments: [{ max: 9 }] }, { name: imports-blocklist, arguments: [fmt] }, { name: receiver-naming, arguments: [{ max-length: 1 }] }]
     staticcheck: { checks: [all] }
 `
 
@@ -444,12 +445,12 @@ func TestGolangciRules(t *testing.T) {
   settings: { staticcheck: { checks: ["ST1*", "-ST1001"], dot-import-whitelist: [fmt] } }`,
 			`{"no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-redundant-var-declarations":"error","use-consistent-receiver-names":"error","use-doc-comment-format":"error",` +
 				`"use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-go-naming":"error",` +
-				`"use-initialisms":{"severity":"error","allow":["IDS","LHS","RHS"],"words":["GID","SIP","RTP","AMQP","DB","TS"]},"use-package-comments":"error"}`, ``, nil,
+				`"use-initialisms":{"severity":"error","allow":["IDS","LHS","RHS"],"words":["GID","SIP","RTP","AMQP","DB","TS"]},"use-package-comments":"error","use-package-name-format":"error"}`, ``, nil,
 		},
 		"staticcheck, its own initialisms": {
 			`enable: [staticcheck]
   settings: { staticcheck: { checks: [ST1003, ST1020], initialisms: [ID, GRPC, ACL, API, ASCII, CPU, CSS, DNS, EOF, GUID, HTML, HTTP, HTTPS, IDS, JSON, LHS, QPS, RAM, RHS, RPC, SLA, SMTP, SQL, SSH, TCP, TLS, TTL, UDP, UI, UID, UUID, URI, UTF8, VM, XML, XMPP, XSRF, XSS] } }`,
-			`{"use-doc-comment-format":{"severity":"error","kinds":["functions","methods"]},"use-go-naming":"error","use-initialisms":{"severity":"error","allow":["IP","URL"],"words":["GRPC"]}}`, ``, nil,
+			`{"use-doc-comment-format":{"severity":"error","kinds":["functions","methods"]},"use-go-naming":"error","use-initialisms":{"severity":"error","allow":["IP","URL"],"words":["GRPC"]},"use-package-name-format":"error"}`, ``, nil,
 		},
 		"stylecheck is staticcheck": {
 			`enable: [stylecheck]
@@ -459,12 +460,12 @@ func TestGolangciRules(t *testing.T) {
 		},
 		"gocritic": {
 			`enable: [gocritic]`,
-			`{"no-exit-after-defer":"error","no-identical-branches":"error","no-identical-conditions":"error","no-identical-operands":"error","no-single-case-switch":"error"}`, ``, nil,
+			`{"no-exit-after-defer":"error","no-identical-branches":"error","no-identical-conditions":"error","no-identical-operands":"error","no-single-case-switch":"error","use-comment-spacing":"error","use-lowercase-locals":"error"}`, ``, []string{"it looks at variables too here", codeIsFine},
 		},
 		"gocritic, a tag": {
 			`enable: [gocritic]
   settings: { gocritic: { enabled-tags: [experimental], disabled-checks: [dupCase, dupSubExpr] } }`,
-			`{"max-results":{"severity":"error","max":5},"no-builtin-shadowing":"error","no-defer-in-loop":"error","no-exit-after-defer":"error","no-identical-branches":"error","no-single-case-switch":"error"}`, ``, nil,
+			`{"max-results":{"severity":"error","max":5},"no-builtin-shadowing":"error","no-defer-in-loop":"error","no-exit-after-defer":"error","no-identical-branches":"error","no-single-case-switch":"error","use-comment-spacing":"error","use-lowercase-locals":"error"}`, ``, []string{"it looks at variables too here", codeIsFine},
 		},
 		"gocritic, only some": {
 			`enable: [gocritic]
@@ -474,7 +475,7 @@ func TestGolangciRules(t *testing.T) {
 		"gocritic, a tag off": {
 			`enable: [gocritic, lll]
   settings: { gocritic: { disabled-tags: [diagnostic] } }`,
-			`{"max-line-length":{"severity":"error","max":120},"no-single-case-switch":"error"}`, ``, nil,
+			`{"max-line-length":{"severity":"error","max":120},"no-single-case-switch":"error","use-comment-spacing":"error","use-lowercase-locals":"error"}`, ``, []string{"it looks at variables too here", codeIsFine},
 		},
 		"govet": {
 			`enable: [govet]`, `{"no-atomic-assign":"error","no-invalid-struct-tags":"error","no-sync-by-value":"error","no-unreachable-code":"error"}`, ``, nil,

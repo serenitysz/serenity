@@ -36,3 +36,33 @@ type lister interface {
 }
 
 func generic[key_type any](k key_type) {} // want `name "key_type" should be "keyType"`
+
+// What only a function sees starts in lower case.
+func (THE_STORE *user_store) retry(MAX_RETRIES int, each func(ROW_ID int)) (LAST_ERROR error) { // want `name "THE_STORE" should be "theStore"` `name "MAX_RETRIES" should be "maxRetries"` `name "ROW_ID" should be "rowId"` `name "LAST_ERROR" should be "lastError"`
+	const MAX_SIZE = 4 // want `name "MAX_SIZE" should be "maxSize"`
+
+	var User_Name string // want `name "User_Name" should be "userName"`
+
+	type USER_ROW struct { // want `name "USER_ROW" should be "UserRow"`
+		FIRST_NAME string // want `name "FIRST_NAME" should be "FirstName"`
+	}
+
+	for A_ROW := range []USER_ROW{} { // want `name "A_ROW" should be "aRow"`
+		println(A_ROW, MAX_SIZE, User_Name)
+	}
+
+	return LAST_ERROR
+}
+
+var each = func(ROW_ID int) { println(ROW_ID) } // want `name "ROW_ID" should be "rowId"`
+
+func one[KEY_TYPE any](X_1 KEY_TYPE) {} // want `name "KEY_TYPE" should be "KeyType"` `name "X_1" should be "X1"`
+
+// A := only declares the names that its block does not have yet.
+func reassign(row_id int) { // want `name "row_id" should be "rowId"`
+	user_id, first := 1, 2 // want `name "user_id" should be "userId"`
+	user_id, second := 3, 4
+	row_id, third := 5, 6
+
+	println(row_id, user_id, first, second, third)
+}

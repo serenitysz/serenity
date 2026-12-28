@@ -24,3 +24,12 @@ func wait(start time.Time, delayMillis time.Duration) (tookNanos time.Duration) 
 
 	return elapsedMicroseconds + leftMinutes*time.Duration(n)
 }
+
+// A := only declares the names that its block does not have yet.
+func reassign(leftSecs time.Duration) { // want `"leftSecs" is a time.Duration, which has no unit; drop "Secs" from its name`
+	usedSecs, first := time.Second, 1 // want `"usedSecs" is a time.Duration, which has no unit; drop "Secs" from its name`
+	usedSecs, second := time.Minute, 2
+	leftSecs, third := time.Hour, 3
+
+	println(usedSecs, leftSecs, first, second, third)
+}

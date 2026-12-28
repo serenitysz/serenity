@@ -27,9 +27,9 @@ git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost comm
 
 fail() { echo "::error title=$mod::$1"; echo "| \`$mod\` | :x: $1 |" >> "$summary"; exit 1; }
 lint() { "$bin" check -c "$config" --max-issues 0 --fail-on never "$@" ./...; }
-# The text of every // comment. A fix may move one with its code, so their order does not count, and
-# no-redundant-build-tags is about the lines with the systems that a file is for.
-comments() { git ls-files -z '*.go' | xargs -0 cat | grep -o '//.*' | grep -vE '^//(go:build| ?\+build) ' | sort | sha256sum; }
+# The words of every // comment. A fix may move one with its code, so their order does not count. The spaces are for
+# use-comment-spacing, and the lines with the systems that a file is for are for no-redundant-build-tags.
+comments() { git ls-files -z '*.go' | xargs -0 cat | grep -o '//.*' | grep -vE '^//(go:build| ?\+build) ' | tr -d ' \t' | sort | sha256sum; }
 unformatted() { git ls-files -z '*.go' | xargs -0 gofmt -l 2>/dev/null | sort; }
 
 if ! go build ./... >/dev/null 2>&1; then

@@ -125,6 +125,11 @@ type golangciSettings struct {
 		DisabledTags   []string `json:"disabled-tags"`
 		Settings       map[string]any
 	}
+	Goheader struct {
+		Values       struct{ Const, Regexp map[string]string }
+		Template     string
+		TemplatePath string `json:"template-path"`
+	}
 	Gomodguard struct {
 		Allowed struct{ Modules, Domains []string }
 		Blocked struct {
@@ -270,8 +275,8 @@ var aboutComments = [...]struct {
 
 // fastLinters are those with an equivalent here that need no types, which golangci-lint can run alone.
 var fastLinters = []string{
-	"cyclop", "depguard", "funlen", "gocognit", "gocyclo", "gomodguard", "gomodguard_v2", "lll", "mnd", "nakedret",
-	"nestif",
+	"cyclop", "depguard", "funlen", "gocognit", "gocyclo", "goheader", "gomodguard", "gomodguard_v2", "lll", "mnd",
+	"nakedret", "nestif",
 }
 
 // onceFast are the linters that need types since version 2.
@@ -426,6 +431,7 @@ func (p *plan) golangciLinters(c *golangciConfig) {
 		return true
 	})
 	look("predeclared", func(it *item) bool { return p.builtins(it, s) })
+	p.goheader(c)
 
 	if c.has("depguard").on {
 		p.depguard(c)
@@ -521,6 +527,60 @@ func (p *plan) repeats(it *item, s *golangciSettings) bool {
 	}
 
 	return true
+}
+
+// goheader adds the linter with that name, which does nothing without a template.
+func (p *plan) goheader(c *golangciConfig) {
+	const name = "goheader"
+
+	h := &c.Linters.Settings.Goheader
+	if h.Template == "" && h.TemplatePath == "" {
+		return
+	}
+
+	p.look(c.has(name), c.item(name, name), func(it *item) bool {
+		if h.Template == "" {
+			p.note(name, "its template is in a file: write it as the pattern of %s", it.rule)
+			return false
+		}
+
+		it.set.Pattern = p.headerPattern(name, &c.Linters.Settings)
+
+		return true
+	})
+}
+
+// headerPattern returns the pattern for a template of goheader, which is the text of a header without the marks
+// of a comment.
+func (p *plan) headerPattern(from string, s *golangciSettings) string {
+	const year, years = `\d{4}`, `(\d{4}-)?\d{4}`
+
+	values := map[string]string{"year": year, "mod-year": year, "year-range": years, "mod-year-range": years}
+	for name, value := range s.Goheader.Values.Regexp {
+		values[strings.ToLower(name)] = "(" + value + ")"
+	}
+
+	for name, value := range s.Goheader.Values.Const {
+		values[strings.ToLower(name)] = regexp.QuoteMeta(value)
+	}
+
+	// Such as {{ YEAR }}, also after regexp.QuoteMeta.
+	inTemplate := regexp.MustCompile(`\\?\{\\?\{\s*([\w-]+)\s*\\?\}\\?\}`)
+	text := regexp.QuoteMeta(strings.TrimSpace(s.Goheader.Template))
+	pattern := `^(//|/\*)? ?` + strings.ReplaceAll(text, "\n", `\n(// ?)?`)
+
+	for range values { // a value can have others
+		pattern = inTemplate.ReplaceAllStringFunc(pattern, func(name string) string {
+			value := values[strings.ToLower(inTemplate.FindStringSubmatch(name)[1])]
+			if value == year || value == years {
+				p.note(from, "any year is fine here, and not only the current one")
+			}
+
+			return cmp.Or(value, name)
+		})
+	}
+
+	return pattern
 }
 
 func (p *plan) magicNumbers(it *item, s *golangciSettings) bool {
@@ -719,12 +779,15 @@ func (p *plan) gocritic(c *golangciConfig) {
 	tags := map[string][]string{
 		"builtinShadow":         {"style", "opinionated"},
 		"builtinShadowDecl":     {"diagnostic", "experimental"},
+		"captLocal":             {"style"},
+		"commentFormatting":     {"style"},
 		"defaultCaseOrder":      {"style"},
 		"deferInLoop":           {"diagnostic", "experimental"},
 		"dupBranchBody":         {"diagnostic"},
 		"dupCase":               {"diagnostic"},
 		"dupSubExpr":            {"diagnostic"},
 		"exitAfterDefer":        {"diagnostic"},
+		"importShadow":          {"style", "opinionated"},
 		"nestingReduce":         {"style", "opinionated", "experimental"},
 		"singleCaseSwitch":      {"style"},
 		"tooManyResultsChecker": {"style", "opinionated", "experimental"},
@@ -743,6 +806,10 @@ func (p *plan) gocritic(c *golangciConfig) {
 			settings := optionsOf([]any{optionsOf([]any{g.Settings})[strings.ToLower(name)]})
 
 			switch name {
+			case "captLocal":
+				p.note(it.from, "it looks at variables too here")
+			case "commentFormatting":
+				p.note(it.from, codeIsFine)
 			case "nestingReduce": // it reports as many as the limit
 				it.set.Max = limit(whole(settings["bodywidth"], nestingBodyWidth) - 1)
 			case "tooManyResultsChecker":
@@ -935,8 +1002,10 @@ func (it *item) saysAll(expr string) bool {
 	says := map[string]string{
 		"no-empty-blocks":          "this block is empty, you can remove it",
 		"no-repeated-package-name": "type name will be used as a.AB by other packages, and that stutters",
+		"use-comment-spacing":      "no space between comment delimiter and comment text",
 		"use-doc-comment-format":   `comment on exported function F should be of the form "F ..."`,
 		"use-exported-comments":    "exported function F should have comment or be unexported",
+		"use-file-header":          "the file doesn't have an appropriate header",
 		"use-package-comments":     "should have a package comment",
 	}[it.rule]
 

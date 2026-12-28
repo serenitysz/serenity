@@ -121,6 +121,11 @@ func (it *item) about() (all []string) {
 
 	set.Packages, set.Kinds = nil, nil
 
+	if ends := strings.Count(set.Pattern, `\n`); ends > 0 { // a header can be a whole license
+		all = append(all, "pattern of "+plural(ends+1, "line"))
+		set.Pattern = ""
+	}
+
 	if text := set.Settings(); text != "" {
 		all = append(all, text)
 	}
