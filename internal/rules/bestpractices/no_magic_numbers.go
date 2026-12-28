@@ -3,12 +3,15 @@ package bestpractices
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
 type NoMagicNumbersRule struct {
 	Severity rules.Severity
+	// Allow has the numbers that need no name, besides 0 and 1.
+	Allow []float64
 }
 
 func (n *NoMagicNumbersRule) Name() string {
@@ -37,6 +40,12 @@ func (n *NoMagicNumbersRule) Run(runner *rules.Runner, node ast.Node) {
 
 	if call, ok := runner.Parent.(*ast.CallExpr); ok && isConventionalArgument(call) {
 		return
+	}
+
+	if len(n.Allow) > 0 {
+		if value, ok := rules.NumberValue(lit); ok && slices.Contains(n.Allow, value) {
+			return
+		}
 	}
 
 	if runner.Stopped() {

@@ -100,8 +100,15 @@ func refFormatMessage(issue Issue) string {
 
 		return meta.Template
 
-	case NoRestrictedImportsID,
-		UnusedSuppressionID:
+	case NoRestrictedImportsID:
+		path, message := SplitContext2(issue.ArgStr1)
+		if message != "" {
+			return fmt.Sprintf("package %q is not allowed: %s", path, message)
+		}
+
+		return fmt.Sprintf(meta.Template, path)
+
+	case UnusedSuppressionID:
 		return fmt.Sprintf(meta.Template, issue.ArgStr1)
 
 	case InvalidSuppressionID:

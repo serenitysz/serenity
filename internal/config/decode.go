@@ -112,6 +112,8 @@ func (d *decoder) value(v reflect.Value, tag reflect.StructTag) {
 	switch kind := v.Kind(); {
 	case kind == reflect.Struct && first == '{':
 		d.object(v, nil)
+	case kind == reflect.Map && v.Type() == reflect.TypeFor[rules.Imports]() && (first == '{' || first == '['):
+		v.Set(reflect.ValueOf(d.imports(tag)))
 	case kind == reflect.Map && first == '{':
 		v.Set(reflect.ValueOf(d.ruleSet()))
 	case kind == reflect.Slice && first == '[':
@@ -125,7 +127,16 @@ func (d *decoder) value(v reflect.Value, tag reflect.StructTag) {
 		d.skip()
 		d.report(start, "", "%s can only be false: what the config has is on, so delete this key", d.name())
 	case v.CanInt() || v.CanUint():
-		d.number(v, tag)
+		d.integer(v, tag)
+	case v.CanFloat():
+		d.skip()
+
+		n, err := strconv.ParseFloat(string(d.data[start:d.pos]), 64)
+		if err != nil || n < 0 {
+			d.wrongType(start, "", expected(v.Type(), tag))
+		}
+
+		v.SetFloat(n)
 	default:
 		d.skip()
 		d.wrongType(start, "", expected(v.Type(), tag))
@@ -219,7 +230,7 @@ func (d *decoder) ruleSet() rules.RuleSet {
 func (d *decoder) rule(start int, rule *rules.RuleMetadata) rules.RuleConfig {
 	var set rules.RuleConfig
 
-	v, begin, first := reflect.ValueOf(&set).Elem(), d.pos, d.data[d.pos]
+	v, begin, first, known := reflect.ValueOf(&set).Elem(), d.pos, d.data[d.pos], len(d.problems)
 	severity, _ := fieldByKey(v.Type(), rule, "severity")
 	limit, hasLimit := fieldByKey(v.Type(), rule, "max")
 
@@ -250,9 +261,36 @@ func (d *decoder) rule(start int, rule *rules.RuleMetadata) rules.RuleConfig {
 
 	if len(set.Packages) > 0 {
 		d.packages = true
-	} else if rule.Takes("packages") && !bool(set.Off) && d.idle == nil {
+	} else if rule.Takes("packages") && !bool(set.Off) && d.idle == nil && len(d.problems) == known {
 		idle := d.problem(start, "", "%s checks nothing without %q", d.name(), "packages")
 		d.idle = &idle
+	}
+
+	return set
+}
+
+// imports reads a list of import paths, or an object that has a message for each.
+func (d *decoder) imports(tag reflect.StructTag) rules.Imports {
+	set := rules.Imports{}
+
+	if d.data[d.pos] == '[' {
+		var paths []string
+
+		d.list(reflect.ValueOf(&paths).Elem(), tag)
+
+		for _, path := range paths {
+			set[path] = ""
+		}
+
+		return set
+	}
+
+	for start, path := range d.keys {
+		var message string
+
+		d.check(start, path, tag)
+		d.value(reflect.ValueOf(&message).Elem(), "")
+		set[path] = message
 	}
 
 	return set
@@ -304,7 +342,16 @@ func (d *decoder) text(v reflect.Value, tag reflect.StructTag) {
 		return
 	}
 
+	d.check(start, s, tag)
+}
+
+// check reports a string at start that is not what the tag of its field asks for.
+func (d *decoder) check(start int, s string, tag reflect.StructTag) {
 	switch tag.Get("check") {
+	case "import":
+		if err := rules.ValidateImport(s); err != nil {
+			d.report(start, "", "%s: %v", d.name(), err)
+		}
 	case "glob":
 		if err := rules.ValidateGlob(s); err != nil {
 			d.report(start, "", "%s: %v", d.name(), err)
@@ -318,7 +365,7 @@ func (d *decoder) text(v reflect.Value, tag reflect.StructTag) {
 	}
 }
 
-func (d *decoder) number(v reflect.Value, tag reflect.StructTag) {
+func (d *decoder) integer(v reflect.Value, tag reflect.StructTag) {
 	start := d.pos
 	d.skip()
 
@@ -357,16 +404,25 @@ func expected(t reflect.Type, tag reflect.StructTag) string {
 
 		return "a string"
 	case reflect.Slice:
-		if t.Elem().Kind() == reflect.Struct {
+		switch t.Elem().Kind() {
+		case reflect.Struct:
 			return "a list of objects"
+		case reflect.Float64:
+			return "a list of numbers"
+		default:
+			return "a list of strings"
 		}
-
-		return "a list of strings"
 	case reflect.Uint16:
 		return fmt.Sprintf("a whole number from %d to 65535", lowest(tag))
 	case reflect.Int64:
 		return fmt.Sprintf("a whole number, at least %d", lowest(tag))
+	case reflect.Float64:
+		return "a number, at least 0"
 	default:
+		if t == reflect.TypeFor[rules.Imports]() {
+			return "a list of strings or an object with a message for each"
+		}
+
 		return "an object"
 	}
 }

@@ -299,12 +299,18 @@ func appendParseErrorMessage(dst []byte, issue *Issue, template string) []byte {
 }
 
 func appendNoRestrictedImportsMessage(dst []byte, issue *Issue, _ string) []byte {
-	a := issue.ArgStr1
+	path, message := SplitContext2(issue.ArgStr1)
 
 	dst = append(dst, "package "...)
-	dst = appendQuote(dst, a)
+	dst = appendQuote(dst, path)
 
-	return append(dst, " is disallowed by configuration"...)
+	if message == "" {
+		return append(dst, " is disallowed by configuration"...)
+	}
+
+	dst = append(dst, " is not allowed: "...)
+
+	return append(dst, message...)
 }
 
 func appendUnusedSuppressionMessage(dst []byte, issue *Issue, _ string) []byte {

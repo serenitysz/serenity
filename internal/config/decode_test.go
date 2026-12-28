@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,7 +33,7 @@ func TestReadReportsProblems(t *testing.T) {
 		"too high":           {`{"failOn":"warn"}`, `"failOn" goes in issues`, "issues.failOn"},
 		"too low":            {`{"linter":{"cache":{}}}`, `"cache" goes in the top level`, "cache"},
 		"typo in a key":      {`{"linter":{"presets":"none"}}`, `unknown key "presets"; did you mean "preset"?`, "preset"},
-		"option":             {inRules(`"no-magic-numbers":{"max":3}`), `unknown key "max"; the keys here are "use", "severity", "fix"`, ""},
+		"option":             {inRules(`"use-const":{"max":3}`), `unknown key "max"; the keys here are "use", "severity", "fix"`, ""},
 		"another option":     {inRules(`"max-params":{"pattern":"a"}`), `unknown key "pattern"; the keys here are "use", "severity", "fix", "max"`, ""},
 		"typo in an option":  {inRules(`"no-magic-numbers":{"sevrity":"warn"}`), `did you mean "severity"?`, "severity"},
 		"exclude of a rule":  {inRules(`"no-magic-numbers":{"exclude":["a"]}`), `unknown key "exclude"; to change a rule for some files, use linter.overrides`, ""},
@@ -67,6 +68,16 @@ func TestReadReportsProblems(t *testing.T) {
 		"empty pattern":      {inRules(`"use-exported-name-pattern":{"pattern":""}`), `pattern is empty, which every name matches`, ""},
 		"missing option":     {inRules(`"use-const":"warn","no-restricted-imports":"warn"`), `linter.rules.no-restricted-imports checks nothing without "packages"`, ""},
 		"no packages":        {inRules(`"no-restricted-imports":{"packages":[]}`), `checks nothing without "packages"`, ""},
+		"empty packages":     {inRules(`"no-restricted-imports":{"packages":{}}`), `checks nothing without "packages"`, ""},
+		"packages":           {inRules(`"no-restricted-imports":{"packages":"log"}`), `packages must be a list of strings or an object with a message for each, not "log"`, ""},
+		"package":            {inRules(`"no-restricted-imports":{"packages":["log",1]}`), `packages[1] must be a string, not 1`, ""},
+		"message":            {inRules(`"no-restricted-imports":{"packages":{"log":1}}`), `packages.log must be a string, not 1`, ""},
+		"duplicate package":  {inRules(`"no-restricted-imports":{"packages":{"log":"a","log":"b"}}`), `duplicate key "log"`, ""},
+		"glob of packages":   {inRules(`"no-restricted-imports":{"packages":["log/*"]}`), `packages[0]: "log/*" is not an import path: write log for one package, and log/... for`, ""},
+		"key of packages":    {inRules(`"no-restricted-imports":{"packages":{"log/...":"","a/.../b":""}}`), `packages.a/.../b: "a/.../b" is not an import path`, ""},
+		"allow":              {inRules(`"no-magic-numbers":{"allow":10}`), `allow must be a list of numbers, not 10`, ""},
+		"allowed":            {inRules(`"no-magic-numbers":{"allow":[10,"0x20"]}`), `allow[1] must be a number, at least 0, not "0x20"`, ""},
+		"negative allowed":   {inRules(`"no-magic-numbers":{"allow":[-1]}`), `allow[0] must be a number, at least 0, not -1`, ""},
 		"overrides":          {`{"linter":{"overrides":{}}}`, `linter.overrides must be a list of objects, not an object`, ""},
 		"override":           {`{"linter":{"overrides":["a"]}}`, `linter.overrides[0] must be an object, not "a"`, ""},
 		"override of all":    {override(`"rules":{"use-const":"off"}`), `linter.overrides[0] changes nothing without "files"`, ""},
@@ -208,6 +219,49 @@ func BenchmarkRead(b *testing.B) {
 	for b.Loop() {
 		if _, err := Read(path); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// A list of packages is an object without messages.
+func TestReadOptions(t *testing.T) {
+	t.Parallel()
+
+	for src, want := range map[string]string{
+		`"no-restricted-imports":{"packages":["b","a/..."]}`:            `{"severity":"warn","packages":["a/...","b"]}`,
+		`"no-restricted-imports":{"packages":{"b":"","a":""}}`:          `{"severity":"warn","packages":["a","b"]}`,
+		`"no-restricted-imports":{"packages":{"b":"use a","a/...":""}}`: `{"severity":"warn","packages":{"a/...":"","b":"use a"}}`,
+		`"no-magic-numbers":{"allow":[1e3,0.5,24]}`:                     `{"severity":"warn","allow":[1000,0.5,24]}`,
+		`"no-bare-returns":30`:                                          `{"severity":"error","max":30}`,
+		`"no-bare-returns":"warn"`:                                      `"warn"`,
+	} {
+		path := filepath.Join(t.TempDir(), "serenity.json")
+		writeConfig(t, path, `{"linter":{"preset":"none","rules":{`+src+`}}}`)
+
+		cfg, err := Read(path)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+
+		for name, rule := range cfg.Linter.Rules {
+			if got, _ := json.Marshal(rule); string(got) != want {
+				t.Errorf("%s: got %s, want %s", name, got, want)
+			}
+		}
+	}
+}
+
+func TestValidateImport(t *testing.T) {
+	t.Parallel()
+
+	for path, valid := range map[string]bool{
+		"log": true, "log/...": true, "C": true, "github.com/pkg/errors": true, "gopkg.in/yaml.v3/...": true, "../a": true,
+		"": false, "...": false, "/...": false, "log...": false, "log/": false, "log//...": false, "./log": false, "a/.../b": false,
+		"log/*": false, "log/**": false, "!log": false, "use log": false, "/log": true,
+	} {
+		if err := rules.ValidateImport(path); (err == nil) != valid {
+			t.Errorf("%q: got %v, want valid: %v", path, err, valid)
 		}
 	}
 }

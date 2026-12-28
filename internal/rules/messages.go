@@ -13,29 +13,21 @@ type RuleMetadata struct {
 	Unsafe string
 	// Recommended is whether the recommended preset has the rule.
 	Recommended bool
-	// Defaults has what the config can leave out, but the severity where it is warn. Of max,
-	// pattern and packages, a rule takes the one that is set here, and Option describes it.
+	// Defaults has what the config can leave out, but the severity where it is warn.
 	Defaults RuleConfig
-	Option   string
-}
-
-// Setting returns the key of the setting that only some rules have, or "" when this one does not.
-func (m *RuleMetadata) Setting() string {
-	switch {
-	case m.Defaults.Max != nil:
-		return "max"
-	case m.Defaults.Pattern != "":
-		return "pattern"
-	case m.Defaults.Packages != nil:
-		return "packages"
-	default:
-		return ""
-	}
+	// Setting is the key of RuleConfig that only some rules have, or "", and Option describes it.
+	Setting string
+	Option  string
 }
 
 // Takes reports whether the config of the rule can have a key.
 func (m *RuleMetadata) Takes(key string) bool {
-	return key != "max" && key != "pattern" && key != "packages" || key == m.Setting()
+	switch key {
+	case "max", "pattern", "packages", "allow":
+		return key == m.Setting
+	default:
+		return true
+	}
 }
 
 // AlwaysOn is the group of the diagnostics that no config has, since nothing turns them off.
@@ -79,8 +71,9 @@ var registry = [...]RuleMetadata{
 		Group:    "Imports",
 		Summary:  "Block the imports that your team agreed not to use.",
 		Template: "package %q is disallowed by configuration",
-		Defaults: RuleConfig{Packages: []string{}},
-		Option:   "The import paths to block, each in full: log does not block log/slog.",
+		Setting:  "packages",
+		Option: "The import paths to block: a list, or an object that says what to use instead of each. " +
+			"log is only that package, and log/... also has those below it.",
 	},
 	NoRedundantImportAliasID: {
 		Name:     "no-redundant-import-alias",
@@ -115,12 +108,16 @@ var registry = [...]RuleMetadata{
 		Template:    "avoid bare returns",
 		Recommended: true,
 		Defaults:    RuleConfig{Severity: "error"},
+		Setting:     "max",
+		Option:      "The most lines of a function that can have bare returns. Without it, none can.",
 	},
 	NoMagicNumbersID: {
 		Name:     "no-magic-numbers",
 		Group:    "Best practices",
 		Summary:  "Give numbers a name that says what they mean.",
 		Template: "extract magic number into a named constant",
+		Setting:  "allow",
+		Option:   "The numbers that need no name, besides 0 and 1.",
 	},
 	UseSliceCapacityID: {
 		Name:        "use-slice-capacity",
@@ -138,6 +135,7 @@ var registry = [...]RuleMetadata{
 		Template:    "function exceeds the parameter limit",
 		Recommended: true,
 		Defaults:    RuleConfig{Max: new(uint16(defaultMaxParams))},
+		Setting:     "max",
 		Option:      "The most parameters that a function can have.",
 	},
 	NoEmptyStructsID: {
@@ -173,6 +171,7 @@ var registry = [...]RuleMetadata{
 		Summary:  "Name results that share a type, so that callers can tell them apart.",
 		Template: "function returns too many unnamed values of the same type",
 		Defaults: RuleConfig{Max: new(uint16(1))},
+		Setting:  "max",
 		Option:   "The most results of one type that can go without names.",
 	},
 	NoBoolLiteralCompareID: {
@@ -190,6 +189,7 @@ var registry = [...]RuleMetadata{
 		Summary:  "Split long functions into steps with clear names.",
 		Template: "function exceeds the line limit",
 		Defaults: RuleConfig{Max: new(uint16(defaultMaxFuncLines))},
+		Setting:  "max",
 		Option:   "The most lines that a function can have.",
 	},
 	MaxLineLengthID: {
@@ -198,6 +198,7 @@ var registry = [...]RuleMetadata{
 		Summary:  "Wrap long lines, so that they fit in reviews and split panes.",
 		Template: "line has %d characters; limit is %d",
 		Defaults: RuleConfig{Max: new(uint16(defaultMaxLineLength))},
+		Setting:  "max",
 		Option:   "The most characters that a line can have.",
 	},
 
@@ -207,6 +208,7 @@ var registry = [...]RuleMetadata{
 		Summary:  "Use short receiver names, as is usual in Go.",
 		Template: "receiver name does not follow the configured convention",
 		Defaults: RuleConfig{Max: new(uint16(1))},
+		Setting:  "max",
 		Option:   "The most characters that a receiver name can have.",
 	},
 	UseExportedNamePatternID: {
@@ -215,6 +217,7 @@ var registry = [...]RuleMetadata{
 		Summary:  "Use exported names that match a pattern.",
 		Template: "exported identifier does not match the configured naming pattern",
 		Defaults: RuleConfig{Pattern: "^[A-Z][A-Za-z0-9]*$"},
+		Setting:  "pattern",
 		Option:   "The regular expression that each name must match.",
 	},
 	UseImportAliasPatternID: {
@@ -223,6 +226,7 @@ var registry = [...]RuleMetadata{
 		Summary:  "Use import aliases that match a pattern.",
 		Template: "import alias does not match the configured naming rule",
 		Defaults: RuleConfig{Pattern: "^[a-z][a-z0-9]*$"},
+		Setting:  "pattern",
 		Option:   "The regular expression that each alias must match.",
 	},
 

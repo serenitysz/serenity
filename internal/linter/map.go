@@ -18,21 +18,29 @@ func newActiveRules(set rules.RuleSet, overrides int) *ActiveRules {
 	a := &ActiveRules{fixFlags: map[uint16]uint8{}, set: set, next: make([]atomic.Pointer[ActiveRules], overrides)}
 
 	for id := range uint16(rules.RuleIDLimit()) {
-		if name := rules.GetRuleName(id); set.On(name) {
-			a.add(id, set[name])
+		name := rules.GetRuleName(id)
+		if !set.On(name) {
+			continue
 		}
+
+		rule, limit := set[name], 0
+		if rule.Max != nil {
+			limit = int(*rule.Max)
+		}
+
+		if rule.Fix != "" {
+			a.fixFlags[id] = rules.FixFlag(rule.Fix)
+		}
+
+		a.add(id, rule, limit)
 	}
 
 	return a
 }
 
-// add adds a rule to the lists of the nodes that it looks at.
-func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
+// add adds a rule to the lists of the nodes that it looks at. limit is its max, or 0.
+func (a *ActiveRules) add(id uint16, set rules.RuleConfig, limit int) {
 	severity := rules.ParseSeverity(set.Severity)
-
-	if set.Fix != "" {
-		a.fixFlags[id] = rules.FixFlag(set.Fix)
-	}
 
 	switch id {
 	case rules.UseErrorStringFormatID:
@@ -50,13 +58,13 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 	case rules.UseContextFirstID:
 		a.FuncDecl = append(a.FuncDecl, &bestpractices.UseContextFirstRule{Severity: severity})
 	case rules.NoBareReturnsID:
-		a.ReturnStmt = append(a.ReturnStmt, &bestpractices.NoBareReturnsRule{Severity: severity})
+		a.ReturnStmt = append(a.ReturnStmt, &bestpractices.NoBareReturnsRule{Severity: severity, Limit: limit})
 	case rules.NoMagicNumbersID:
-		a.BasicLit = append(a.BasicLit, &bestpractices.NoMagicNumbersRule{Severity: severity})
+		a.BasicLit = append(a.BasicLit, &bestpractices.NoMagicNumbersRule{Severity: severity, Allow: set.Allow})
 	case rules.UseSliceCapacityID:
 		a.BlockStmt = append(a.BlockStmt, &bestpractices.UseSliceCapacityRule{Severity: severity})
 	case rules.MaxParamsID:
-		a.FuncDecl = append(a.FuncDecl, &bestpractices.MaxParamsRule{Severity: severity, Limit: int(*set.Max)})
+		a.FuncDecl = append(a.FuncDecl, &bestpractices.MaxParamsRule{Severity: severity, Limit: limit})
 	case rules.NoEmptyStructsID:
 		a.TypeSpec = append(a.TypeSpec, &bestpractices.NoEmptyStructsRule{Severity: severity})
 	case rules.UseConstID:
@@ -66,15 +74,15 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 	case rules.NoEmptyBlocksID:
 		a.BlockStmt = append(a.BlockStmt, &correctness.NoEmptyBlocksRule{Severity: severity})
 	case rules.NoAmbiguousReturnsID:
-		a.FuncDecl = append(a.FuncDecl, &correctness.NoAmbiguousReturnsRule{Severity: severity, Limit: int(*set.Max)})
+		a.FuncDecl = append(a.FuncDecl, &correctness.NoAmbiguousReturnsRule{Severity: severity, Limit: limit})
 	case rules.NoBoolLiteralCompareID:
 		a.BinaryExpr = append(a.BinaryExpr, &correctness.NoBoolLiteralCompareRule{Severity: severity})
 	case rules.MaxFuncLinesID:
-		a.FuncDecl = append(a.FuncDecl, &complexity.MaxFuncLinesRule{Severity: severity, Limit: int(*set.Max)})
+		a.FuncDecl = append(a.FuncDecl, &complexity.MaxFuncLinesRule{Severity: severity, Limit: limit})
 	case rules.MaxLineLengthID:
-		a.File = append(a.File, &complexity.MaxLineLengthRule{Severity: severity, Limit: int(*set.Max)})
+		a.File = append(a.File, &complexity.MaxLineLengthRule{Severity: severity, Limit: limit})
 	case rules.MaxReceiverNameLengthID:
-		a.FuncDecl = append(a.FuncDecl, &naming.MaxReceiverNameLengthRule{Severity: severity, Limit: int(*set.Max)})
+		a.FuncDecl = append(a.FuncDecl, &naming.MaxReceiverNameLengthRule{Severity: severity, Limit: limit})
 	case rules.UseExportedNamePatternID:
 		rule := naming.NewUseExportedNamePatternRule(severity, set.Pattern)
 		a.FuncDecl = append(a.FuncDecl, rule)

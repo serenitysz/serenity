@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -67,9 +68,12 @@ func TestSchemaAgreesWithRead(t *testing.T) {
 		for value, want := range map[string]bool{
 			`"error"`: true, `"off"`: true, `{}`: true, `{"use":false,"severity":"off","fix":"safe"}`: true,
 			`3`: rules.RuleNamed(name).Takes("max"), `{"max":3}`: rules.RuleNamed(name).Takes("max"),
-			`{"pattern":"a"}`:      rules.RuleNamed(name).Takes("pattern"),
-			`{"packages":["log"]}`: rules.RuleNamed(name).Takes("packages"),
-			`"loud"`:               false, `true`: false, `0`: false, `{"use":true}`: false, `{"max":0}`: false, `{"pattern":""}`: false,
+			`{"pattern":"a"}`:                                rules.RuleNamed(name).Takes("pattern"),
+			`{"packages":["log"]}`:                           rules.RuleNamed(name).Takes("packages"),
+			`{"packages":{"log/...":"use log/slog","b":""}}`: rules.RuleNamed(name).Takes("packages"),
+			`{"allow":[2,0.5]}`:                              rules.RuleNamed(name).Takes("allow"),
+			`{"packages":"log"}`:                             false, `{"packages":[1]}`: false, `{"packages":{"log":1}}`: false, `{"allow":2}`: false, `{"allow":["2"]}`: false, `{"allow":[-2]}`: false,
+			`"loud"`: false, `true`: false, `0`: false, `{"use":true}`: false, `{"max":0}`: false, `{"pattern":""}`: false,
 		} {
 			for _, src := range []string{
 				`{"linter":{"rules":{"` + name + `":` + value + `}}}`,
@@ -123,7 +127,7 @@ func (v validator) accepts(schema map[string]any, value any) bool {
 			ok = slices.ContainsFunc(want.([]any), func(form any) bool { return v.accepts(form.(map[string]any), value) })
 		case "type":
 			ok = map[any]bool{
-				"object": isObject, "array": isList, "string": isText, "integer": isNumber && number == float64(int64(number)),
+				"object": isObject, "array": isList, "string": isText, "integer": isNumber && number == float64(int64(number)), "number": isNumber,
 			}[want]
 		case "enum":
 			ok = slices.Contains(want.([]any), value)
@@ -136,6 +140,10 @@ func (v validator) accepts(schema map[string]any, value any) bool {
 				property, known := want.(map[string]any)[key].(map[string]any)
 				ok = ok && known && v.accepts(property, item)
 			}
+		case "additionalProperties": // false goes with properties
+			if item, isSchema := want.(map[string]any); isSchema {
+				ok = !slices.ContainsFunc(slices.Collect(maps.Values(object)), func(value any) bool { return !v.accepts(item, value) })
+			}
 		case "items":
 			for _, item := range list {
 				ok = ok && v.accepts(want.(map[string]any), item)
@@ -146,7 +154,7 @@ func (v validator) accepts(schema map[string]any, value any) bool {
 			ok = number >= want.(float64)
 		case "maximum":
 			ok = number <= want.(float64)
-		case "$schema", "title", "definitions", "description", "default", "additionalProperties", "allowComments", "allowTrailingCommas":
+		case "$schema", "title", "definitions", "description", "default", "allowComments", "allowTrailingCommas":
 		default:
 			v.t.Errorf("the schema has a keyword %q", keyword)
 		}
