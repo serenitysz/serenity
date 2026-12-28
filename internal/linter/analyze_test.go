@@ -532,10 +532,10 @@ func Handle(name string, ctx context.Context, count int) {
 		t.Fatalf("expected 1 issue without unsafe autofix, got %d", len(safeIssues))
 	}
 	if safeIssues[0].WasFixed() {
-		t.Fatalf("did not expect context issue to be fixed without --unsafe")
+		t.Fatal("did not expect context issue to be fixed without --unsafe")
 	}
 	if !safeIssues[0].RequiresUnsafeFix() {
-		t.Fatalf("expected context issue to require unsafe fix")
+		t.Fatal("expected context issue to require unsafe fix")
 	}
 
 	data, err := os.ReadFile(path)
@@ -556,7 +556,7 @@ func Handle(name string, ctx context.Context, count int) {
 		t.Fatalf("expected 1 issue with unsafe autofix, got %d", len(unsafeIssues))
 	}
 	if !unsafeIssues[0].WasFixed() {
-		t.Fatalf("expected unsafe context issue to be marked as fixed")
+		t.Fatal("expected unsafe context issue to be marked as fixed")
 	}
 
 	updated, err := os.ReadFile(path)

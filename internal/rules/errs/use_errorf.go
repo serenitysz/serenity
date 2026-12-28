@@ -18,14 +18,14 @@ func UseErrorf(runner *rules.Runner, node ast.Node) {
 	}
 
 	name := rules.ExprName(call.Fun)
-	instead := name + "f"
+	instead, lost := name+"f", "fmt"
 
 	if isNew {
-		instead = rules.ExprName(printed.Fun.(*ast.SelectorExpr).X) + ".Errorf"
+		instead, lost = rules.ExprName(printed.Fun.(*ast.SelectorExpr).X)+".Errorf", "errors"
 	}
 
 	fix := runner.Replace(call.Pos(), printed.Lparen, instead).Then(runner.Replace(printed.End(), call.End(), ""))
-	if isNew && !imports.CanDrop(runner, "errors") {
+	if !imports.CanDrop(runner, lost) {
 		fix = nil
 	}
 

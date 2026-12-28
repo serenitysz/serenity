@@ -36,8 +36,7 @@ func AppendMessage(dst []byte, issue *Issue) []byte {
 
 	parsed := messages[issue.ID].Load()
 	if parsed == nil {
-		all := parseMessage(meta.Message)
-		parsed = &all
+		parsed = new(parseMessage(meta.Message))
 		messages[issue.ID].Store(parsed)
 	}
 

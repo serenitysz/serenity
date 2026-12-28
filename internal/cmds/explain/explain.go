@@ -113,8 +113,7 @@ func newRule(meta *rules.RuleMetadata) rule {
 	}
 
 	if meta.Group != rules.AlwaysOn {
-		on := settings(rules.RuleSet{}.With(rules.RuleSet{meta.Name: {}})[meta.Name])
-		r.Default = &on
+		r.Default = new(settings(rules.RuleSet{}.With(rules.RuleSet{meta.Name: {}})[meta.Name]))
 	}
 
 	for preset, all := range presets() {

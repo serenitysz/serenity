@@ -2,7 +2,7 @@ package style
 
 import (
 	"go/ast"
-	"slices"
+	"go/token"
 
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/rules/imports"
@@ -40,23 +40,7 @@ func NoRedundantTestMainExit(runner *rules.Runner, node ast.Node) {
 		}
 	}
 
-	run := ast.Unparen(exit.Args[0])
-	start, end := exit.Pos(), run.End()
-
-	if code, ok := run.(*ast.Ident); ok {
-		i := slices.IndexFunc(list, func(stmt ast.Stmt) bool {
-			name, _, _ := declares(stmt)
-			return name != nil && name.Name == code.Name
-		})
-
-		if i < 0 || mentions(runner, fn.Body, code.Name) != 2 {
-			return // it may have another value
-		}
-
-		_, _, run = declares(list[i])
-		start, end = list[i].Pos(), list[len(list)-2].End()
-	}
-
+	run, start, end := exitCode(runner, exit, list)
 	if !isRun(runner, run) {
 		return
 	}
@@ -73,6 +57,28 @@ func NoRedundantTestMainExit(runner *rules.Runner, node ast.Node) {
 	} else {
 		runner.ReportFixable(exit.Pos(), issue, fix)
 	}
+}
+
+// exitCode returns what the last of some statements gives to os.Exit, which can be the value of a variable that nothing
+// else uses. A fix that keeps only that starts at a position before it, and goes on at one after it.
+func exitCode(runner *rules.Runner, exit *ast.CallExpr, list []ast.Stmt) (value ast.Expr, start, end token.Pos) {
+	value = ast.Unparen(exit.Args[0])
+
+	code, ok := value.(*ast.Ident)
+	if !ok {
+		return value, exit.Pos(), value.End()
+	}
+
+	before := list[:len(list)-1]
+
+	for i, stmt := range before {
+		name, _, value := declares(stmt)
+		if name != nil && name.Name == code.Name && isUsedOnce(runner, list[i+1:], code.Name) {
+			return value, stmt.Pos(), before[len(before)-1].End()
+		}
+	}
+
+	return nil, token.NoPos, token.NoPos
 }
 
 // isRun reports whether an expression calls the method Run of a *testing.M.

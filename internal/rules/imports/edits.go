@@ -12,35 +12,42 @@ import (
 	"github.com/serenitysz/serenity/internal/rules/scope"
 )
 
-// Replace is Runner.Replace for a text that uses packages of the standard library: paths has them, in order, and
-// the text has each one once. The edit has the name that the file gives each package, and imports those
-// that the file does not have yet.
+// Add completes an edit whose text uses packages of the standard library: paths has them, in order, and the text has
+// each one once. The text gets the names that the file has for them, and the edit imports those that it does not have
+// yet.
 //
-// It is the last part of a fix, since every fix of the file has the same edits for the imports, which go in
-// once. It is nil when the code cannot use a package, because something else has the name.
-func Replace(runner *rules.Runner, from, to token.Pos, text string, paths ...string) *rules.Edit {
-	packages := rules.Remember(&runner.Memo, "imports "+strings.Join(paths, " "), func() access { return accessTo(runner, paths) })
+// The edit is the last part of a fix, since every fix of the file has the same edits for the imports, which go in once.
+// It is nil when the code cannot use a package, because something else has the name.
+func Add(runner *rules.Runner, edit *rules.Edit, paths ...string) *rules.Edit {
+	if edit == nil {
+		return nil
+	}
+
+	packages := rules.Remember(&runner.Memo, "imports "+strings.Join(paths, " "), func() access {
+		return accessTo(runner, paths)
+	})
 	if !packages.ok {
 		return nil
 	}
 
+	at := runner.TokenFile().Pos(int(edit.Start))
+
 	for i, name := range packages.names {
+		before, after, _ := strings.Cut(edit.Text, paths[i]+".")
+
 		if name == "." {
-			text = strings.Replace(text, paths[i]+".", "", 1)
-			continue
+			edit.Text = before + after
+			name = after[:strings.IndexAny(after+"(", "(,)")] // of what the text uses
+		} else {
+			edit.Text = before + name + "." + after
 		}
 
-		if hidden, _ := scope.Find(runner.Stack, &ast.Ident{Name: name, NamePos: from}); hidden != nil {
+		if hidden, _ := scope.Find(runner.Stack, &ast.Ident{Name: name, NamePos: at}); hidden != nil {
 			return nil
 		}
-
-		text = strings.Replace(text, paths[i]+".", name+".", 1)
 	}
 
-	edit := runner.Replace(from, to, text)
-	if edit != nil {
-		edit.Next = packages.edit
-	}
+	edit.Next = packages.edit
 
 	return edit
 }
@@ -50,6 +57,23 @@ func Replace(runner *rules.Runner, from, to token.Pos, text string, paths ...str
 func CanDrop(runner *rules.Runner, path string) bool {
 	spec := specOf(runner.File, path)
 	return spec != nil && drop(runner, spec) != nil
+}
+
+// CanDropIn reports whether a fix can take away a type, with the last uses of the packages that it names.
+func CanDropIn(runner *rules.Runner, typ ast.Expr) bool {
+	can := true
+
+	ast.Inspect(typ, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && can {
+			can = slices.ContainsFunc(runner.File.Imports, func(spec *ast.ImportSpec) bool {
+				return scope.IsNamed(sel.X, nameOf(spec)) && drop(runner, spec) != nil
+			})
+		}
+
+		return can
+	})
+
+	return can
 }
 
 // Unused returns the edit that removes an import which nothing uses, or nil. It only looks at names that a fix
@@ -258,12 +282,15 @@ func joinImports(runner *rules.Runner, gen *ast.GenDecl, paths []string) *rules.
 		start++
 	}
 
+	_, alone := lineEnd(runner, gen.Lparen+1)
+	isBelow := alone && line(first.Pos()) == line(gen.Lparen)+1
+
 	var edit *rules.Edit
 
 	for _, path := range slices.Backward(paths) {
 		place := gen.Lparen + 1
 
-		if start > 0 || pathOf(0) < path || line(first.Pos()) != line(gen.Lparen)+1 {
+		if start > 0 || pathOf(0) < path || !isBelow {
 			at := start + 1
 			for at < len(gen.Specs) && pathOf(at) < path && line(gen.Specs[at].Pos()) <= line(gen.Specs[at-1].End())+1 {
 				at++
@@ -291,12 +318,14 @@ func drop(runner *rules.Runner, spec *ast.ImportSpec) *rules.Edit {
 			continue
 		}
 
-		switch len(gen.Specs) {
-		case 1:
+		others := slices.DeleteFunc(slices.Clone(gen.Specs), func(other ast.Spec) bool { return other == ast.Spec(spec) })
+
+		switch len(others) {
+		case 0:
 			from, to = gen.Pos(), gen.End()
-		case 2: // the other one needs no list
-			other := gen.Specs[1-slices.Index(gen.Specs, ast.Spec(spec))]
-			if edit := runner.Replace(gen.Pos(), gen.End(), "import "+string(runner.Text(other.Pos(), other.End()))); edit != nil {
+		case 1: // it needs no list
+			other := string(runner.Text(others[0].Pos(), others[0].End()))
+			if edit := runner.Replace(gen.Pos(), gen.End(), "import "+other); edit != nil {
 				return edit
 			}
 		}
@@ -317,9 +346,8 @@ func drop(runner *rules.Runner, spec *ast.ImportSpec) *rules.Edit {
 // addLines returns the edit that adds lines after the one that pos is in, or right at pos when
 // more than a comment follows in that line.
 func addLines(runner *rules.Runner, pos token.Pos, lines ...string) *rules.Edit {
-	rest := runner.RestOfLine(pos)
-
-	if code := bytes.TrimSpace(rest); len(code) > 0 && !bytes.HasPrefix(code, []byte("//")) {
+	end, alone := lineEnd(runner, pos)
+	if !alone {
 		text := ""
 
 		for _, line := range lines {
@@ -333,9 +361,24 @@ func addLines(runner *rules.Runner, pos token.Pos, lines ...string) *rules.Edit 
 		return runner.Replace(pos, pos, text)
 	}
 
-	end := pos + token.Pos(len(rest))
-
 	return runner.Replace(end, end, runner.LineBreak()+strings.Join(lines, runner.LineBreak()))
+}
+
+// lineEnd returns the end of the line that pos is in, and whether only comments that end there come before it.
+func lineEnd(runner *rules.Runner, pos token.Pos) (end token.Pos, alone bool) {
+	rest := runner.RestOfLine(pos)
+	code := bytes.TrimSpace(rest)
+
+	for bytes.HasPrefix(code, []byte("/*")) {
+		_, after, closed := bytes.Cut(code[len("/*"):], []byte("*/"))
+		if !closed {
+			return token.NoPos, false
+		}
+
+		code = bytes.TrimSpace(after)
+	}
+
+	return pos + token.Pos(len(rest)), len(code) == 0 || bytes.HasPrefix(code, []byte("//"))
 }
 
 func importsCgo(gen *ast.GenDecl) bool {

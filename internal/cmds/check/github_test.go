@@ -24,10 +24,8 @@ func TestMain(m *testing.M) {
 	}
 
 	_ = os.Setenv("SERENITY_CACHE_DIR", cache)
-	code := m.Run()
+	m.Run()
 	_ = os.RemoveAll(cache)
-
-	os.Exit(code)
 }
 
 // onGitHub runs the test as a step of a workflow, and returns the root of the repository and the

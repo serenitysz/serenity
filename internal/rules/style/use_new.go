@@ -40,7 +40,7 @@ func UseNew(runner *rules.Runner, node ast.Node) {
 
 		if name.Name == id.Name {
 			if fitsNew(typ, value) && !scope.IsNamed(value, id.Name) && runner.Lines(value) == 1 && hasNew(runner) {
-				insteadOf(runner, addr, id.Name, list[i:], at-i)
+				insteadOf(runner, addr, list[i:], at-i)
 			}
 
 			return
@@ -50,17 +50,12 @@ func UseNew(runner *rules.Runner, node ast.Node) {
 
 // insteadOf reports the variable that the first of the statements declares, unless another place uses it. Its
 // address is in list[at], and the statements between the two declare other variables.
-func insteadOf(runner *rules.Runner, addr ast.Expr, name string, list []ast.Stmt, at int) {
-	uses := 0
-	for _, stmt := range list[1:] {
-		uses += mentions(runner, stmt, name)
-	}
-
-	if uses > 1 {
+func insteadOf(runner *rules.Runner, addr ast.Expr, list []ast.Stmt, at int) {
+	name, typ, value := declares(list[0])
+	if !isUsedOnce(runner, list[1:], name.Name) {
 		return
 	}
 
-	_, typ, value := declares(list[0])
 	value = ast.Unparen(value)
 	_, isLiteral := value.(*ast.BasicLit)
 	pure := scope.IsPure(runner, value)
@@ -89,7 +84,7 @@ func insteadOf(runner *rules.Runner, addr ast.Expr, name string, list []ast.Stmt
 		text = rules.ExprName(typ) + "(" + text + ")"
 	}
 
-	issue := rules.Issue{ArgStr1: rules.PackContext2(text, name), ArgInt1: insteadOfVariable}
+	issue := rules.Issue{ArgStr1: rules.PackContext2(text, name.Name), ArgInt1: insteadOfVariable}
 	fix := runner.Remove(list[0], list[1].Pos()).Then(runner.Replace(addr.Pos(), addr.End(), "new("+text+")"))
 
 	if isLiteral || pure {
@@ -132,7 +127,7 @@ func statementAround(stack []ast.Node) ([]ast.Stmt, int) {
 func declares(stmt ast.Stmt) (name *ast.Ident, typ, value ast.Expr) {
 	switch s := stmt.(type) {
 	case *ast.AssignStmt:
-		if s.Tok == token.DEFINE && len(s.Lhs) == 1 {
+		if s.Tok == token.DEFINE && len(s.Lhs) == 1 && len(s.Rhs) == 1 {
 			name, _ = s.Lhs[0].(*ast.Ident)
 			value = s.Rhs[0]
 		}
@@ -176,6 +171,16 @@ func fitsNew(typ, value ast.Expr) bool {
 	}
 
 	return true
+}
+
+// isUsedOnce reports whether statements have a name that may be the one of a variable only once.
+func isUsedOnce(runner *rules.Runner, list []ast.Stmt, name string) bool {
+	uses := 0
+	for _, stmt := range list {
+		uses += mentions(runner, stmt, name)
+	}
+
+	return uses == 1
 }
 
 // mentions returns how often a node has a name that may be the one of a variable, and not of a field.
@@ -224,8 +229,9 @@ func setsField(runner *rules.Runner, lit *ast.CompositeLit, name string) bool {
 // away from a file what the language got later.
 func hasNew(runner *rules.Runner) bool {
 	file := runner.File.GoVersion
+	isRecent := file == "" || version.Compare(file, "go1.26") >= 0
 
-	return runner.HasGo(newMinor) && (file == "" || version.Compare(file, "go1.26") >= 0) && scope.IsPredeclared(runner, "new")
+	return isRecent && runner.HasGo(newMinor) && scope.IsPredeclared(runner, "new")
 }
 
 // UseNewForFunc reports a function that only returns the address of its parameter. One that other modules may

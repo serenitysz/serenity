@@ -926,8 +926,8 @@ config error: 3 problems in the config file
   <tr><td><code>use-any</code></td><td>Write any, the short name of interface{}.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>use-new</code></td><td>Use new to get the address of a value, not a variable or a function that is only there for that.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
   <tr><td><code>no-redundant-build-tags</code></td><td>Do not say when to build a file when go knows it from another line, the file name or go.mod.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
-  <tr><td><code>no-redundant-test-main-exit</code></td><td>Do not call os.Exit with the result of m.Run in TestMain: the test program does it, and deferred functions run.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
-  <tr><td><code>use-slices-concat</code></td><td>Join slices with slices.Concat instead of one append for each: it says what the result is, and allocates once.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>no-redundant-test-main-exit</code></td><td>Do not call os.Exit with the result of m.Run: the test program does it, and after the deferred functions.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>use-slices-concat</code></td><td>Join slices with slices.Concat instead of an append for each: it is easier to read, and allocates once.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
   <tr><td><code>use-slices-sort</code></td><td>Sort with the package slices: it is faster than sort, and the compiler checks what it compares.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>no-redundant-format</code></td><td>Do not call a function that formats, such as fmt.Printf, for a text that has nothing to format.</td><td>strict</td><td></td><td>safe</td></tr>
 </table>

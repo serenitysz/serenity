@@ -76,11 +76,11 @@ func UseSlicesConcat(runner *rules.Runner, node ast.Node) {
 // spread returns the arguments of append(base, part...), or nil for something else.
 func spread(node ast.Node) (base, part ast.Expr) {
 	call, ok := node.(*ast.CallExpr)
-	if !ok || !call.Ellipsis.IsValid() || len(call.Args) != 2 || !scope.IsNamed(call.Fun, "append") {
+	if !ok || !call.Ellipsis.IsValid() || len(call.Args) <= 1 || !scope.IsNamed(call.Fun, "append") {
 		return nil, nil
 	}
 
-	return call.Args[0], call.Args[1]
+	return call.Args[0], call.Args[1] // there are no others in a call with ...
 }
 
 // unnest returns a, and then b and c, for append(append(a, b...), c...).
@@ -97,14 +97,9 @@ func unnest(expr ast.Expr) (base ast.Expr, parts []ast.Expr) {
 }
 
 func reportAppends(runner *rules.Runner, s newSlice) {
-	var texts []string
-	for _, part := range s.parts {
-		texts = append(texts, string(runner.Text(part.Pos(), part.End())))
-	}
-
 	typ, isNil := s.typ, true
 	if s.value != nil {
-		typ, isNil = emptySlice(runner, s.value, texts)
+		typ, isNil = emptySlice(runner, s.value, s.parts)
 	}
 
 	// append copies each part before it reads the next one, and slices.Concat reads all of them first.
@@ -121,7 +116,13 @@ func reportAppends(runner *rules.Runner, s newSlice) {
 	var fix *rules.Edit
 
 	if !slices.ContainsFunc(s.parts, isOther) {
-		fix = imports.Replace(runner, s.from, s.to, s.left+"slices.Concat("+strings.Join(texts, ", ")+")", "slices")
+		var texts []string
+		for _, part := range s.parts {
+			texts = append(texts, string(runner.Text(part.Pos(), part.End())))
+		}
+
+		text := s.left + "slices.Concat(" + strings.Join(texts, ", ") + ")"
+		fix = imports.Add(runner, runner.Replace(s.from, s.to, text), "slices")
 	} else if scope.IsNamed(slice.Elt, "byte") || scope.IsNamed(slice.Elt, "uint8") {
 		return // append also takes a string there
 	}
@@ -137,7 +138,7 @@ func reportAppends(runner *rules.Runner, s newSlice) {
 
 // emptySlice returns the type of a new slice without elements, and whether it is nil. The type is nil for
 // another value, and for a capacity that is not the one of the parts: more may follow.
-func emptySlice(runner *rules.Runner, value ast.Expr, parts []string) (typ ast.Expr, isNil bool) {
+func emptySlice(runner *rules.Runner, value ast.Expr, parts []ast.Expr) (typ ast.Expr, isNil bool) {
 	switch v := value.(type) {
 	case *ast.CompositeLit:
 		if len(v.Elts) == 0 {
@@ -148,12 +149,14 @@ func emptySlice(runner *rules.Runner, value ast.Expr, parts []string) (typ ast.E
 			return ast.Unparen(v.Fun), true
 		}
 
-		if !scope.IsNamed(v.Fun, "make") || len(v.Args) < 2 {
+		if !scope.IsNamed(v.Fun, "make") || len(v.Args) <= 1 {
 			break
 		}
 
-		sizes := withoutBlanks(string(runner.Text(v.Args[1].Pos(), v.Rparen)))
-		if sizes == "0" || sizes == withoutBlanks("0,len("+strings.Join(parts, ")+len(")+")") {
+		sizes := v.Args[1:]
+
+		length, ok := sizes[0].(*ast.BasicLit)
+		if ok && length.Value == "0" && (len(sizes) == 1 || isLengthOf(runner, sizes[1], parts)) {
 			return v.Args[0], false
 		}
 	}
@@ -161,7 +164,19 @@ func emptySlice(runner *rules.Runner, value ast.Expr, parts []string) (typ ast.E
 	return nil, false
 }
 
-func withoutBlanks(text string) string { return strings.Join(strings.Fields(text), "") }
+// isLengthOf reports whether an expression is len(a) + len(b) for the parts a and b.
+func isLengthOf(runner *rules.Runner, expr ast.Expr, parts []ast.Expr) bool {
+	last := len(parts) - 1
+
+	switch e := expr.(type) {
+	case *ast.BinaryExpr:
+		return e.Op == token.ADD && last > 0 && isLengthOf(runner, e.X, parts[:last]) && isLengthOf(runner, e.Y, parts[last:])
+	case *ast.CallExpr:
+		return last == 0 && scope.IsNamed(e.Fun, "len") && len(e.Args) == 1 && runner.IsSameCode(e.Args[0], parts[0])
+	}
+
+	return false
+}
 
 // elemOf returns the type of the elements of a part, or nil when the package does not tell, or when the part has a
 // type with a name, which slices.Concat would give to the whole.

@@ -47,7 +47,7 @@ func wrapError(runner *rules.Runner, ret *ast.ReturnStmt, ident *ast.Ident) *rul
 		return nil
 	}
 
-	return imports.Replace(runner, ident.Pos(), ident.End(), `fmt.Errorf("%w", `+ident.Name+`)`, "fmt")
+	return imports.Add(runner, runner.Replace(ident.Pos(), ident.End(), `fmt.Errorf("%w", `+ident.Name+`)`), "fmt")
 }
 
 // isSentinelName reports whether name follows the Go convention for sentinel errors, ErrFoo

@@ -18,7 +18,8 @@ func UseAny(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	if fix := runner.Replace(typ.Pos(), typ.End(), "any"); fix != nil && scope.IsPredeclared(runner, "any") {
-		runner.ReportFixable(typ.Pos(), rules.Issue{ArgStr1: "interface{}"}, fix)
+	code := rules.WithoutSuppressions(runner.Text(typ.Pos(), typ.End()))
+	if !rules.HasComment(code) && scope.IsPredeclared(runner, "any") {
+		runner.ReportFixable(typ.Pos(), rules.Issue{ArgStr1: "interface{}"}, runner.Replace(typ.Pos(), typ.End(), "any"))
 	}
 }

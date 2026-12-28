@@ -26,7 +26,7 @@ func UseWaitgroupGo(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	list := flow.List(runner.Ancestor(2))
+	list := flow.List(runner.Ancestor(rules.Grandparent))
 
 	next := slices.Index(list, ast.Stmt(stmt)) + 1
 	if next >= len(list) {
@@ -61,10 +61,7 @@ func counted(runner *rules.Runner, count ast.Expr, after []ast.Stmt) []ast.Stmt 
 
 	switch loop := after[0].(type) {
 	case *ast.RangeStmt:
-		length, _ := count.(*ast.CallExpr)
-		isLength := length != nil && len(length.Args) == 1 && scope.IsNamed(length.Fun, "len") && runner.IsSameCode(length.Args[0], loop.X)
-
-		if len(loop.Body.List) == 1 && (isLength || runner.IsSameCode(count, loop.X)) {
+		if len(loop.Body.List) == 1 && (runner.IsSameCode(count, loop.X) || isLengthOf(runner, count, loop.X)) {
 			return loop.Body.List
 		}
 	case *ast.ForStmt:
@@ -82,6 +79,12 @@ func counted(runner *rules.Runner, count ast.Expr, after []ast.Stmt) []ast.Stmt 
 	}
 
 	return nil
+}
+
+// isLengthOf reports whether an expression is len(list).
+func isLengthOf(runner *rules.Runner, expr, list ast.Expr) bool {
+	call, ok := expr.(*ast.CallExpr)
+	return ok && len(call.Args) == 1 && scope.IsNamed(call.Fun, "len") && runner.IsSameCode(call.Args[0], list)
 }
 
 // runsFor reports whether a loop has the form for i := 0; i < count; i++.
@@ -108,14 +111,15 @@ func toGo(runner *rules.Runner, stmt ast.Stmt, x ast.Expr) (*rules.Edit, bool) {
 	}
 
 	lit, ok := start.Call.Fun.(*ast.FuncLit)
-	if !ok || lit.Type.Results.NumFields() > 0 || len(lit.Body.List) < 2 {
+	if !ok || lit.Type.Results.NumFields() > 0 || len(lit.Body.List) <= 1 {
 		return nil, false
 	}
 
 	var (
 		body        = lit.Body.List
+		beforeLast  = body[:len(body)-1]
 		first, _    = body[0].(*ast.DeferStmt)
-		last, _     = body[len(body)-1].(*ast.ExprStmt)
+		last, _     = body[len(beforeLast)].(*ast.ExprStmt)
 		isDeferred  = first != nil && isMethodOf(runner, first.Call, x, "Done")
 		calls       = 0
 		isDifferent = false
@@ -145,12 +149,12 @@ func toGo(runner *rules.Runner, stmt ast.Stmt, x ast.Expr) (*rules.Edit, bool) {
 		return nil, false
 	}
 
-	done := runner.Replace(body[len(body)-2].End(), body[len(body)-1].End(), "")
+	call := runner.Replace(start.Pos(), lit.Pos(), string(runner.Text(x.Pos(), x.End()))+".Go(")
+
+	done := runner.Replace(beforeLast[len(beforeLast)-1].End(), body[len(beforeLast)].End(), "")
 	if isDeferred {
 		done = runner.Remove(first, body[1].Pos())
 	}
 
-	name := string(runner.Text(x.Pos(), x.End()))
-
-	return runner.Replace(start.Pos(), lit.Pos(), name+".Go(").Then(done).Then(runner.Replace(lit.End(), start.End(), ")")), true
+	return call.Then(done).Then(runner.Replace(lit.End(), start.End(), ")")), true
 }

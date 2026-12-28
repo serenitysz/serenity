@@ -34,10 +34,6 @@ var (
 	boxed = holder[interface{}, int]{}              // want `use any instead of interface{}`
 )
 
-// want 38 `use any instead of interface{}`
-var written interface {
-}
-
 const size = len([1]interface{}{}) // want `use any instead of interface{}`
 
 func (h *holder[T, U]) set(v interface{}) { // want `use any instead of interface{}`

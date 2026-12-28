@@ -1,0 +1,12 @@
+package sample
+
+import "os"
+
+var _ = os.Args
+
+func two() {
+	var client = newClient() // want `declaration of "client" repeats the type of the value; drop "*http.Client"`
+	var texts = newBuffers() // want `declaration of "texts" repeats the type of the value; drop "map[http.ConnState]*bytes.Buffer"`
+	var second, third = client, texts
+	_, _ = second, third
+}

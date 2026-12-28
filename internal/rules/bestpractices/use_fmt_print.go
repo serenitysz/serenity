@@ -23,12 +23,12 @@ func UseFmtPrint(runner *rules.Runner, node ast.Node) {
 	instead := "fmt.Fprint" + strings.TrimPrefix(fn.Name, "print")
 	issue := rules.Issue{ArgStr1: rules.PackContext2(fn.Name, instead)}
 
-	text := instead + "(os.Stderr"
-	if len(call.Args) > 0 {
-		text += ", "
+	text, end := instead+"(os.Stderr, ", call.Lparen+1
+	if len(call.Args) == 0 {
+		text, end = instead+"(os.Stderr)", call.End()
 	}
 
-	fix := imports.Replace(runner, call.Pos(), call.Lparen+1, text, "fmt", "os")
+	fix := imports.Add(runner, runner.Replace(call.Pos(), end, text), "fmt", "os")
 
 	switch {
 	case isWrongForVet(call.Args, line):
@@ -71,7 +71,9 @@ func printsTheSame(runner *rules.Runner, values []ast.Expr, line bool) bool {
 		typ := types.Basic(runner.Stack, value)
 
 		isText := typ == "string"
-		if typ == "" || strings.HasPrefix(typ, "float") || strings.HasPrefix(typ, "complex") || !line && !isText && !afterText {
+		isFloat := strings.HasPrefix(typ, "float") || strings.HasPrefix(typ, "complex")
+
+		if typ == "" || isFloat || !line && !isText && !afterText {
 			return false
 		}
 

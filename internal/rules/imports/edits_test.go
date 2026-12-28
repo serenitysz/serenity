@@ -85,6 +85,18 @@ func TestImport(t *testing.T) {
 		"the last in its line":   {`package x; import ("errors"); var y int`, `package x; import ("errors"; "fmt"); var y int`, nil},
 		"code after one":         {`package x; import "errors"; var y int`, "package x; import (\n\t\"errors\"; \"fmt\"); var y int", nil},
 		"code after the package": {`package x; var y int`, `package x; import "fmt"; var y int`, nil},
+		"a block comment after one": {
+			"package x\n\nimport \"errors\" /* e */ // f\n",
+			"package x\n\nimport (\n\t\"errors\" /* e */ // f\n\t\"fmt\"\n)\n", nil,
+		},
+		"a block comment after the parenthesis": {
+			"package x\n\nimport ( /* a */\n\t\"os\"\n)\n",
+			"package x\n\nimport ( /* a */\n\t\"fmt\"\n\t\"os\"\n)\n", nil,
+		},
+		"one of two lines after the parenthesis": {
+			"package x\n\nimport ( /* a\n\tb */ \"os\"\n)\n",
+			"package x\n\nimport ( /* a\n\tb */ \"os\"\n\t\"fmt\"\n)\n", nil,
+		},
 		"a comment of two lines": {"package x\n\nimport (\n\t\"errors\" /* a\n\tb */\n)\n", "package x\n\nimport (\n\t\"errors\"; \"fmt\" /* a\n\tb */\n)\n", nil},
 
 		"two, no imports":              {"package x\n", "package x\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n", []string{"fmt", "os"}},
@@ -117,13 +129,14 @@ func TestImport(t *testing.T) {
 	}
 }
 
-func TestReplace(t *testing.T) {
+func TestAdd(t *testing.T) {
 	t.Parallel()
 
 	for name, tt := range map[string]struct{ src, want string }{ // want is what it makes of X, or "" without a fix
 		"the usual name":              {"import \"fmt\"\nvar _ = X", "fmt.F(1)"},
 		"an alias":                    {"import f \"fmt\"\nvar _ = X", "f.F(1)"},
 		"a dot import":                {"import . \"fmt\"\nvar _ = X", "F(1)"},
+		"a dot import, hidden":        {"import . \"fmt\"\nfunc g(F int) { _ = X }", ""},
 		"a blank import":              {"import _ \"fmt\"\nvar _ = X", "fmt.F(1)"},
 		"no import":                   {"var _ = X", "fmt.F(1)"},
 		"a comment in the way":        {"import _ /* why */ \"fmt\"\nvar _ = X", ""},
@@ -152,7 +165,7 @@ func TestReplace(t *testing.T) {
 		})
 
 		at := runner.Stack[len(runner.Stack)-1]
-		fix := Replace(runner, at.Pos(), at.End(), "fmt.F(1)", "fmt")
+		fix := Add(runner, runner.Replace(at.Pos(), at.End(), "fmt.F(1)"), "fmt")
 
 		if tt.want == "" {
 			if fix != nil {
@@ -179,12 +192,12 @@ func TestReplace(t *testing.T) {
 }
 
 // Every fix of a file adds the same edits, so that an import goes in once.
-func TestReplace_SharesTheImport(t *testing.T) {
+func TestAdd_SharesTheImport(t *testing.T) {
 	t.Parallel()
 
 	runner := runnerOf(t, "package x\n\nvar a, b = X, Y\n")
-	first := Replace(runner, runner.File.End(), runner.File.End(), "fmt.F(os.A)", "fmt", "os")
-	second := Replace(runner, runner.File.End(), runner.File.End(), "fmt.G(os.B)", "fmt", "os")
+	first := Add(runner, &rules.Edit{Text: "fmt.F(os.A)"}, "fmt", "os")
+	second := Add(runner, &rules.Edit{Text: "fmt.G(os.B)"}, "fmt", "os")
 
 	if first.Next == nil || first.Next != second.Next {
 		t.Errorf("got %+v and %+v", first.Next, second.Next)

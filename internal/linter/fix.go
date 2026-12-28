@@ -235,7 +235,9 @@ func (l *Linter) fixFile(p *pkg, i int) (parsedFile, error) {
 
 	// Two fixes can each take one of the last uses of a package away, so only what they leave tells.
 	lost := func(name string) bool {
-		return slices.ContainsFunc(edits, func(e *rules.Edit) bool { return bytes.Contains(f.src[e.Start:e.End], []byte(name)) })
+		return slices.ContainsFunc(edits, func(e *rules.Edit) bool {
+			return bytes.Contains(f.src[e.Start:e.End], []byte(name))
+		})
 	}
 
 	for err == nil {

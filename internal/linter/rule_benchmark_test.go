@@ -245,10 +245,10 @@ func split%[1]d(s, sep string) (*Store%[1]d, map[string]int, bool) {
 }
 
 func wait%[1]d(ctx context.Context, found <-chan string) error {
-	stop := context.AfterFunc(ctx, func() { println("stopped") })
+	stop := context.AfterFunc(ctx, func() { fmt.Println("stopped") })
 	defer stop()
 
-	go func() { println("waiting") }()
+	go func() { fmt.Println("waiting") }()
 
 	select {
 	case item := <-found:

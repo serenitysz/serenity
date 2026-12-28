@@ -45,23 +45,30 @@ func NoRedundantBuildTags(runner *rules.Runner, node ast.Node) {
 		}
 	}
 
-	switch {
-	case line == nil:
-	case old == nil:
-		reduceBuildLine(runner, line)
-	case runner.GoMinor == nil || runner.GoMinor() >= buildMinor: // HasGo also counts the line, which an older Go skips
+	if line == nil {
+		return
+	}
+
+	if len(old) > 0 {
+		// HasGo would also count the version in the line, which an older Go does not read.
+		if runner.GoMinor != nil && runner.GoMinor() < buildMinor {
+			return
+		}
+
 		fix := removeLine(runner, old[0])
 		for _, comment := range old[1:] {
 			fix = fix.Then(removeLine(runner, comment))
 		}
 
-		// The line itself has to wait until these are gone: gofmt would write it again from them.
 		runner.ReportFixable(old[0].Pos(), rules.Issue{ArgStr1: rules.PackContext2("", "the //go:build line says")}, fix)
 	}
+
+	reduceBuildLine(runner, line, len(old) > 0)
 }
 
-// reduceBuildLine reports the line with //go:build when a part of it holds for sure.
-func reduceBuildLine(runner *rules.Runner, line *ast.Comment) {
+// reduceBuildLine reports the line with //go:build when a part of it holds for sure. The fix has to wait until the old
+// lines are gone, since gofmt writes the line again from them.
+func reduceBuildLine(runner *rules.Runner, line *ast.Comment, hasOld bool) {
 	system, arch := nameTags(runner.TokenFile().Name())
 	if system == "" && arch == "" && !strings.Contains(line.Text, "go1.") {
 		return
@@ -106,6 +113,10 @@ func reduceBuildLine(runner *rules.Runner, line *ast.Comment) {
 		text := "//go:build " + left.String()
 		issue = rules.Issue{ArgStr1: rules.PackContext2(text, from), ArgInt1: 1}
 		fix = &rules.Edit{Text: text, Start: runner.Offset(line.Pos()), End: runner.Offset(line.End())}
+	}
+
+	if hasOld {
+		fix = nil
 	}
 
 	// The version in the line is also that of the language for this file.
@@ -174,7 +185,8 @@ func reduce(expr constraint.Expr, isSet func(tag string) bool) (left constraint.
 	return &constraint.AndExpr{X: leftX, Y: leftY}, false
 }
 
-// removeLine returns the edit that removes a comment with its line, and the blank lines after it when there is one above.
+// removeLine returns the edit that removes a comment with its line, and the blank lines after it when there is one
+// above.
 func removeLine(runner *rules.Runner, comment *ast.Comment) *rules.Edit {
 	start, end := runner.Offset(comment.Pos()), runner.Offset(comment.End())
 	above, rest := runner.Src[:start], runner.Src[end:]

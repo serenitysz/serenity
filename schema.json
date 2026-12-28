@@ -872,7 +872,7 @@
         },
         "no-redundant-test-main-exit": {
           "$ref": "#/definitions/rule",
-          "description": "Do not call os.Exit with the result of m.Run in TestMain: the test program does it, and deferred functions run.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-test-main-exit"
+          "description": "Do not call os.Exit with the result of m.Run: the test program does it, and after the deferred functions.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-test-main-exit"
         },
         "no-redundant-var-declarations": {
           "$ref": "#/definitions/rule",
@@ -1447,7 +1447,7 @@
         },
         "use-slices-concat": {
           "$ref": "#/definitions/rule",
-          "description": "Join slices with slices.Concat instead of one append for each: it says what the result is, and allocates once.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-slices-concat"
+          "description": "Join slices with slices.Concat instead of an append for each: it is easier to read, and allocates once.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-slices-concat"
         },
         "use-slices-sort": {
           "$ref": "#/definitions/rule",

@@ -265,7 +265,12 @@ func TestExamplesOfCode(t *testing.T) {
 				tt.code = "package example\n\n" + importsOf(tt.code) + tt.code
 			}
 
-			path := filepath.Join(t.TempDir(), "example.go")
+			file := "example.go"
+			if strings.Contains(tt.code, "testing.") {
+				file = "example_test.go"
+			}
+
+			path := filepath.Join(t.TempDir(), file)
 			if err := os.WriteFile(path, []byte(tt.code+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -304,7 +309,9 @@ func TestExamplesOfCode(t *testing.T) {
 func importsOf(code string) string {
 	var b strings.Builder
 
-	names := []string{"context", "errors", "fmt", "log", "os", "runtime", "strings", "sync", "sync/atomic", "time"}
+	names := []string{
+		"context", "errors", "fmt", "log", "os", "runtime", "slices", "sort", "strings", "sync", "sync/atomic", "testing", "time",
+	}
 	for _, name := range names {
 		if regexp.MustCompile(`\b` + path.Base(name) + `\.`).MatchString(code) {
 			b.WriteString("import " + strconv.Quote(name) + "\n\n")

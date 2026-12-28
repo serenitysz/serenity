@@ -15,6 +15,9 @@ const (
 	useText
 )
 
+// afterEvent is the place of the text in trace.Logf(ctx, category, text).
+const afterEvent = 2
+
 // NoRedundantFormat reports a call of a function that formats, such as fmt.Printf, which gets a text that is
 // written out and has no % in it, and nothing else. The one of fmt.Errorf is of use-errors-new.
 func NoRedundantFormat(runner *rules.Runner, node ast.Node) {
@@ -25,17 +28,17 @@ func NoRedundantFormat(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	last := call.Args[len(call.Args)-1]
+	last := len(call.Args) - 1
 
-	text, ok := rules.StringValue(last)
-	if !ok || strings.Contains(text, "%") && fn.Sel.Name != "Sprint" || !formats(runner, fn, len(call.Args)) {
+	text, ok := rules.StringValue(call.Args[last])
+	if !ok || strings.Contains(text, "%") && fn.Sel.Name != "Sprint" || !formats(runner, fn, last) {
 		return
 	}
 
 	name := rules.ExprName(fn)
 
 	if strings.HasPrefix(fn.Sel.Name, "Sprint") {
-		runner.ReportFixable(call.Pos(), rules.Issue{ArgStr1: name, ArgInt1: useText}, useOnly(runner, call, last))
+		runner.ReportFixable(call.Pos(), rules.Issue{ArgStr1: name, ArgInt1: useText}, useOnly(runner, call, call.Args[last]))
 		return
 	}
 
@@ -48,24 +51,24 @@ func NoRedundantFormat(runner *rules.Runner, node ast.Node) {
 	runner.ReportFixable(call.Pos(), rules.Issue{ArgStr1: rules.PackContext2(name, strings.TrimSuffix(name, "f"))}, fix)
 }
 
-// formats reports whether fn is a function that formats, or fmt.Sprint, and the last of so many arguments is the
-// text that it gets.
-func formats(runner *rules.Runner, fn *ast.SelectorExpr, args int) bool {
+// formats reports whether fn is a function that formats, or fmt.Sprint, and has its text at a place in the arguments.
+func formats(runner *rules.Runner, fn *ast.SelectorExpr, place int) bool {
 	switch name := fn.Sel.Name; name {
 	case "Sprint", "Sprintf":
-		return args == 1 && scope.Is(runner, fn, "fmt", name)
+		return place == 0 && scope.Is(runner, fn, "fmt", name)
 	case "Appendf", "Fprintf":
-		return args == 2 && scope.Is(runner, fn, "fmt", name)
+		return place == 1 && scope.Is(runner, fn, "fmt", name)
 	case "Printf":
-		return args == 1 && (scope.Is(runner, fn, "fmt", name) || logs(runner, fn))
+		return place == 0 && (scope.Is(runner, fn, "fmt", name) || logs(runner, fn))
 	case "Panicf":
-		return args == 1 && logs(runner, fn)
+		return place == 0 && logs(runner, fn)
 	case "Fatalf":
-		return args == 1 && (scope.IsTesting(runner, fn.X) || logs(runner, fn))
+		return place == 0 && (scope.IsTesting(runner, fn.X) || logs(runner, fn))
 	case "Errorf", "Skipf":
-		return args == 1 && scope.IsTesting(runner, fn.X)
+		return place == 0 && scope.IsTesting(runner, fn.X)
 	case "Logf":
-		return args == 1 && scope.IsTesting(runner, fn.X) || args == 3 && scope.Is(runner, fn, "runtime/trace", name)
+		return place == 0 && scope.IsTesting(runner, fn.X) ||
+			place == afterEvent && scope.Is(runner, fn, "runtime/trace", name)
 	}
 
 	return false

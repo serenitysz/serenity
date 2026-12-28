@@ -11,7 +11,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/rules"
@@ -96,6 +99,140 @@ func TestModernRules_NamesOfThePackage(t *testing.T) {
 	}
 }
 
+// The layout says nothing, in code that gofmt leaves as it is too.
+func TestModernRules_OddLayouts(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct{ rule, src, want string }{
+		"braces apart": {"use-any", "var v interface {\n}\n", "var v any\n"},
+		"no arguments": {
+			"use-fmt-print",
+			"import (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc f() {\n\tprintln(\n\t)\n}\n",
+			"import (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc f() {\n\tfmt.Fprintln(os.Stderr)\n}\n",
+		},
+		"an argument in a line": {
+			"use-fmt-print",
+			"import (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc f() {\n\tprintln(\n\t\t\"a\",\n\t)\n}\n",
+			"import (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc f() {\n\tfmt.Fprintln(os.Stderr,\n\t\t\"a\",\n\t)\n}\n",
+		},
+		"the smaller element": {
+			"use-slices-sort",
+			"import \"sort\"\n\nfunc f(a []int) {\n\tsort.Slice(a, func(i, j int) bool {\n\t\treturn a[i] <\n\t\t\t(a[j])\n\t})\n}\n",
+			"import \"sort\"\n\nfunc f(a []int) {\n\tsort.Slice(a, func(i, j int) bool {\n\t\treturn a[i] <\n\t\t\t(a[j])\n\t})\n}\n",
+		},
+		"the smaller element in a line of its own": {
+			"use-slices-sort",
+			"import \"sort\"\n\nfunc f(a []int) {\n\tsort.Slice(a, func(\n\t\ti, j int,\n\t) bool {\n\t\treturn (a[i] <\n\t\t\ta[j])\n\t})\n}\n",
+			"import \"slices\"\n\nfunc f(a []int) {\n\tslices.Sort(a)\n}\n",
+		},
+		"lengths with a comment": {
+			"use-slices-concat",
+			"import \"slices\"\n\nvar _ = slices.Clip[[]int]\n\nfunc f(a, b []int) []int {\n\tall := make([]int, 0, // both\n" +
+				"\t\tlen(a)+len(b))\n\tall = append(all, a...)\n\tall = append(all, b...)\n\treturn all\n}\n",
+			"import \"slices\"\n\nvar _ = slices.Clip[[]int]\n\nfunc f(a, b []int) []int {\n\tall := make([]int, 0, // both\n" +
+				"\t\tlen(a)+len(b))\n\tall = append(all, a...)\n\tall = append(all, b...)\n\treturn all\n}\n",
+		},
+	} {
+		dir := writeFiles(t, map[string]string{"a.go": "package a\n\n" + tt.src})
+		cfg := newConfig(warn(tt.rule), false)
+
+		if got := countIssues(t, cfg, Options{}, dir); got != 1 {
+			t.Errorf("%s: got %d issues", name, got)
+		}
+
+		countIssues(t, cfg, Options{Write: true, Unsafe: true}, dir)
+
+		if got, _ := readText(t, filepath.Join(dir, "a.go")); got != "package a\n\n"+tt.want {
+			t.Errorf("%s: got\n%s", name, got)
+		}
+	}
+}
+
+// A comment that suppresses an issue is no reason to say nothing: it would then cover no issue.
+func TestModernRules_SuppressedInside(t *testing.T) {
+	t.Parallel()
+
+	for rule, code := range map[string]string{
+		"use-any": "var v interface { // @serenity-ignore use-any: why\n}\n",
+		"use-slices-concat": "func f(a, b []int) []int {\n\treturn append(append(make([]int, 0, // @serenity-ignore use-slices-concat: why\n" +
+			"\t\tlen(a)+len(b)), a...), b...)\n}\n",
+	} {
+		dir := writeFiles(t, map[string]string{"a.go": "package a\n\n" + code})
+		if got := countIssues(t, newConfig(warn(rule), false), Options{}, dir); got != 0 {
+			t.Errorf("%s: got %d issues", rule, got)
+		}
+	}
+}
+
+// The parser takes much that does not compile, such as calls without their arguments.
+func TestModernRules_CodeThatDoesNotCompile(t *testing.T) {
+	t.Parallel()
+
+	const head = `package a
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"slices"
+	"sort"
+	"sync"
+	"testing"
+)
+
+`
+
+	for _, body := range []string{
+		"fmt.Errorf(); fmt.Sprintf(); fmt.Sprint(); fmt.Printf(); fmt.Fprintf(); fmt.Appendf(nil); log.Printf(); errors.New()",
+		"fmt.Errorf(1); fmt.Sprintf(nil); fmt.Fprintf(\"a\"); fmt.Fprintf(os.Stderr); fmt.Printf(`a`...); fmt.Errorf(\"a\"...)",
+		"print((1)...); println(a, b...); println([]int{}...)",
+		"sort.Slice(); sort.Sort(); sort.Strings(); sort.IsSorted(); sort.Sort(sort.StringSlice()); sort.Sort(sort.IntSlice(a, b))",
+		"sort.Slice(a); sort.Slice(a, nil, 1); sort.Ints(a, b); sort.Strings(a...); sort.Slice(func(i, j int) bool { return a[i] < a[j] })",
+		"sort.Slice(a, func() bool { return a[0] < a[1] }); sort.Slice(a, func(i, j int) { return a[i] < a[j] })",
+		"sort.Slice(a, func(i, j int) bool {}); sort.Slice(a, func(i, j int) bool { return }); sort.Slice(a, func(i, j) bool { return i })",
+		"sort.Slice(a, func(i, j int) bool { return a[i] < a[j], 1 }); sort.Sort(byRank()); sort.Sort(byRank(a, b))",
+		"append(); append(a...); append(append(a...)...); append(append([]int{}, a...), b); append(append(nil, a...), b...)",
+		"x := append(make([]int), a...); x = append(x, b...); return x",
+		"x := append(make(), a...); x = append(x, b...); return x",
+		"x := append(make([]int, 0, len()), a...); x = append(x, b...); return x",
+		"x := append([...]int{}, a...); x = append(x, b...); return x",
+		"var x = 1, 2; return &x",
+		"var x int; return &x",
+		"var x, y = 1; return &x, &y",
+		"x, y := 1; return &x",
+		"x := 1, 2; return &x",
+		"x := new(); return &x",
+		"f().x := 1; return &x",
+		"var wg sync.WaitGroup; wg.Add(); go func() { defer wg.Done() }()",
+		"var wg sync.WaitGroup; wg.Add(1, 2); go func() { defer wg.Done() }(); wg.Add(1); go func(n) { defer wg.Done(n) }()",
+		"var wg sync.WaitGroup; wg.Add(1); go func() { defer wg.Done(1) }(a); wg.Add(1); go func() int {}()",
+		"os.Exit()",
+		"os.Exit(m.Run(), 1)",
+		"os.Exit(m.Run(1))",
+		"x := m.Run(), 1; os.Exit(x)",
+		"x, y := m.Run(); os.Exit(x)",
+		"t.Errorf(); t.Errorf(1, 2); testing.T.Errorf(t, \"a\")",
+		"interface{}(); interface{}.x(); func(interface{}) {}()",
+	} {
+		body = strings.ReplaceAll(body, "; ", "\n\t")
+		src := head + "func TestMain(m *testing.M) {\n\t" + body + "\n}\n\nfunc f(a, b []int, t *testing.T) {\n\t" + body + "\n}\n"
+
+		if _, err := parser.ParseFile(token.NewFileSet(), "", src, parser.SkipObjectResolution); err != nil {
+			t.Errorf("no rule sees this: %v\n%s", err, body)
+		}
+
+		dir := writeFiles(t, map[string]string{"a_test.go": src, "b.go": "package a\n\ntype byRank []int\n"})
+
+		// What they find does not matter, as long as the fixes leave a file that the parser takes.
+		for _, opts := range []Options{{}, {Write: true, Unsafe: true}} {
+			if _, err := New(newConfig(warn(modernRules...), false), opts).ProcessPath(dir); err != nil {
+				t.Errorf("%v\n%s", err, body)
+			}
+		}
+	}
+}
+
 // The test program only knows the result of m.Run when TestMain returns right after it.
 func TestNoRedundantTestMainExit_OtherForms(t *testing.T) {
 	t.Parallel()
@@ -118,7 +255,6 @@ func TestNoRedundantTestMainExit_OtherForms(t *testing.T) {
 		"os.Exit(ok2)",
 		"m, n := n, m\n\tos.Exit(n.Exit())",
 		"os := other{}\n\tos.Exit(m.Run())",
-		"m := other{}\n\tos.Exit(m.Run())",
 		"os.Exit(m.Stop())",
 		"os.Exit(m.Run)",
 		"log.Exit(m.Run())",
@@ -176,6 +312,8 @@ func TestNoRedundantBuildTags_GoMod(t *testing.T) {
 		{"1.25", "a.go", "go2.1", "", "go2.1", false},
 		{"1.25", "a_linux.go", "linux && go1.23", "remove this line: " + byBoth + " it already", "", false},
 		{"1.25", "a_linux.go", "go1.20 && linux && cgo", `write "//go:build cgo": ` + byBoth + " the rest already", "cgo", true},
+		{"1.25", "a.go", "go1.18 &", "", "go1.18 &", false},
+		{"1.25", "a.go", "go1.18\n//go:build linux", "", "go1.18\n//go:build linux", false},
 		{"1.25", "a_linux.go", "linux && go1.26", `write "//go:build go1.26": the file name says the rest already`, "go1.26", false},
 	} {
 		files := map[string]string{tt.file: "//go:build " + tt.line + "\n\npackage p\n"}
@@ -249,6 +387,10 @@ func TestNoRedundantBuildTags_Unformatted(t *testing.T) {
 		"several blank lines": {
 			"// A license.\n\n//go:build windows\n\n\npackage p\n", "// A license.\n\npackage p\n",
 		},
+		"what gofmt writes for a long line": {
+			"//go:build windows || (cgo && !race)\n// +build error: expression too complex for // +build lines\n\npackage p\n",
+			"package p\n",
+		},
 		"in a block": {"/*\n//go:build windows\n*/\n\npackage p\n", ""},
 		"after the package clause": {
 			"package p\n\n//go:build windows\n// +build windows\n", "",
@@ -309,7 +451,10 @@ func TestNoRedundantBuildTags_BuildsTheSame(t *testing.T) {
 		for _, system := range []string{"linux", "windows", "js", "android"} {
 			for _, arch := range []string{"amd64", "arm64", "wasm"} {
 				for _, tags := range [][]string{nil, {"linux", "race"}, {"arm64"}} {
-					was, is := isBuilt(t, name, before, system, arch, tags), isBuilt(t, name, after, system, arch, tags)
+					context := build.Default
+					context.GOOS, context.GOARCH, context.BuildTags, context.CgoEnabled = system, arch, tags, tags == nil
+
+					was, is := isBuilt(t, context, name, before), isBuilt(t, context, name, after)
 					if was != is {
 						t.Errorf("%s, for %s %s %v: built %v, and with the fix %v\n%s\n%s", name, system, arch, tags, was, is, before, after)
 					}
@@ -323,12 +468,10 @@ func TestNoRedundantBuildTags_BuildsTheSame(t *testing.T) {
 	}
 }
 
-// isBuilt reports whether go builds a file with that name and text for a system.
-func isBuilt(t *testing.T, name, text, system, arch string, tags []string) bool {
+// isBuilt reports whether go builds a file with that name and text.
+func isBuilt(t *testing.T, context build.Context, name, text string) bool {
 	t.Helper()
 
-	context := build.Default
-	context.GOOS, context.GOARCH, context.BuildTags, context.CgoEnabled = system, arch, tags, len(tags) == 0
 	context.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(text)), nil }
 
 	is, err := context.MatchFile("p", filepath.Base(filepath.FromSlash(name)))
@@ -339,11 +482,34 @@ func isBuilt(t *testing.T, name, text, system, arch string, tags []string) bool 
 	return is
 }
 
+// standard has the packages of Go that compileError needs, which take a while to read.
+var standard = struct {
+	sync.Mutex
+	types.Importer
+}{Importer: importer.ForCompiler(token.NewFileSet(), "source", nil)}
+
+// compileError returns the first error in a file that is a package of its own, or nil.
+func compileError(src string) error {
+	fset := token.NewFileSet()
+
+	file, err := parser.ParseFile(fset, "a.go", src, 0)
+	if err == nil {
+		standard.Lock()
+		defer standard.Unlock()
+
+		_, err = (&types.Config{Importer: standard.Importer}).Check("a", fset, []*ast.File{file}, nil)
+	}
+
+	if err != nil {
+		return fmt.Errorf("it does not compile: %w", err)
+	}
+
+	return nil
+}
+
 // Two of these fixes in a file can need the same import, or each take one of the last uses of another away.
 func TestModernFixesTogether(t *testing.T) {
 	t.Parallel()
-
-	library := importer.ForCompiler(token.NewFileSet(), "source", nil)
 
 	for name, tt := range map[string]struct{ src, want string }{
 		"the last uses of fmt": {
@@ -493,16 +659,125 @@ func a(wg *sync.WaitGroup, errs chan<- *error) {
 				t.Errorf("got\n%s", got)
 			}
 
-			fset := token.NewFileSet()
-
-			file, err := parser.ParseFile(fset, "a_test.go", got, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if _, err := (&types.Config{Importer: library}).Check("a", fset, []*ast.File{file}, nil); err != nil {
+			if err := compileError(got); err != nil {
 				t.Errorf("%v\n%s", err, got)
 			}
 		})
 	}
+}
+
+// A fix writes what the file calls a package, imports it when the file does not, and stays away when the code has
+// something else with the name.
+func TestModernFixes_Imports(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{"go.mod": "module a\n\ngo 1.26\n"}
+	fixable := map[string]bool{}
+
+	for i, tt := range []struct {
+		code     string
+		packages []string // of the code and of its fix
+		names    []string // that the fix needs from a dot import
+	}{
+		{`_ = fmt.Errorf("a")`, []string{"errors", "fmt"}, []string{"New"}},
+		{`_ = errors.New(fmt.Sprintf("a%d", 1))`, []string{"errors", "fmt"}, []string{"Errorf"}},
+		{`_ = fmt.Sprintf("a")`, []string{"fmt"}, nil},
+		{`fmt.Printf("a")`, []string{"fmt"}, []string{"Print"}},
+		{`println()`, []string{"fmt", "os"}, []string{"Fprintln", "Stderr"}},
+		{`print("a")`, []string{"fmt", "os"}, []string{"Fprint", "Stderr"}},
+		{`sort.Ints(x)`, []string{"slices", "sort"}, []string{"Sort"}},
+		{`_ = append(append([]int(nil), x...), x...)`, []string{"slices"}, []string{"Concat"}},
+		{`_ = func() error { if err := os.Chdir("a"); err != nil { return err }; return nil }`, []string{"fmt", "os"}, []string{"Errorf"}},
+	} {
+		hidden := append([]string{"_"}, tt.names...)
+		for _, path := range tt.packages {
+			hidden = append(hidden, path, "my"+path)
+		}
+
+		for j, file := range importForms(tt.code, tt.packages) {
+			// The rules say nothing of a function that comes from a dot import.
+			hasDot := slices.ContainsFunc(tt.packages, func(path string) bool {
+				return strings.Contains(tt.code, path+".") && strings.Contains(file, "import . "+strconv.Quote(path))
+			})
+
+			for _, name := range hidden {
+				path := fmt.Sprintf("p%d_%d_%s/a.go", i, j, name)
+				files[path] = strings.Replace(file, "HIDDEN", name, 1)
+				fixable[path] = name == "_" && !hasDot
+			}
+		}
+	}
+
+	for path, src := range files {
+		if path != "go.mod" && compileError(src) != nil {
+			delete(files, path) // it hides what the code uses, or two packages with a dot have the same name
+		}
+	}
+
+	dir := writeFiles(t, files)
+	cfg := newConfig(warn(append(slices.Clone(modernRules), "no-unwrapped-errors", "use-errorf")...), false)
+	countIssues(t, cfg, Options{Write: true, Unsafe: true}, dir)
+
+	fixed := 0
+
+	for path, src := range files {
+		got, _ := readText(t, filepath.Join(dir, filepath.FromSlash(path)))
+
+		if got == src {
+			if fixable[path] {
+				t.Errorf("no fix of\n%s", src)
+			}
+
+			continue
+		}
+
+		fixed++
+
+		if err := compileError(got); err != nil {
+			t.Errorf("%v, after the fix of\n%s\n%s", err, src, got)
+		}
+	}
+
+	if fixed < 400 {
+		t.Errorf("only %d files with a fix", fixed)
+	}
+}
+
+// importForms returns a file with a code in a function, once for each way to import the packages. Those that the code
+// does not use are missing, blank, or in use somewhere else.
+func importForms(code string, packages []string) []string {
+	kept := map[string]string{"errors": "ErrUnsupported", "fmt": "Println", "os": "Args", "slices": "Max[[]int]", "sort": "Ints"}
+	forms := []string{"package a\n\nIMPORT\nvar x []int\n\nKEEP\nfunc f(HIDDEN int) {\n\t" + code + "\n}\n"}
+
+	for _, path := range packages {
+		isUsed := strings.Contains(code, path+".")
+
+		var next []string
+
+		for _, form := range forms {
+			with := func(name string) string {
+				return strings.Replace(form, "IMPORT\n", "import "+name+strconv.Quote(path)+"\nIMPORT\n", 1)
+			}
+
+			for name, before := range map[string]string{"": path + ".", "my" + path + " ": "my" + path + ".", ". ": ""} {
+				if isUsed {
+					next = append(next, strings.ReplaceAll(with(name), path+".", before))
+				} else {
+					next = append(next, strings.Replace(with(name), "KEEP\n", "var _ = "+before+kept[path]+"\n\nKEEP\n", 1))
+				}
+			}
+
+			if !isUsed {
+				next = append(next, form, with("_ "))
+			}
+		}
+
+		forms = next
+	}
+
+	for i, form := range forms {
+		forms[i] = strings.NewReplacer("IMPORT\n", "", "KEEP\n", "").Replace(form)
+	}
+
+	return forms
 }

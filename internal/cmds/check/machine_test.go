@@ -348,7 +348,7 @@ func TestWriteSARIFDocument(t *testing.T) {
 	}
 
 	if !run.Invocations[0].ExecutionSuccessful {
-		t.Fatalf("expected a successful invocation")
+		t.Fatal("expected a successful invocation")
 	}
 }
 

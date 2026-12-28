@@ -59,7 +59,7 @@ func UseSlicesSort(runner *rules.Runner, node ast.Node) {
 	}
 
 	fix := runner.Replace(list.End(), call.Rparen, "").
-		Then(imports.Replace(runner, fn.Pos(), list.Pos(), natural+"(", "slices"))
+		Then(imports.Add(runner, runner.Replace(fn.Pos(), list.Pos(), natural+"("), "slices"))
 
 	if !imports.CanDrop(runner, "sort") {
 		fix = nil
@@ -68,12 +68,13 @@ func UseSlicesSort(runner *rules.Runner, node ast.Node) {
 	runner.ReportFixable(call.Pos(), rules.Issue{ArgStr1: rules.PackContext2(rules.ExprName(fn), natural)}, fix)
 }
 
-// inNaturalOrder returns the list in a call such as sort.Sort(sort.StringSlice(list)), or such as sort.Slice(list, less)
-// where less only asks which element is smaller. It is nil for another call.
+// inNaturalOrder returns the list in a call such as sort.Sort(sort.StringSlice(list)), or sort.Slice(list, less) where
+// less only asks which element is smaller. It is nil for another call.
 func inNaturalOrder(runner *rules.Runner, call *ast.CallExpr) ast.Expr {
 	if conv, ok := call.Args[0].(*ast.CallExpr); ok && len(conv.Args) == 1 {
 		// Float64Slice, IntSlice and StringSlice are the types of sort with such a name.
-		if typ, ok := conv.Fun.(*ast.SelectorExpr); ok && strings.HasSuffix(typ.Sel.Name, "Slice") && scope.Is(runner, typ, "sort", typ.Sel.Name) {
+		typ, ok := conv.Fun.(*ast.SelectorExpr)
+		if ok && strings.HasSuffix(typ.Sel.Name, "Slice") && scope.Is(runner, typ, "sort", typ.Sel.Name) {
 			return conv.Args[0]
 		}
 	}
@@ -111,12 +112,14 @@ func lessOf(runner *rules.Runner, call *ast.CallExpr) (less *ast.FuncLit, i, j s
 		return nil, "", ""
 	}
 
+	const places = 2
+
 	var names []*ast.Ident
 	for _, field := range less.Type.Params.List {
 		names = append(names, field.Names...)
 	}
 
-	if len(names) != 2 {
+	if len(names) != places {
 		return nil, "", ""
 	}
 

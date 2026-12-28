@@ -23,7 +23,7 @@ func UseErrorsNew(runner *rules.Runner, node ast.Node) {
 
 	var fix *rules.Edit
 	if imports.CanDrop(runner, "fmt") {
-		fix = imports.Replace(runner, call.Fun.Pos(), call.Fun.End(), "errors.New", "errors")
+		fix = imports.Add(runner, runner.Replace(call.Fun.Pos(), call.Fun.End(), "errors.New"), "errors")
 	}
 
 	runner.ReportFixable(call.Pos(), rules.Issue{ArgStr1: rules.ExprName(call.Fun)}, fix)
