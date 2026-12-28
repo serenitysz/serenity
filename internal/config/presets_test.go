@@ -151,7 +151,7 @@ func TestRulesOnTopOfThePreset(t *testing.T) {
 		"no-bare-returns":           {Severity: "info"},
 		"use-slice-capacity":        {Severity: "warn", Fix: "none"},
 		"use-exported-name-pattern": {Severity: "warn", Pattern: "^[A-Z][A-Za-z0-9]*$"},
-		"no-restricted-imports":     {Severity: "error", Packages: []string{"log"}},
+		"no-restricted-imports":     {Severity: "error", Packages: rules.Imports{"log": ""}},
 		"use-context-first":         {Severity: "warn"},
 	} {
 		if !reflect.DeepEqual(got[name], want) {

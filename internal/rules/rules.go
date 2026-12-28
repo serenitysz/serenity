@@ -47,6 +47,16 @@ func (r *Runner) TokenFile() *token.File {
 	return r.tokenFile
 }
 
+// Lines returns how many lines a node takes, or 0 for a file without positions.
+func (r *Runner) Lines(node ast.Node) int {
+	file := r.TokenFile()
+	if file == nil {
+		return 0
+	}
+
+	return file.PositionFor(node.End(), false).Line - file.PositionFor(node.Pos(), false).Line + 1
+}
+
 type FunctionContext struct {
 	Name            string
 	HasNamedResults bool

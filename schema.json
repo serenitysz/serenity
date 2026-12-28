@@ -240,7 +240,39 @@
           "description": "Name results that share a type, so that callers can tell them apart.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-ambiguous-returns"
         },
         "no-bare-returns": {
-          "$ref": "#/definitions/rule",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                },
+                "max": {
+                  "description": "The most lines of a function that can have bare returns. Without it, none can.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "description": "The most lines of a function that can have bare returns. Without it, none can.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
           "description": "Write the values of each return, even when the results have names.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-bare-returns"
         },
         "no-bool-literal-compare": {
@@ -264,7 +296,35 @@
           "description": "Question named types that hold no data.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-empty-structs"
         },
         "no-magic-numbers": {
-          "$ref": "#/definitions/rule",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                },
+                "allow": {
+                  "description": "The numbers that need no name, besides 0 and 1.",
+                  "items": {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            }
+          ],
           "description": "Give numbers a name that says what they mean.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-magic-numbers"
         },
         "no-redundant-import-alias": {
@@ -290,11 +350,22 @@
                   "$ref": "#/definitions/fix"
                 },
                 "packages": {
-                  "description": "The import paths to block, each in full: log does not block log/slog.",
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
+                  "anyOf": [
+                    {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  ],
+                  "description": "The import paths to block: a list, or an object that says what to use instead of each. log is only that package, and log/... also has those below it."
                 }
               },
               "type": "object"

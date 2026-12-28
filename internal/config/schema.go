@@ -156,6 +156,15 @@ func valueSchema(v reflect.Value, tag reflect.StructTag) schema {
 	case reflect.Struct:
 		value = objectSchema(v, nil)
 	case reflect.Map:
+		if v.Type() == reflect.TypeFor[rules.Imports]() {
+			value["anyOf"] = []schema{
+				{"type": "array", "items": schema{"type": "string", "minLength": 1}},
+				{"type": "object", "additionalProperties": schema{"type": "string"}},
+			}
+
+			break
+		}
+
 		value["$ref"] = "#/definitions/rules"
 
 		if required {
@@ -174,8 +183,15 @@ func valueSchema(v reflect.Value, tag reflect.StructTag) schema {
 		value["const"] = false
 	case reflect.String:
 		value = stringSchema(v.String(), tag)
+	case reflect.Float64:
+		value["type"], value["minimum"] = "number", 0
 	case reflect.Pointer:
-		value = valueSchema(v.Elem(), tag)
+		if v.IsNil() {
+			value = valueSchema(reflect.New(v.Type().Elem()).Elem(), tag)
+			delete(value, "default")
+		} else {
+			value = valueSchema(v.Elem(), tag)
+		}
 	default:
 		value["type"], value["minimum"], value["default"] = "integer", lowest(tag), v.Interface()
 

@@ -2,9 +2,9 @@
 package explain
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 
 	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/cmds/document"
@@ -95,8 +95,8 @@ func newRule(id uint16) rule {
 		}
 	}
 
-	if key := meta.Setting(); key != "" {
-		r.Setting = &setting{key, meta.Option}
+	if meta.Setting != "" {
+		r.Setting = &setting{meta.Setting, meta.Option}
 	}
 
 	if meta.Fixes&rules.IssueFixableFlag != 0 {
@@ -236,16 +236,14 @@ func (r *rule) example() string {
 		return fmt.Sprintf("%q: %q", r.Name, r.Default.Severity)
 	}
 
-	value := any([]string{"log"})
+	value := map[string]string{"max": "30", "allow": "[10, 100]", "packages": `{ "log": "use log/slog" }`}[r.Setting.Key]
 
-	switch r.Setting.Key {
-	case "max":
-		value = r.Default.Max
-	case "pattern":
-		value = r.Default.Pattern
+	switch {
+	case r.Default.Max != nil:
+		value = strconv.Itoa(int(*r.Default.Max))
+	case r.Default.Pattern != "":
+		value = strconv.Quote(r.Default.Pattern)
 	}
 
-	text, _ := json.Marshal(value)
-
-	return fmt.Sprintf(`%q: { "severity": %q, %q: %s }`, r.Name, r.Default.Severity, r.Setting.Key, text)
+	return fmt.Sprintf(`%q: { "severity": %q, %q: %s }`, r.Name, r.Default.Severity, r.Setting.Key, value)
 }

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"path"
+	"slices"
 	"strings"
 )
 
@@ -13,7 +15,7 @@ import (
 //
 //   - json is the key, and doc says what it is for.
 //   - enum lists the values that a string can have.
-//   - check is glob or regexp, for strings that must be one.
+//   - check is glob, regexp or import, for strings that must be one.
 //   - min is the lowest value of a number.
 //   - required is on the keys that an object does nothing without.
 type Config struct {
@@ -88,12 +90,41 @@ func (Off) MarshalJSON() ([]byte, error) { return []byte("false"), nil }
 // says which of the others, which RuleMetadata.Option describes. Without Fix, each fix is what the
 // rule says. A rule that has no fix takes it too, and it changes nothing.
 type RuleConfig struct {
-	Off      Off      `json:"use,omitempty" doc:"Set it to false to turn the rule off and keep its settings."`
-	Severity string   `json:"severity,omitempty" enum:"error,warn,info,off" doc:"How serious an issue is. \"off\" turns the rule off."`
-	Fix      string   `json:"fix,omitempty" enum:"none,safe,unsafe" doc:"What applies the fixes of the rule: \"safe\" means --write, \"unsafe\" means --write --unsafe, and \"none\" means nothing."`
-	Max      *uint16  `json:"max,omitempty" min:"1"`
-	Pattern  string   `json:"pattern,omitempty" check:"regexp"`
-	Packages []string `json:"packages,omitempty"`
+	Off      Off       `json:"use,omitempty" doc:"Set it to false to turn the rule off and keep its settings."`
+	Severity string    `json:"severity,omitempty" enum:"error,warn,info,off" doc:"How serious an issue is. \"off\" turns the rule off."`
+	Fix      string    `json:"fix,omitempty" enum:"none,safe,unsafe" doc:"What applies the fixes of the rule: \"safe\" means --write, \"unsafe\" means --write --unsafe, and \"none\" means nothing."`
+	Max      *uint16   `json:"max,omitempty" min:"1"`
+	Pattern  string    `json:"pattern,omitempty" check:"regexp"`
+	Packages Imports   `json:"packages,omitempty" check:"import"`
+	Allow    []float64 `json:"allow,omitempty"`
+}
+
+// Imports has import paths, each with a message or "". One that ends in Below stands for a package
+// and for those below it.
+type Imports map[string]string
+
+// Below is what go takes for a package and those below it: log/... has log and log/slog.
+const Below = "/..."
+
+// MarshalJSON writes a list, which is what most configs have, when no package has a message.
+func (i Imports) MarshalJSON() ([]byte, error) {
+	for _, message := range i {
+		if message != "" {
+			return json.Marshal(map[string]string(i))
+		}
+	}
+
+	return json.Marshal(slices.Sorted(maps.Keys(i)))
+}
+
+// ValidateImport reports what is wrong with a path of Imports.
+func ValidateImport(importPath string) error {
+	name := strings.TrimSuffix(importPath, Below)
+	if name == "" || name != path.Clean(name) || strings.Contains(name, "...") || strings.ContainsAny(name, "*! ") {
+		return fmt.Errorf("%q is not an import path: write log for one package, and log/... for those below it too", importPath)
+	}
+
+	return nil
 }
 
 // SeverityOff is the severity that a config turns a rule off with. No RuleConfig has it: reading
@@ -124,7 +155,11 @@ func (r RuleConfig) Settings() string {
 	}
 
 	if len(r.Packages) > 0 {
-		all = append(all, "packages "+strings.Join(r.Packages, ", "))
+		all = append(all, "packages "+strings.Join(slices.Sorted(maps.Keys(r.Packages)), ", "))
+	}
+
+	if len(r.Allow) > 0 {
+		all = append(all, "allow "+strings.ReplaceAll(strings.Trim(fmt.Sprint(r.Allow), "[]"), " ", ", "))
 	}
 
 	if r.Fix != "" {
@@ -178,6 +213,10 @@ func (s RuleSet) With(over RuleSet) RuleSet {
 
 		if set.Packages != nil {
 			rule.Packages = set.Packages
+		}
+
+		if set.Allow != nil {
+			rule.Allow = set.Allow
 		}
 
 		merged[name] = rule

@@ -30,13 +30,7 @@ func (c *MaxFuncLinesRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	tokFile := runner.TokenFile()
-	if tokFile == nil {
-		return
-	}
-
-	linesCount := tokFile.PositionFor(fn.End(), false).Line - tokFile.PositionFor(fn.Pos(), false).Line + 1
-
+	linesCount := runner.Lines(fn)
 	if linesCount <= c.Limit {
 		return
 	}

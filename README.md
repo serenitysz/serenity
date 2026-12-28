@@ -627,11 +627,34 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   A rule is a severity (<code>"error"</code>, <code>"warn"</code>,
   <code>"info"</code> or <code>"off"</code>), a number when it has a limit, or an
   object with <code>severity</code>, <a href="#autofix"><code>fix</code></a> and
-  the option of the rule: <code>max</code>, <code>pattern</code> or
-  <code>packages</code>. What the object leaves out comes from the preset or, when
-  the preset does not have the rule, from the defaults: the severity is
-  <code>"warn"</code>, and the options are in the <a href="#rules">list of rules</a>.
+  the option of the rule: <code>max</code>, <code>pattern</code>,
+  <code>packages</code> or <code>allow</code>. What the object leaves out comes from
+  the preset or, when the preset does not have the rule, from the defaults: the
+  severity is <code>"warn"</code>, and the options are in the
+  <a href="#rules">list of rules</a>.
 </p>
+
+<p>
+  <code>packages</code> is a list, or an object that says what to use instead of each
+  one. As in <code>go build</code>, <code>/...</code> stands for a package and those
+  below it.
+</p>
+
+</div>
+
+```json
+{
+	"linter": {
+		"rules": {
+			"no-restricted-imports": { "packages": { "log": "use log/slog", "github.com/pkg/errors/...": "use errors" } },
+			"no-bare-returns": { "max": 30 },
+			"no-magic-numbers": { "allow": [2, 10, 100] }
+		}
+	}
+}
+```
+
+<div align="center">
 
 <h3>Rules for some files</h3>
 
@@ -776,14 +799,14 @@ config error: 3 problems in the config file
     <td>Best practices</td>
     <td><code>no-bare-returns</code></td>
     <td><code>error</code></td>
-    <td></td>
+    <td><code>max</code></td>
     <td>No</td>
   </tr>
   <tr>
     <td>Best practices</td>
     <td><code>no-magic-numbers</code></td>
     <td>No</td>
-    <td></td>
+    <td><code>allow</code></td>
     <td>No</td>
   </tr>
   <tr>
