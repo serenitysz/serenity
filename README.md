@@ -299,6 +299,9 @@ serenity migrate --dry-run
 # And turn on the rules that most projects want.
 serenity migrate --preset recommended
 
+# Also replace the comments that hide issues: right away, or later on.
+serenity migrate --comments
+
 # The rule here that does what one of another linter does.
 serenity explain argument-limit
 ```
@@ -325,6 +328,10 @@ serenity explain argument-limit
   <tr>
     <td><code>--similar</code></td>
     <td>Also turn on the rules that only do something close to <code>wrapcheck</code>, <code>prealloc</code> and the check <code>unnamedResult</code> of <code>gocritic</code>.</td>
+  </tr>
+  <tr>
+    <td><code>--comments</code></td>
+    <td>Also replace the <code>//nolint</code> and <code>//revive:disable</code> comments, in the current folder and below. If there is a <code>serenity.json</code> already, only they change.</td>
   </tr>
   <tr>
     <td><code>--dry-run</code></td>
@@ -413,7 +420,7 @@ exec serenity check --staged
 ```yaml
 repos:
   - repo: https://github.com/serenitysz/serenity
-    rev: v0.1.0-alpha.2
+    rev: v0.1.0-alpha.3
     hooks:
       - id: serenity
 ```
