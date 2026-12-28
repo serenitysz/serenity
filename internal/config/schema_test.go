@@ -58,7 +58,7 @@ func TestSchemaAgreesWithRead(t *testing.T) {
 		return validator{t, root}.accepts(root, config)
 	}
 
-	for _, file := range []string{"serenity.json", ".github/ci/corpus.json", "bench/config.json", "bench/same-rules/serenity.json"} {
+	for _, file := range []string{"serenity.json", ".github/ci/corpus.json", "bench/config.json", "bench/same-rules/serenity.json", "bench/all-rules/serenity.json"} {
 		if src, err := os.ReadFile(filepath.Join("..", "..", file)); err != nil || !accepts(src) {
 			t.Errorf("the schema does not accept %s (%v)", file, err)
 		}

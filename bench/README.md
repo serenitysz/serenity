@@ -4,7 +4,7 @@ Serenity against [Revive](https://github.com/mgechev/revive) and
 [golangci-lint](https://golangci-lint.run/) on real Go projects:
 
 ```sh
-python3 bench/compare.py                       # both suites, 10 rounds, 4 threads
+python3 bench/compare.py                       # the three suites, 10 rounds, 4 threads
 python3 bench/compare.py --suite same-rules    # one suite
 ```
 
@@ -13,9 +13,9 @@ It writes `bench/results.md` and `results.json`.
 It needs Linux or macOS, Go and Python 3.9 or later. The first run builds the tools and downloads
 the projects into `bench/.work/` (about 2 GB, mostly the Go build cache); later runs reuse them.
 
-## Two suites
+## Three suites
 
-The tools do not ship the same rules, so the benchmark compares them two ways.
+The tools do not ship the same rules, so the benchmark compares them three ways.
 
 **defaults** runs each tool as it ships: Serenity's `recommended` preset (`bench/config.json`),
 Revive's default rules and golangci-lint's default linters. This is what a team gets without
@@ -23,34 +23,37 @@ configuring anything, but the tools do different work: golangci-lint's default l
 (errcheck, govet, ineffassign, staticcheck, unused) type-check the code, and Revive's defaults
 are other rules than Serenity's.
 
-**same-rules** runs the same seven rules in all three tools: the Serenity rules that Revive
-implements, configured alike (`bench/same-rules/`).
+**same-rules** runs the 23 default rules of Revive in all three tools (`bench/same-rules/`).
 
-| Serenity | Revive | setting |
-|---|---|---|
-| `no-dot-imports` | `dot-imports` | |
-| `use-context-first` | `context-as-argument` | |
-| `max-params` | `argument-limit` | 5 |
-| `no-magic-numbers` | `add-constant` | `0` and `1` allowed; Revive's check of repeated strings off |
-| `no-defer-in-loop` | `defer` | loops only |
-| `no-bare-returns` | `bare-return` | |
-| `max-func-lines` | `function-length` | 20 lines, no statement limit |
+**all-rules** runs 90 rules of Revive in all three (`bench/all-rules/`): all that Serenity has,
+but for those that do nothing until someone says what to look for, such as `imports-blocklist`.
 
-golangci-lint runs them through its Revive linter, the only way it can run these rules. No tool
-lints generated files: Serenity and golangci-lint (`generated: strict`) skip those with a
+golangci-lint runs them through its Revive linter, the only way it can run these rules, and finds
+exactly what Revive finds. Serenity runs what `serenity migrate` makes of `revive.toml`: 26 and 101
+rules, since some of Revive's look for more than one thing. After changing what `migrate` does with
+a rule, write them again:
+
+```sh
+go run . migrate --path bench/all-rules/revive.toml -o bench/all-rules/serenity.json --force
+```
+
+The rules are equivalent, not identical. With the default ones, the counts are nearly equal. With
+all of them, Serenity has fewer issues: `add-constant` of Revive also counts the strings of tests and
+logs, for example. [Differences](https://serenity-website-amber.vercel.app/docs/migrate#differences)
+has the others.
+
+No tool lints generated files: Serenity and golangci-lint (`generated: strict`) skip those with a
 `// Code generated ... DO NOT EDIT.` line before the package clause, Revive those with it
-anywhere. The rules are equivalent, not identical: they
-count function lines slightly differently, and Revive skips every `var` declaration where
-Serenity only skips constants, so the issue counts are close but not equal.
+anywhere.
 
 ## What is pinned
 
 | | |
 |---|---|
 | Go | 1.27.4, through `GOTOOLCHAIN`, whatever Go is installed |
-| Revive | 1.17.1: default rules, or `same-rules/revive.toml` |
-| golangci-lint | 2.16.0: default linters with no config file, or `same-rules/golangci.yml` |
-| Serenity | the checked-out commit: the `recommended` preset in `config.json`, or `same-rules/serenity.json` |
+| Revive | 1.17.1: default rules, or the `revive.toml` of the suite |
+| golangci-lint | 2.16.0, which has Revive 1.17.1: default linters with no config file, or the `golangci.yml` of the suite |
+| Serenity | the checked-out commit: the `recommended` preset in `config.json`, or the `serenity.json` of the suite |
 | Projects | cobra 1.10.2, gin 1.12.0, caddy 2.11.9, from the Go module proxy and verified against the Go checksum database |
 | Processors | 4: on Linux the benchmark and every process it starts are bound to 4 CPUs, so tools that start subprocesses (Revive and golangci-lint run `go list`) cannot use more; macOS has no CPU affinity, so only `GOMAXPROCS=4` applies there |
 | Platform | the projects are linted as linux/amd64 everywhere, so build tags select the same files |
@@ -80,6 +83,6 @@ empty tool cache; a repeat run reuses it (Revive has no cache). A warm-up round 
 medians are reported. Wall time comes from the clock; CPU time and peak memory from `wait4`,
 including the processes a tool starts, such as the `go list` that golangci-lint runs.
 
-Even with the same rules, golangci-lint loads the packages through `go list` before linting.
-Serenity's rules read the syntax tree only, as Revive's do, so same-rules mostly measures how
-fast each tool parses and walks the code.
+Even with the same rules, the tools do not do the same work. Serenity parses the files of the
+project and reads their syntax tree. Revive also type-checks the packages, for rules such as
+`unexported-return`. golangci-lint loads them through `go list` first, and then does what Revive does.

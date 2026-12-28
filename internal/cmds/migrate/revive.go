@@ -373,7 +373,13 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 		}
 	case "enforce-switch-style":
 		allows := map[string]string{"use-switch-default": "allownodefault", "use-default-last": "allowdefaultnotlast"}
-		return !slices.Contains(flags(args), allows[it.rule])
+		if slices.Contains(flags(args), allows[it.rule]) {
+			return false
+		}
+
+		if it.rule == "use-switch-default" {
+			p.note(it.from, "a switch with a single case, or whose cases all leave, needs no default here")
+		}
 	case "defer":
 		return p.deferred(it, args)
 	case "identical-branches", "identical-ifelseif-branches", "identical-switch-branches":
@@ -400,8 +406,19 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 		return packageNaming(it, options)
 	case "package-directory-mismatch":
 		set.Allow = listOf(options["ignoredirectories"])
+		p.note(it.from, "a package has one issue here, and one for each file there")
 	case "confusing-naming":
 		p.note(it.from, "names such as Close and close are fine here")
+	case "unexported-naming":
+		p.note(it.from, "names of one or two letters, such as B and X1, are fine here")
+	case "if-return":
+		p.note(it.from, "the last of several checks in a row is fine here")
+	case "nested-structs":
+		p.note(it.from, "only the fields of a declared type count here, and not those of a variable")
+	case "empty-block":
+		p.note(it.from, "a block with a comment in it is fine here")
+	case "modifies-value-receiver":
+		p.note(it.from, "a change that the method reads later is fine here")
 	case "comment-spacings":
 		set.Allow = listOf(args)
 		p.note(it.from, codeIsFine)

@@ -20,7 +20,7 @@ func TestStyleRulesOfRevive(t *testing.T) {
 		{"unused-receiver", `[{ allowRegex = "^_" }]`, `{"no-unused-receivers":{"severity":"warn","allow":["^_"]}}`, ""},
 		{"flag-parameter", ``, `{"no-flag-params":"warn"}`, "here only one that chooses between two bodies"},
 		{"modifies-parameter", ``, `{"no-param-reassign":"warn"}`, "here only one that drops what the caller passed"},
-		{"nested-structs", ``, `{"no-nested-structs":"warn"}`, ""},
+		{"nested-structs", ``, `{"no-nested-structs":"warn"}`, "only the fields of a declared type count here"},
 		{"multiline-if-init", ``, `{"no-multiline-if-init":"warn"}`, ""},
 		{"empty-lines", ``, `{"no-padded-blocks":"warn"}`, ""},
 		{"duplicated-imports", ``, `{"no-duplicate-imports":"warn"}`, ""},
