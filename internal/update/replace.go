@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 )
 
 // replace writes data as the new content of exe, a program that may be running. exe has the old
@@ -36,13 +37,27 @@ func replace(exe string, data []byte) error {
 	old := exe + ".old"
 	_ = os.Remove(old)
 
-	if err := os.Rename(exe, old); err != nil {
+	if err := rename(exe, old); err != nil {
 		return err // @serenity-ignore no-unwrapped-errors: see above
 	}
 
-	if err := os.Rename(next.Name(), exe); err != nil {
-		return errors.Join(err, os.Rename(old, exe))
+	if err := rename(next.Name(), exe); err != nil {
+		return errors.Join(err, rename(old, exe))
 	}
 
 	return nil
+}
+
+// rename renames a file of Windows, where that fails for the moment in which something else reads the file. It
+// gives up after about a second.
+func rename(from, to string) (err error) {
+	for wait := time.Millisecond; wait <= time.Second; wait += wait {
+		if err = os.Rename(from, to); err == nil {
+			break
+		}
+
+		time.Sleep(wait)
+	}
+
+	return err // @serenity-ignore no-unwrapped-errors: see above
 }
