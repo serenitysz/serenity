@@ -300,4 +300,150 @@ func apply(mode string, c *Config) error {
 }`,
 		Same: []string{"revive enforce-switch-style"},
 	},
+	{
+		ID:      UseAnyID,
+		Name:    "use-any",
+		Summary: "Write any, the short name of interface{}.",
+		Message: "use any instead of %a",
+		Preset:  Strict,
+		Fixes:   IssueFixableFlag,
+		Wrong: `
+type Event struct {
+	Name string
+	Data map[string]interface{}
+}`,
+		Right: `
+type Event struct {
+	Name string
+	Data map[string]any
+}`,
+		Same: []string{"revive use-any", "modernize any"},
+	},
+	{
+		ID:      UseNewID,
+		Name:    "use-new",
+		Summary: "Use new to get the address of a value, not a variable or a function that is only there for that.",
+		Message: "use new(%a) instead of %b, which {is only there for its address|only returns the address of its parameter}",
+		Preset:  Strict,
+		Fixes:   IssueFixableFlag | IssueUnsafeFixableFlag,
+		Unsafe:  "the value moves to the next statement, where other calls may run before it",
+		Wrong: `
+func defaults() Options {
+	timeout := 30 * time.Second
+	return Options{Timeout: &timeout}
+}`,
+		Right: `
+func defaults() Options {
+	return Options{Timeout: new(30 * time.Second)}
+}`,
+		Same: []string{"revive use-new", "modernize newexpr"},
+	},
+	{
+		ID:       NoRedundantBuildTagsID,
+		Name:     "no-redundant-build-tags",
+		Summary:  "Do not say when to build a file when go knows it from another line, the file name or go.mod.",
+		Message:  "{remove this line|write %1}: %b {it|the rest} already",
+		Unsafe:   "a line with go1.21 or older also keeps the loops of that version, where all iterations share their variables",
+		Preset:   Strict,
+		Fixes:    IssueFixableFlag | IssueUnsafeFixableFlag,
+		Comments: true,
+		Wrong: `
+//go:build linux
+// +build linux
+
+package disk`,
+		Right: `
+//go:build linux
+
+package disk`,
+		Same: []string{"revive redundant-build-tag", "modernize plusbuild"},
+	},
+	{
+		ID:      NoRedundantTestMainExitID,
+		Name:    "no-redundant-test-main-exit",
+		Summary: "Do not call os.Exit with the result of m.Run in TestMain: the test program does it, and deferred functions run.",
+		Message: "remove %a: the test program exits with the result of m.Run by itself",
+		Unsafe:  "the deferred functions of TestMain run then, which os.Exit skips",
+		Preset:  Strict,
+		Fixes:   IssueFixableFlag | IssueUnsafeFixableFlag,
+		Wrong: `
+func TestMain(m *testing.M) {
+	startDatabase()
+	code := m.Run()
+	stopDatabase()
+	os.Exit(code)
+}`,
+		Right: `
+func TestMain(m *testing.M) {
+	startDatabase()
+	defer stopDatabase()
+
+	m.Run()
+}`,
+		Same: []string{"revive redundant-test-main-exit"},
+	},
+	{
+		ID:      UseSlicesConcatID,
+		Name:    "use-slices-concat",
+		Summary: "Join slices with slices.Concat instead of one append for each: it says what the result is, and allocates once.",
+		Message: "use slices.Concat instead of %n appends",
+		Unsafe:  "slices.Concat gives nil instead of an empty slice when all the slices are empty",
+		Preset:  Strict,
+		Fixes:   IssueFixableFlag | IssueUnsafeFixableFlag,
+		Wrong: `
+func files(pkg Package) []string {
+	names := append([]string{}, pkg.Files...)
+	names = append(names, pkg.TestFiles...)
+
+	return names
+}`,
+		Right: `
+func files(pkg Package) []string {
+	return slices.Concat(pkg.Files, pkg.TestFiles)
+}`,
+		Same:    []string{"revive use-slices-concat"},
+		Similar: []string{"modernize appendclipped"},
+	},
+	{
+		ID:      UseSlicesSortID,
+		Name:    "use-slices-sort",
+		Summary: "Sort with the package slices: it is faster than sort, and the compiler checks what it compares.",
+		Message: "use %b instead of %a",
+		Preset:  Strict,
+		Fixes:   IssueFixableFlag,
+		Wrong: `
+func order(names []string, users []User) {
+	sort.Strings(names)
+	sort.Slice(users, func(i, j int) bool {
+		return users[i].ID < users[j].ID
+	})
+}`,
+		Right: `
+func order(names []string, users []User) {
+	slices.Sort(names)
+	slices.SortFunc(users, func(a, b User) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
+}`,
+		Same:    []string{"revive use-slices-sort", "modernize slicessort"},
+		Similar: []string{"staticcheck S1032"},
+	},
+	{
+		ID:      NoRedundantFormatID,
+		Name:    "no-redundant-format",
+		Summary: "Do not call a function that formats, such as fmt.Printf, for a text that has nothing to format.",
+		Message: "%a has nothing to format here; use {%b|the text itself}",
+		Preset:  Strict,
+		Fixes:   IssueFixableFlag,
+		Wrong: `
+func usage(w io.Writer) {
+	fmt.Fprintf(w, "usage: copy [flags] from to\n")
+}`,
+		Right: `
+func usage(w io.Writer) {
+	fmt.Fprint(w, "usage: copy [flags] from to\n")
+}`,
+		Same:    []string{"revive unnecessary-format"},
+		Similar: []string{"staticcheck S1039", "perfsprint"},
+	},
 }

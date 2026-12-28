@@ -67,6 +67,8 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.CallExpr, errs.UseErrorf)
 	case rules.NoRedundantIfReturnID:
 		on(&a.IfStmt, errs.NoRedundantIfReturn(a.set.On(rules.GetRuleName(rules.NoUnwrappedErrorsID))))
+	case rules.UseErrorsNewID:
+		on(&a.CallExpr, errs.UseErrorsNew)
 	case rules.NoBlankImportsID:
 		on(&a.ImportSpec, imports.NoBlankImports)
 	case rules.NoDotImportsID:
@@ -114,6 +116,8 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.CallExpr, bestpractices.UseDecimalDates)
 	case rules.UseCheapOperandFirstID:
 		on(&a.BinaryExpr, bestpractices.UseCheapOperandFirst)
+	case rules.UseFmtPrintID:
+		on(&a.CallExpr, bestpractices.UseFmtPrint)
 	case rules.NoBasicContextKeysID:
 		on(&a.CallExpr, correctness.NoBasicContextKeys)
 	case rules.NoUnreachableCodeID:
@@ -174,6 +178,8 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 	case rules.MaxFileLinesID:
 		on(&a.File, complexity.MaxFileLines(limit, set.Skip))
 		a.comments = a.comments || slices.Contains(set.Skip, complexity.SkipComments)
+	case rules.UseWaitgroupGoID:
+		on(&a.CallExpr, concurrency.UseWaitgroupGo)
 	case rules.MaxFuncLinesID:
 		on(&a.FuncDecl, complexity.MaxFuncLines(limit))
 	case rules.MaxFuncStatementsID:
@@ -242,6 +248,22 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 	case rules.UseSwitchDefaultID:
 		on(&a.SwitchStmt, style.UseSwitchDefault)
 		on(&a.TypeSwitchStmt, style.UseSwitchDefault)
+	case rules.NoRedundantFormatID:
+		on(&a.CallExpr, style.NoRedundantFormat)
+	case rules.UseAnyID:
+		on(&a.InterfaceType, style.UseAny)
+	case rules.NoRedundantBuildTagsID:
+		on(&a.File, style.NoRedundantBuildTags)
+	case rules.NoRedundantTestMainExitID:
+		on(&a.CallExpr, style.NoRedundantTestMainExit)
+	case rules.UseSlicesConcatID:
+		on(&a.CallExpr, style.UseSlicesConcat)
+	case rules.UseSlicesSortID:
+		on(&a.CallExpr, style.UseSlicesSort)
+	case rules.UseNewID:
+		on(&a.UnaryExpr, style.UseNew)
+		on(&a.FuncDecl, style.UseNewForFunc)
+		on(&a.FuncLit, style.UseNewForFunc)
 	}
 }
 

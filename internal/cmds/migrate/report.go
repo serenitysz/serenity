@@ -330,6 +330,8 @@ func (r *report) printRest(s render.Screen) {
 		similar = append(similar, r.short(match.From))
 	}
 
+	similar = slices.Compact(similar) // one there can be close to two here
+
 	inRevive := 0
 
 	for _, name := range r.Unmatched {

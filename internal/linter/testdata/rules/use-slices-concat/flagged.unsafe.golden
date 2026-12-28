@@ -1,0 +1,113 @@
+package sample
+
+import (
+	"slices"
+	"strings"
+)
+
+type rule struct {
+	name string
+	args []string
+}
+
+type group struct {
+	rules []*rule
+	more  []*rule
+	sum   [32]byte
+}
+
+func nested(a, b []string, g *group, extra ...string) {
+	_ = slices.Concat(a, b)                         // want `use slices.Concat instead of 2 appends`
+	_ = slices.Concat(a, extra)                     // want `use slices.Concat instead of 2 appends`
+	_ = slices.Concat(a, b)                         // want `use slices.Concat instead of 2 appends`
+	_ = slices.Concat(g.rules, g.more, g.rules[1:]) // want `use slices.Concat instead of 3 appends`
+	_ = slices.Concat(a, b)                         // want `use slices.Concat instead of 2 appends`
+	_ = slices.Concat(a, b)                         // want `use slices.Concat instead of 2 appends`
+	// want `use slices.Concat instead of 2 appends`
+	_ = slices.Concat(a[:1], b)
+	_ = slices.Concat(load(), b)                                   // want `use slices.Concat instead of 2 appends`
+	_ = slices.Concat(a[:1], []string{"x", "y"})                   // want `use slices.Concat instead of 2 appends`
+	_ = append(append([]string{}, a...), strings.Fields("x y")...) // want `use slices.Concat instead of 2 appends`
+	_ = slices.Concat(all, all)                                    // want `use slices.Concat instead of 2 appends`
+
+	use(append(append([]string{}, slices.Concat(a, b)...), a...)) // want `use slices.Concat instead of 2 appends` `use slices.Concat instead of 2 appends`
+}
+
+func bytesOf(prefix, message []byte, g *group) []byte {
+	_ = slices.Concat(prefix, []byte("end")) // want `use slices.Concat instead of 2 appends`
+	_ = slices.Concat(prefix[1:], g.sum[:])  // want `use slices.Concat instead of 2 appends`
+
+	return slices.Concat(prefix, message) // want `use slices.Concat instead of 2 appends`
+}
+
+func lines(a, b []string) []string {
+	// want `use slices.Concat instead of 2 appends`
+	all := slices.Concat(a, b)
+
+	// want `use slices.Concat instead of 3 appends`
+	both := slices.Concat(a, b, a[1:])
+
+	// want `use slices.Concat instead of 2 appends`
+	names := slices.Concat(a, b)
+
+	// want `use slices.Concat instead of 2 appends`
+	empty := []string{}
+	empty = append(empty, all...)
+	empty = append(empty, both...)
+	for _, name := range names {
+		empty = append(empty, name)
+	}
+
+	return empty
+}
+
+func blocks(a, b []string, kind int, done chan bool) {
+	switch kind {
+	case 1:
+		// want `use slices.Concat instead of 2 appends`
+		all := slices.Concat(a, b)
+		use(all)
+	}
+
+	select {
+	case <-done:
+		// want `use slices.Concat instead of 2 appends`
+		all := slices.Concat(a, b)
+		use(all)
+	default:
+	}
+
+	a = nil
+	{
+		// want `use slices.Concat instead of 2 appends`
+		a := slices.Concat(a, b)
+		use(a)
+	}
+}
+
+func comments(a, b []string) []string {
+	// want `use slices.Concat instead of 2 appends`
+	all := append([]string(nil), a...)
+	// The others come last.
+	all = append(all, b...)
+
+	return all
+}
+
+func named(a args, b []string) []string {
+	return append(append([]string(nil), a...), b...) // want `use slices.Concat instead of 2 appends`
+}
+
+func hidden(a, b []string, slices int) []string {
+	return append(append([]string(nil), a...), b...) // want `use slices.Concat instead of 2 appends`
+}
+
+func generic[T any](a, b []T) []T {
+	return slices.Concat(a, b) // want `use slices.Concat instead of 2 appends`
+}
+
+type args []string
+
+var all []rule
+
+func load() []string { return nil }

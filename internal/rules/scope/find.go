@@ -56,6 +56,8 @@ func Find(stack []ast.Node, ident *ast.Ident) (*Declaration, int) {
 			if isIn(n.Body, use) {
 				d = inFields(name, n.Type.Params, n.Type.Results)
 			}
+		case *ast.TypeSpec:
+			d = inFields(name, n.TypeParams)
 		case *ast.GenDecl:
 			d = inGenDecl(n, name, use)
 		case *ast.File:

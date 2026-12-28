@@ -466,5 +466,18 @@ const (
 	UseEarlyReturnID
 	UseSwitchDefaultID
 
+	// Those for code that a newer Go, or none at all, can replace.
+
+	UseAnyID
+	UseErrorsNewID
+	UseFmtPrintID
+	UseNewID
+	UseSlicesConcatID
+	UseSlicesSortID
+	UseWaitgroupGoID
+	NoRedundantBuildTagsID
+	NoRedundantFormatID
+	NoRedundantTestMainExitID
+
 	ruleIDLimit
 )

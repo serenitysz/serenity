@@ -103,4 +103,37 @@ func runAll(jobs []func()) {
 }`,
 		Same: []string{"revive forbidden-call-in-wg-go"},
 	},
+	{
+		ID:      UseWaitgroupGoID,
+		Name:    "use-waitgroup-go",
+		Summary: "Start a goroutine with the Go method of a sync.WaitGroup, which calls Add and Done itself.",
+		Message: "use %a.Go, which calls %a.Add and %a.Done itself",
+		Preset:  Strict,
+		Fixes:   IssueFixableFlag,
+		Wrong: `
+func fetchAll(urls []string) {
+	var wg sync.WaitGroup
+	for _, url := range urls {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			fetch(url)
+		}()
+	}
+
+	wg.Wait()
+}`,
+		Right: `
+func fetchAll(urls []string) {
+	var wg sync.WaitGroup
+	for _, url := range urls {
+		wg.Go(func() {
+			fetch(url)
+		})
+	}
+
+	wg.Wait()
+}`,
+		Same: []string{"revive use-waitgroup-go", "modernize waitgroupgo"},
+	},
 }

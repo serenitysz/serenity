@@ -95,8 +95,15 @@ func (c *chain) widensScope() bool {
 func (c *chain) keepsNames() bool {
 	names := declared(c.body.List)
 
-	return flow.List(c.runner.Stack[c.list]) != nil && (len(names) == 0 || c.isLast()) && !c.usesInitialized() &&
-		!slices.ContainsFunc(names, c.isDeclared)
+	return flow.List(c.runner.Stack[c.list]) != nil && !c.usesInitialized() &&
+		(len(names) == 0 || c.isLast() && !c.isInElse() && !slices.ContainsFunc(names, c.isDeclared))
+}
+
+// isInElse reports whether the block that has the chain is an else that can lose its braces too. New names
+// wait until it has, or they would get into the block around that one, which may use them already.
+func (c *chain) isInElse() bool {
+	above, ok := c.runner.Stack[c.list-1].(*ast.IfStmt)
+	return ok && above.Else == c.runner.Stack[c.list] && flow.OfList(c.runner, above.Body.List) != flow.None
 }
 
 // outdent returns the edits that take the braces and the else away, or nil when a name would then mean

@@ -365,7 +365,7 @@ func (w *walker) expr(expr ast.Expr) {
 		w.expr(n.Y)
 
 	case *ast.UnaryExpr:
-		w.enter(n, nil)
+		w.enter(n, w.active.UnaryExpr)
 		w.expr(n.X)
 
 	case *ast.StarExpr:
@@ -423,7 +423,7 @@ func (w *walker) expr(expr ast.Expr) {
 		w.fields(n.Fields)
 
 	case *ast.InterfaceType:
-		w.enter(n, nil)
+		w.enter(n, w.active.InterfaceType)
 		w.fields(n.Methods)
 
 	case *ast.ChanType:

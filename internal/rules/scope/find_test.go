@@ -44,7 +44,7 @@ func TestFindsWhatTheParserResolves(t *testing.T) {
 					return true
 				}
 
-				if id, ok := n.(*ast.Ident); ok && (unresolved[id] || isVariable(id)) {
+				if id, ok := n.(*ast.Ident); ok && (unresolved[id] || isUse(id)) {
 					d, _ := scope.Find(stack, id)
 
 					switch {
@@ -77,7 +77,7 @@ func TestFindsWhatTheParserResolves(t *testing.T) {
 	}
 }
 
-// isVariable reports whether id is the use of a variable that its file declares.
-func isVariable(id *ast.Ident) bool {
-	return id.Obj != nil && id.Obj.Kind == ast.Var && id.Obj.Pos() < id.Pos() && id.Name != "_"
+// isUse reports whether id is the use of a variable, a type or a type parameter that its file declares.
+func isUse(id *ast.Ident) bool {
+	return id.Obj != nil && (id.Obj.Kind == ast.Var || id.Obj.Kind == ast.Typ) && id.Obj.Pos() < id.Pos() && id.Name != "_"
 }

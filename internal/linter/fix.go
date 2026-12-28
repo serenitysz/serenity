@@ -18,6 +18,7 @@ import (
 	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/rules/imports"
 	"github.com/serenitysz/serenity/internal/writefile"
 )
 
@@ -205,8 +206,22 @@ func (l *Linter) fixFile(p *pkg, i int) (parsedFile, error) {
 	}
 
 	edits, applied := l.chooseFixes(f.issues)
-
 	src, fset, tree, err := l.parseChanged(path, rules.ApplyEdits(f.src, edits), fix.wasFormatted)
+
+	// Two fixes can each take one of the last uses of a package away, so only what they leave tells.
+	lost := func(name string) bool {
+		return slices.ContainsFunc(edits, func(e *rules.Edit) bool { return bytes.Contains(f.src[e.Start:e.End], []byte(name)) })
+	}
+
+	for err == nil {
+		unused := imports.Unused(&rules.Runner{File: tree, Fset: fset, Src: src}, lost)
+		if unused == nil {
+			break
+		}
+
+		src, fset, tree, err = l.parseChanged(path, rules.ApplyEdits(src, []*rules.Edit{unused}), fix.wasFormatted)
+	}
+
 	if err != nil {
 		return parsedFile{}, err
 	}

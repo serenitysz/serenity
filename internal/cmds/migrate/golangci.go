@@ -92,7 +92,9 @@ type golangciSettings struct {
 		PackageAverage float64 `json:"package-average"`
 		SkipTests      bool    `json:"skip-tests"` // in version 1
 	}
-	Depguard struct {
+	Forbidigo struct{ Forbid []any }
+	Modernize struct{ Disable []string }
+	Depguard  struct {
 		Rules map[string]struct {
 			Files, Allow []string
 			Deny         []struct{ Pkg, Desc string }
@@ -415,6 +417,8 @@ func (p *plan) golangciLinters(c *golangciConfig) {
 	look("mnd", func(it *item) bool { return p.magicNumbers(it, s) })
 	look("forcetypeassert", asItIs)
 	look("wrapcheck", asItIs)
+	look("perfsprint", asItIs)
+	look("forbidigo", func(*item) bool { return len(s.Forbidigo.Forbid) == 0 }) // print is in its own list of names
 	look("prealloc", asItIs)
 	look("unparam", asItIs)
 	look("errname", func(it *item) bool {
@@ -661,7 +665,7 @@ func (m golangciModule) advice() string {
 	return message + m.Reason
 }
 
-// golangciChecks adds the checks of staticcheck and govet that have an equivalent. In version 1 of
+// golangciChecks adds the checks of staticcheck, govet and modernize that have an equivalent. In version 1 of
 // golangci-lint, stylecheck and gosimple have some of those of staticcheck.
 func (p *plan) golangciChecks(c *golangciConfig) {
 	s := &c.Linters.Settings
@@ -700,6 +704,11 @@ func (p *plan) golangciChecks(c *golangciConfig) {
 	for _, name := range equivalents("govet ") {
 		on, off := slices.Contains(v.Enable, name), slices.Contains(v.Disable, name)
 		p.look(c.has("govet").and(state{on || !off && !v.DisableAll, off && !on}), c.item("govet", "govet "+name), asItIs)
+	}
+
+	for _, name := range equivalents("modernize ") {
+		off := slices.Contains(s.Modernize.Disable, name)
+		p.look(c.has("modernize").and(state{!off, off}), c.item("modernize", "modernize "+name), asItIs)
 	}
 }
 

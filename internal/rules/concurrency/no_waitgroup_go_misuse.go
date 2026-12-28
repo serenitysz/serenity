@@ -71,19 +71,18 @@ func NoWaitgroupGoMisuse(runner *rules.Runner, node ast.Node) {
 	}
 }
 
-// isMethodOf reports whether a call is one of a method of x.
-func isMethodOf(runner *rules.Runner, call *ast.CallExpr, x ast.Expr, name string) bool {
+// isMethodOf reports whether an expression is a call of a method of x.
+func isMethodOf(runner *rules.Runner, expr, x ast.Expr, name string) bool {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+
 	sel, ok := call.Fun.(*ast.SelectorExpr)
+
 	return ok && sel.Sel.Name == name && runner.IsSameCode(sel.X, x)
 }
 
 func isWaitGroup(runner *rules.Runner, x ast.Expr) bool {
-	types := scope.Types{Runner: runner}
-
-	typ := types.Of(runner.Stack, x)
-	if ptr, ok := typ.(*ast.StarExpr); ok {
-		typ = ptr.X
-	}
-
-	return typ != nil && scope.Is(runner, typ, "sync", "WaitGroup")
+	return scope.IsOf(runner, x, "sync", "WaitGroup")
 }

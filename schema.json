@@ -854,6 +854,14 @@
           "$ref": "#/definitions/rule",
           "description": "Use a condition as it is instead of an if that turns it into true or false.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-bool-if"
         },
+        "no-redundant-build-tags": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not say when to build a file when go knows it from another line, the file name or go.mod.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-build-tags"
+        },
+        "no-redundant-format": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not call a function that formats, such as fmt.Printf, for a text that has nothing to format.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-format"
+        },
         "no-redundant-if-return": {
           "$ref": "#/definitions/rule",
           "description": "Return the error of the last call as it is, instead of looking whether there is one.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-if-return"
@@ -861,6 +869,10 @@
         "no-redundant-import-alias": {
           "$ref": "#/definitions/rule",
           "description": "Remove an import alias that repeats the name of the package.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-import-alias"
+        },
+        "no-redundant-test-main-exit": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not call os.Exit with the result of m.Run in TestMain: the test program does it, and deferred functions run.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-test-main-exit"
         },
         "no-redundant-var-declarations": {
           "$ref": "#/definitions/rule",
@@ -1111,6 +1123,10 @@
           "$ref": "#/definitions/rule",
           "description": "Give methods such as MarshalJSON a value receiver, and those such as UnmarshalJSON a pointer.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-wrong-marshal-receiver"
         },
+        "use-any": {
+          "$ref": "#/definitions/rule",
+          "description": "Write any, the short name of interface{}.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-any"
+        },
         "use-cheap-operand-first": {
           "$ref": "#/definitions/rule",
           "description": "Compare variables before calling a function that goes through a text or a list.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-cheap-operand-first"
@@ -1231,6 +1247,10 @@
           "$ref": "#/definitions/rule",
           "description": "Use fmt.Errorf, or the Errorf of a test, instead of formatting the message first.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-errorf"
         },
+        "use-errors-new": {
+          "$ref": "#/definitions/rule",
+          "description": "Use errors.New for a message that has nothing to format.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-errors-new"
+        },
         "use-exported-comments": {
           "anyOf": [
             {
@@ -1300,6 +1320,10 @@
             }
           ],
           "description": "Use exported names that match a pattern.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-exported-name-pattern"
+        },
+        "use-fmt-print": {
+          "$ref": "#/definitions/rule",
+          "description": "Use fmt to print: print and println are for the runtime of Go, and may leave the language.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-fmt-print"
         },
         "use-getter-return": {
           "$ref": "#/definitions/rule",
@@ -1409,6 +1433,10 @@
           ],
           "description": "Write initialisms such as ID and URL in one case, as the standard library does.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-initialisms"
         },
+        "use-new": {
+          "$ref": "#/definitions/rule",
+          "description": "Use new to get the address of a value, not a variable or a function that is only there for that.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-new"
+        },
         "use-package-comments": {
           "$ref": "#/definitions/rule",
           "description": "Say what a package is for in a comment on its package clause, in one of its files.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-package-comments"
@@ -1417,9 +1445,21 @@
           "$ref": "#/definitions/rule",
           "description": "Create a slice with its final capacity when a loop appends one element per turn.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-slice-capacity"
         },
+        "use-slices-concat": {
+          "$ref": "#/definitions/rule",
+          "description": "Join slices with slices.Concat instead of one append for each: it says what the result is, and allocates once.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-slices-concat"
+        },
+        "use-slices-sort": {
+          "$ref": "#/definitions/rule",
+          "description": "Sort with the package slices: it is faster than sort, and the compiler checks what it compares.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-slices-sort"
+        },
         "use-switch-default": {
           "$ref": "#/definitions/rule",
           "description": "Say with a default what a switch does when no case matches.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-switch-default"
+        },
+        "use-waitgroup-go": {
+          "$ref": "#/definitions/rule",
+          "description": "Start a goroutine with the Go method of a sync.WaitGroup, which calls Add and Done itself.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-waitgroup-go"
         }
       },
       "type": "object"

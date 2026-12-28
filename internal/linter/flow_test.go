@@ -293,6 +293,52 @@ func TestFlowRules_Neighbours(t *testing.T) {
 	}
 }
 
+// Two blocks can lose their braces at the same time, and the names of the inner one must not get into the
+// block around both.
+func TestFixes_NestedElses(t *testing.T) {
+	const head = "package p\n\nfunc f(a, b int) {\n\tn := a\n\tprintln(n)\n\n\tif a > 1 {\n\t\treturn\n\t}"
+
+	cfg := newConfig(warn("no-superfluous-else", "use-early-return"), false)
+
+	for name, tt := range map[string]struct{ inner, after, want string }{
+		"a name of the function, in an else": {
+			"if b > 1 { return } else { n, m := b, 1; println(n, m) }", "println(n)",
+			"if b > 1 { return } else { n, m := b, 1; println(n, m) }; println(n)",
+		},
+		"a name of the function, in an if": {
+			"if b > 1 { n, m := b, 1; println(n, m) } else { return }", "println(n)",
+			"if b > 1 { n, m := b, 1; println(n, m) } else { return }; println(n)",
+		},
+		"a new name, in an else": {
+			"if b > 1 { return } else { m := b; println(m) }", "",
+			"if b > 1 { return }; m := b; println(m)",
+		},
+		"a new name, in an if": {
+			"if b > 1 { m := b; println(m) } else { return }", "",
+			"if b <= 1 { return }; m := b; println(m)",
+		},
+	} {
+		src := tidy(t, head+" else {\n"+tt.inner+"\n}\n"+tt.after+"\n}\n")
+
+		_, fixed := lintSources(t, map[string]string{"a.go": src}, cfg, Options{Write: true})
+		if got, want := tidy(t, fixed["a.go"]), tidy(t, head+"\n"+tt.want+"\n}\n"); got != want {
+			t.Errorf("%s: got\n%s\nwant\n%s", name, got, want)
+		}
+	}
+}
+
+// tidy returns code with a line for each statement and no empty ones.
+func tidy(t *testing.T, src string) string {
+	t.Helper()
+
+	code, err := format.Source([]byte(strings.NewReplacer("{ ", "{\n", " }", "\n}", "; ", "\n").Replace(src)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return strings.ReplaceAll(string(code), "\n\n", "\n")
+}
+
 // The golden files are formatted and have the line ends of Unix. A fix must do the same in other files.
 func TestFixes_OtherLayouts(t *testing.T) {
 	t.Parallel()

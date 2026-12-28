@@ -833,6 +833,7 @@ config error: 3 problems in the config file
   <tr><td><code>use-error-last</code></td><td>Return an error after the other results, where callers look for it.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>use-errorf</code></td><td>Use fmt.Errorf, or the Errorf of a test, instead of formatting the message first.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>no-redundant-if-return</code></td><td>Return the error of the last call as it is, instead of looking whether there is one.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>use-errors-new</code></td><td>Use errors.New for a message that has nothing to format.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><th align="left">Imports</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>no-dot-imports</code></td><td>Keep the package name at each call, so that readers can tell where a name comes from.</td><td>recommended (error)</td><td></td><td></td></tr>
   <tr><td><code>no-restricted-imports</code></td><td>Block the imports that your team agreed not to use.</td><td>none</td><td><code>packages</code></td><td></td></tr>
@@ -858,6 +859,7 @@ config error: 3 problems in the config file
   <tr><td><code>no-unchecked-type-assertions</code></td><td>Ask whether a type assertion holds: without a second value, it panics when it does not.</td><td>all</td><td><code>allow</code></td><td></td></tr>
   <tr><td><code>use-decimal-dates</code></td><td>Write the numbers of a date in decimal digits, without a zero in front: that makes them octal.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>use-cheap-operand-first</code></td><td>Compare variables before calling a function that goes through a text or a list.</td><td>all</td><td></td><td></td></tr>
+  <tr><td><code>use-fmt-print</code></td><td>Use fmt to print: print and println are for the runtime of Go, and may leave the language.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
   <tr><th align="left">Correctness</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>no-empty-blocks</code></td><td>Remove empty blocks, or write what they were meant to do.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-ambiguous-returns</code></td><td>Name results that share a type, so that callers can tell them apart.</td><td>strict</td><td><code>max: 1</code></td><td></td></tr>
@@ -881,6 +883,7 @@ config error: 3 problems in the config file
   <tr><td><code>no-captured-results</code></td><td>Do not share a named result with a goroutine that can run after the function returns.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-sync-by-value</code></td><td>Pass a lock, and what has one, by pointer: a copy is another lock.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-waitgroup-go-misuse</code></td><td>Do not call Done, or panic, in a function given to the Go method of a sync.WaitGroup.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>use-waitgroup-go</code></td><td>Start a goroutine with the Go method of a sync.WaitGroup, which calls Add and Done itself.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><th align="left">Complexity</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>max-cognitive-complexity</code></td><td>Split functions with nested and mixed conditions, which are hard to follow.</td><td>all</td><td><code>max: 7</code></td><td></td></tr>
   <tr><td><code>max-cyclomatic-complexity</code></td><td>Split functions with many paths, since each one needs a test.</td><td>all</td><td><code>max: 10</code></td><td></td></tr>
@@ -920,6 +923,13 @@ config error: 3 problems in the config file
   <tr><td><code>use-default-last</code></td><td>Put the default of a switch after its cases, where readers look for it.</td><td>all</td><td></td><td>safe</td></tr>
   <tr><td><code>use-early-return</code></td><td>Leave early when a condition does not hold, to keep the usual path at the left.</td><td>strict</td><td><code>keepScope</code>, <code>max</code></td><td>safe or unsafe</td></tr>
   <tr><td><code>use-switch-default</code></td><td>Say with a default what a switch does when no case matches.</td><td>all</td><td></td><td></td></tr>
+  <tr><td><code>use-any</code></td><td>Write any, the short name of interface{}.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>use-new</code></td><td>Use new to get the address of a value, not a variable or a function that is only there for that.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>no-redundant-build-tags</code></td><td>Do not say when to build a file when go knows it from another line, the file name or go.mod.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>no-redundant-test-main-exit</code></td><td>Do not call os.Exit with the result of m.Run in TestMain: the test program does it, and deferred functions run.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>use-slices-concat</code></td><td>Join slices with slices.Concat instead of one append for each: it says what the result is, and allocates once.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>use-slices-sort</code></td><td>Sort with the package slices: it is faster than sort, and the compiler checks what it compares.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-redundant-format</code></td><td>Do not call a function that formats, such as fmt.Printf, for a text that has nothing to format.</td><td>strict</td><td></td><td>safe</td></tr>
 </table>
 <!-- /rules -->
 

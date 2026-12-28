@@ -412,4 +412,23 @@ func isFlag(arg string, done bool) bool {
 }`,
 		Same: []string{"revive optimize-operands-order"},
 	},
+	{
+		ID:      UseFmtPrintID,
+		Name:    "use-fmt-print",
+		Summary: "Use fmt to print: print and println are for the runtime of Go, and may leave the language.",
+		Message: "%a may leave the language; use %b(os.Stderr, ...)",
+		Preset:  Strict,
+		Fixes:   IssueFixableFlag | IssueUnsafeFixableFlag,
+		Unsafe:  "fmt writes most values that are not a text, a whole number or a bool in another way",
+		Wrong: `
+func main() {
+	println("listening on", addr)
+}`,
+		Right: `
+func main() {
+	fmt.Fprintln(os.Stderr, "listening on", addr)
+}`,
+		Same:    []string{"revive use-fmt-print"},
+		Similar: []string{"forbidigo"},
+	},
 }

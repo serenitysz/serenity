@@ -72,6 +72,19 @@ func (r *Types) Of(stack []ast.Node, expr ast.Expr) ast.Expr {
 	return nil
 }
 
+// IsOf reports whether expr, in the node being visited, certainly has a type of the package at path, such as
+// WaitGroup of sync, or a pointer to it.
+func IsOf(runner *rules.Runner, expr ast.Expr, path, name string) bool {
+	types := Types{Runner: runner}
+
+	typ := types.Of(runner.Stack, expr)
+	if ptr, ok := typ.(*ast.StarExpr); ok {
+		typ = ptr.X
+	}
+
+	return typ != nil && Is(runner, typ, path, name)
+}
+
 // find is Find for the whole package. It returns the path down to the node that has the declaration.
 func (r *Types) find(stack []ast.Node, ident *ast.Ident) (*Declaration, []ast.Node) {
 	if d, at := Find(stack, ident); d != nil {

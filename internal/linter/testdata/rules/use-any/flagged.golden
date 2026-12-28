@@ -1,0 +1,88 @@
+package sample
+
+import "fmt"
+
+type (
+	value    any            // want `use any instead of interface{}`
+	alias    = any          // want `use any instead of interface{}`
+	values   []any          // want `use any instead of interface{}`
+	fixed    [2]any         // want `use any instead of interface{}`
+	byName   map[string]any // want `use any instead of interface{}`
+	byKey    map[any]any    // want `use any instead of interface{}` `use any instead of interface{}`
+	pointer  *any           // want `use any instead of interface{}`
+	parens   (any)          // want `use any instead of interface{}`
+	both     chan any       // want `use any instead of interface{}`
+	receives <-chan any     // want `use any instead of interface{}`
+	convert  func(any) any  // want `use any instead of interface{}` `use any instead of interface{}`
+)
+
+type holder[T any, U comparable] struct { // want `use any instead of interface{}`
+	first      T                             // the usual one
+	rest, more any                           // want `use any instead of interface{}`
+	last       func(name string, all ...any) // want `use any instead of interface{}`
+}
+
+type described interface {
+	any // want `use any instead of interface{}`
+	fmt.Stringer
+	Describe(as any) any // want `use any instead of interface{}` `use any instead of interface{}`
+}
+
+var (
+	none  any                       // want `use any instead of interface{}`
+	list  = []any{1, "a", any(nil)} // want `use any instead of interface{}` `use any instead of interface{}`
+	boxed = holder[any, int]{}      // want `use any instead of interface{}`
+)
+
+// want 38 `use any instead of interface{}`
+var written any
+
+const size = len([1]any{}) // want `use any instead of interface{}`
+
+func (h *holder[T, U]) set(v any) { // want `use any instead of interface{}`
+	h.rest = v
+}
+
+func first[T any](all []T) T { return all[0] } // want `use any instead of interface{}`
+
+func external(all ...any) (one any, err error) // want `use any instead of interface{}` `use any instead of interface{}`
+
+func use(v any) string { // want `use any instead of interface{}`
+	any := fmt.Sprint(v)
+	other, ok := v.(interface{ String() string })
+
+	switch v := v.(type) {
+	case nil, fmt.Stringer:
+		return any
+	case []interface{}:
+		return fmt.Sprint(v...)
+	}
+
+	if ok {
+		return other.String()
+	}
+
+	return any
+}
+
+func inside(v any) {
+	switch v.(type) {
+	case fmt.Stringer:
+	case any: // want `use any instead of interface{}`
+	}
+
+	_ = first([]any{v}) // want `use any instead of interface{}`
+	_ = first[any](nil) // want `use any instead of interface{}`
+	_ = v.(any)         // want `use any instead of interface{}`
+	_ = func(v any) {   // want `use any instead of interface{}`
+		var data map[string]any // want `use any instead of interface{}`
+		_ = data
+	}
+
+	for range make(chan any) { // want `use any instead of interface{}`
+		type local any // want `use any instead of interface{}`
+	}
+
+	/* before */
+	var _ any /* after */ // want `use any instead of interface{}`
+}

@@ -21,6 +21,7 @@ type ActiveRules struct {
 	BasicLit       []rules.Rule
 	BlockStmt      []rules.Rule
 	BinaryExpr     []rules.Rule
+	UnaryExpr      []rules.Rule
 	AssignStmt     []rules.Rule
 	IncDecStmt     []rules.Rule
 	DeferStmt      []rules.Rule
@@ -37,6 +38,7 @@ type ActiveRules struct {
 	CaseClause     []rules.Rule
 	CommClause     []rules.Rule
 	StructType     []rules.Rule
+	InterfaceType  []rules.Rule
 	TypeAssertExpr []rules.Rule
 	// Name has those about the names that a declaration gives: an *ast.Ident whose parent declares it.
 	// Labels are not among them, nor _ and the dot of an import.

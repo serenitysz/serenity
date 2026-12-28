@@ -43,7 +43,10 @@
       "no-recover-outside-defer": "warn",
       "no-redundant-bool-if": "warn",
       "no-redundant-if-return": "warn",
+      "no-redundant-build-tags": "warn",
+      "no-redundant-format": "warn",
       "no-redundant-import-alias": "warn",
+      "no-redundant-test-main-exit": "warn",
       "no-redundant-var-declarations": "warn",
       "no-repeated-package-name": "warn",
       "no-repeated-strings": "warn",
@@ -65,6 +68,7 @@
       "no-waitgroup-go-misuse": "warn",
       "no-wrong-marshal-receiver": "warn",
       "use-cheap-operand-first": "warn",
+      "use-any": "warn",
       "use-consistent-receiver-names": "warn",
       "use-const": "warn",
       "use-context-first": "warn",
@@ -76,16 +80,22 @@
       "use-error-naming": "warn",
       "use-error-string-format": "warn",
       "use-errorf": "warn",
+      "use-errors-new": "warn",
       "use-exported-comments": "warn",
       "use-exported-name-pattern": { "severity": "warn", "pattern": "^[A-Z][A-Za-z0-9]*$" },
+      "use-fmt-print": "warn",
       "use-getter-return": "warn",
       "use-go-naming": "warn",
       "use-import-alias-pattern": { "severity": "warn", "pattern": "^[a-z][a-z0-9]*$" },
       "use-inc-dec": "warn",
       "use-initialisms": "warn",
+      "use-new": "warn",
       "use-package-comments": "warn",
       "use-slice-capacity": "warn",
-      "use-switch-default": "warn"
+      "use-slices-concat": "warn",
+      "use-slices-sort": "warn",
+      "use-switch-default": "warn",
+      "use-waitgroup-go": "warn"
     }
   }
 }

@@ -32,6 +32,25 @@ func imports(file *ast.File, path, name string) bool {
 	})
 }
 
+// IsPredeclared reports whether a name of the language, such as any, has its usual meaning in the node being
+// visited: nothing around it, nor in the package, declares it.
+func IsPredeclared(runner *rules.Runner, name string) bool {
+	use := &ast.Ident{Name: name, NamePos: runner.Stack[len(runner.Stack)-1].Pos()}
+	if hidden, _ := Find(runner.Stack, use); hidden != nil {
+		return false
+	}
+
+	return rules.Remember(&runner.Memo, name, func() bool {
+		for file := range runner.FilesDeclaring(name) {
+			if InFile(file, name) != nil {
+				return false
+			}
+		}
+
+		return true
+	})
+}
+
 // IsTesting reports whether expr, in the node being visited, is a variable with a type such as
 // *testing.T.
 func IsTesting(runner *rules.Runner, expr ast.Expr) bool {

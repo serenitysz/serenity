@@ -20,9 +20,7 @@ func Check(name string) error {
 -- fixed.txt --
 package a
 
-import (
-	"fmt"
-)
+import "fmt"
 
 func Check(name string) error {
 	return fmt.Errorf("invalid name %s", name)

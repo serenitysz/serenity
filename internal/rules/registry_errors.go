@@ -97,4 +97,30 @@ func flush(w *Writer) error {
 }`,
 		Same: []string{"revive if-return"},
 	},
+	{
+		ID:      UseErrorsNewID,
+		Name:    "use-errors-new",
+		Summary: "Use errors.New for a message that has nothing to format.",
+		Message: "use errors.New instead of %a: the message has nothing to format",
+		Preset:  Strict,
+		Fixes:   IssueFixableFlag,
+		Wrong: `
+func check(name string) error {
+	if name == "" {
+		return fmt.Errorf("a user needs a name")
+	}
+
+	return nil
+}`,
+		Right: `
+func check(name string) error {
+	if name == "" {
+		return errors.New("a user needs a name")
+	}
+
+	return nil
+}`,
+		Same:    []string{"revive use-errors-new", "revive unnecessary-format"},
+		Similar: []string{"perfsprint"},
+	},
 }

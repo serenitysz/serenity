@@ -1,0 +1,7 @@
+package sample
+
+import "testing"
+
+func TestMain(m *testing.M) {
+	m.Run() // want `remove syscall.Exit: the test program exits with the result of m.Run by itself`
+}

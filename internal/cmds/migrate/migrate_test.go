@@ -245,7 +245,7 @@ func TestEveryEquivalentIsMigrated(t *testing.T) {
 	const all = `version: "2"
 linters:
   default: none
-  enable: [cyclop, depguard, errname, forcetypeassert, funlen, gocognit, goconst, gocritic, gocyclo, gomodguard, gomodguard_v2, govet, lll, mnd, nakedret, nestif, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck]
+  enable: [cyclop, depguard, errname, forbidigo, forcetypeassert, funlen, gocognit, goconst, gocritic, gocyclo, gomodguard, gomodguard_v2, govet, lll, mnd, modernize, nakedret, nestif, perfsprint, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck]
   settings:
     depguard: { rules: { main: { deny: [{ pkg: log$, desc: use log/slog }] } } }
     gocritic: { enabled-checks: [builtinShadow, builtinShadowDecl, deferInLoop, nestingReduce, tooManyResultsChecker, unnamedResult] }
@@ -277,7 +277,7 @@ linters:
 	}
 
 	if want := []string{
-		"gocritic", "govet", "revive", "revive inefficient-map-lookup", "revive redundant-var-decl", "revive string-of-int",
+		"gocritic", "govet", "modernize", "revive", "revive inefficient-map-lookup", "revive redundant-var-decl", "revive string-of-int",
 		"revive time-equal", "revive unclosed-http-body", "revive unhandled-error", "staticcheck",
 	}; !slices.Equal(r.Unmatched, want) {
 		t.Errorf("unmatched: %v", r.Unmatched)
@@ -886,7 +886,7 @@ info  no match here, keep them in golangci-lint:
 
   check    serenity check ./...
 `},
-		"all": {".golangci.yml", "version: \"2\"\nlinters: { default: all, disable: [cyclop, depguard, errname, forcetypeassert, funlen, gocognit, goconst, gocyclo, gomodguard, gomodguard_v2, govet, lll, mnd, nestif, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck, gocritic] }\n", Options{}, `done  created serenity.json from .golangci.yml, with 1 rule
+		"all": {".golangci.yml", "version: \"2\"\nlinters: { default: all, disable: [cyclop, depguard, errname, forbidigo, forcetypeassert, funlen, gocognit, goconst, gocyclo, gomodguard, gomodguard_v2, govet, lll, mnd, modernize, nestif, perfsprint, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck, gocritic] }\n", Options{}, `done  created serenity.json from .golangci.yml, with 1 rule
 
   nakedret  no-bare-returns • max 31
 
