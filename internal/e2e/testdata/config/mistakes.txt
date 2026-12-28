@@ -45,8 +45,8 @@ config error: 13 problems in the config file
   serenity.json:7:35: linter.rules.no-magic-numbers.allow must be a list of numbers, not "2"
   serenity.json:8:31: unknown value "warnings" for linter.rules.use-const.severity; did you mean "warn"?
   serenity.json:10:4: duplicate key "no-bare-returns"; keep one of them
-  serenity.json:12:17: linter.overrides[0] changes nothing without "files"
-  serenity.json:12:17: linter.overrides[0] changes nothing without "rules"
+  serenity.json:12:17: linter.overrides[0] does nothing without "files"
+  serenity.json:12:17: linter.overrides[0] does nothing without "rules"
   serenity.json:14:2: "max-params" goes in linter.rules
   serenity.json:15:2: "exclude" goes in files
   serenity.json:16:25: files.exclude[0]: glob "../gen" can match no file: it is relative to the config folder

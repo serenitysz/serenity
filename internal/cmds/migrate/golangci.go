@@ -75,6 +75,7 @@ type golangciConfig struct {
 	}
 
 	dirs []string // the folders that version 1 leaves out
+	root string   // the folder of the new config
 }
 
 // golangciExclusion is a rule about the issues of some linters: it leaves them out, or gives them a
@@ -94,13 +95,8 @@ type golangciSettings struct {
 	}
 	Forbidigo struct{ Forbid []any }
 	Modernize struct{ Disable []string }
-	Depguard  struct {
-		Rules map[string]struct {
-			Files, Allow []string
-			Deny         []struct{ Pkg, Desc string }
-		}
-	}
-	Funlen struct {
+	Depguard  struct{ Rules map[string]depguardList }
+	Funlen    struct {
 		Lines, Statements int
 		IgnoreComments    *bool `json:"ignore-comments"`
 	}
@@ -133,13 +129,15 @@ type golangciSettings struct {
 	Gomodguard struct {
 		Allowed struct{ Modules, Domains []string }
 		Blocked struct {
-			Modules  []map[string]golangciModule
-			Versions []any
+			Modules       []map[string]golangciModule
+			Versions      []any
+			LocalReplace  bool `json:"local_replace_directives"` // in version 1
+			LocalReplaces bool `json:"local-replace-directives"`
 		}
 	}
 	GomodguardV2 struct {
-		Allowed []any
-		Blocked []golangciModule
+		Allowed, Blocked []golangciModule
+		LocalReplaces    bool `json:"local-replace-directives"`
 	} `json:"gomodguard_v2"`
 	Lll struct {
 		LineLength int `json:"line-length"`
@@ -163,14 +161,25 @@ type golangciSettings struct {
 		Q          bool // in version 1
 		Everywhere bool `json:"qualified-name"`
 	}
+	Whitespace struct {
+		MultiIf   bool `json:"multi-if"`
+		MultiFunc bool `json:"multi-func"`
+	}
 	Revive                            map[string]any
 	Staticcheck, Stylecheck, Gosimple struct {
 		Checks, Initialisms []string
-		DotImportWhitelist  []string `json:"dot-import-whitelist"`
+		DotImportWhitelist  []any `json:"dot-import-whitelist"`
 	}
 }
 
-// golangciModule is a module that gomodguard blocks. MatchType and Version are only in its version 2.
+// depguardList is a list of depguard, for some files. Mode says which of Allow and Deny wins.
+type depguardList struct {
+	Mode         string `json:"list-mode"`
+	Files, Allow []string
+	Deny         []struct{ Pkg, Desc string }
+}
+
+// golangciModule is a module that gomodguard blocks or allows. MatchType and Version are only in its version 2.
 type golangciModule struct {
 	Module, Version, Reason string
 	MatchType               string `json:"match-type"`
@@ -276,7 +285,7 @@ var aboutComments = [...]struct {
 // fastLinters are those with an equivalent here that need no types, which golangci-lint can run alone.
 var fastLinters = []string{
 	"cyclop", "depguard", "funlen", "gocognit", "gocyclo", "goheader", "gomodguard", "gomodguard_v2", "lll", "mnd",
-	"nakedret", "nestif",
+	"nakedret", "nestif", "whitespace",
 }
 
 // onceFast are the linters that need types since version 2.
@@ -331,6 +340,7 @@ func (p *plan) golangciFile(tree map[string]any, path, root string) error {
 
 	c.upgrade()
 
+	c.root = root
 	p.project = newProject(root, c.base(path, root))
 	l := &c.Linters
 	p.others = l.Default == "all" || l.Default == "fast"
@@ -398,11 +408,11 @@ func (p *plan) golangciLinters(c *golangciConfig) {
 
 	p.golangciLimits(c, look)
 	look("lll", func(it *item) bool {
-		if s.Lll.TabWidth > 1 {
-			p.note(it.from, "a tab counts as %d characters there, and as 1 here", s.Lll.TabWidth)
-		}
-
 		it.set.Max = limit(cmp.Or(s.Lll.LineLength, lllMaxLineLength))
+
+		if s.Lll.TabWidth > 1 {
+			it.set.TabWidth = limit(s.Lll.TabWidth)
+		}
 
 		return true
 	})
@@ -432,6 +442,7 @@ func (p *plan) golangciLinters(c *golangciConfig) {
 	})
 	look("predeclared", func(it *item) bool { return p.builtins(it, s) })
 	p.goheader(c)
+	look("whitespace", func(it *item) bool { return p.emptyLines(it, s) })
 
 	if c.has("depguard").on {
 		p.depguard(c)
@@ -451,16 +462,12 @@ func (p *plan) golangciLimits(c *golangciConfig, look func(name string, set func
 	s := &c.Linters.Settings
 
 	look("funlen", func(it *item) bool {
-		if !p.functionLength(it, cmp.Or(s.Funlen.Lines, funlenMaxLines), cmp.Or(s.Funlen.Statements, funlenMaxStatements)) {
-			return false
+		// The reference of version 1 says that comments count by default, but they do not in its last release.
+		if ignored := s.Funlen.IgnoreComments; it.rule == "max-func-lines" && (ignored == nil || *ignored) {
+			it.set.Skip = []string{"comments"}
 		}
 
-		ignored := s.Funlen.IgnoreComments
-		if it.rule == "max-func-lines" && (ignored != nil && *ignored || ignored == nil && c.isV2()) {
-			p.note(it.from, "comments do not count there, and count here")
-		}
-
-		return true
+		return p.functionLength(it, cmp.Or(s.Funlen.Lines, funlenMaxLines), cmp.Or(s.Funlen.Statements, funlenMaxStatements))
 	})
 	look("gocognit", func(it *item) bool {
 		it.set.Max = limit(cmp.Or(s.Gocognit.MinComplexity, gocognitMaxComplexity))
@@ -492,13 +499,17 @@ func (p *plan) golangciLimits(c *golangciConfig, look func(name string, set func
 // asItIs is for what has no settings that matter here.
 func asItIs(*item) bool { return true }
 
-func (p *plan) builtins(it *item, s *golangciSettings) bool {
-	it.set.Allow, _ = s.Predeclared.Ignore.([]any)
+func (p *plan) emptyLines(it *item, s *golangciSettings) bool {
+	if s.Whitespace.MultiIf || s.Whitespace.MultiFunc {
+		p.note(it.from, "it asks for an empty line after a header of several lines, which is at most allowed here")
+	}
 
-	for name := range strings.SplitSeq(text(s.Predeclared.Ignore), ",") {
-		if name = strings.TrimSpace(name); name != "" {
-			it.set.Allow = append(it.set.Allow, name)
-		}
+	return true
+}
+
+func (p *plan) builtins(it *item, s *golangciSettings) bool {
+	for _, name := range split(append(rules.Strings(listOf(s.Predeclared.Ignore)), text(s.Predeclared.Ignore))...) {
+		it.set.Allow = append(it.set.Allow, name)
 	}
 
 	if s.Predeclared.Q || s.Predeclared.Everywhere {
@@ -587,18 +598,13 @@ func (p *plan) headerPattern(from string, s *golangciSettings) string {
 func (p *plan) magicNumbers(it *item, s *golangciSettings) bool {
 	it.except = []*filter{testFiles}
 
-	for _, file := range s.Mnd.IgnoredFiles {
+	for _, file := range split(s.Mnd.IgnoredFiles...) {
 		f := p.filter(file, file)
 		f.absolute = true
 		it.except = append(it.except, f)
 	}
 
-	it.set.Allow = numbers(s.Mnd.IgnoredNumbers...)
-
-	if len(s.Mnd.IgnoredFunctions) > 0 {
-		p.note(it.from, "the numbers in the calls of its ignored-functions count here")
-	}
-
+	it.set.Allow, it.set.AllowIn = numbers(s.Mnd.IgnoredNumbers...), split(s.Mnd.IgnoredFunctions...)
 	p.note(it.from, "it only looks at numbers in some places, and this rule anywhere")
 
 	return true
@@ -608,8 +614,10 @@ func (p *plan) magicNumbers(it *item, s *golangciSettings) bool {
 func (p *plan) depguard(c *golangciConfig) {
 	const name = "depguard"
 
-	lists := c.Linters.Settings.Depguard.Rules
-	found := false
+	found, lists := false, c.Linters.Settings.Depguard.Rules
+	if len(lists) == 0 { // then it only allows the standard library
+		lists = map[string]depguardList{"": {Allow: []string{"$gostd"}}}
+	}
 
 	for _, key := range slices.Sorted(maps.Keys(lists)) {
 		list := lists[key]
@@ -637,25 +645,17 @@ func (p *plan) depguard(c *golangciConfig) {
 			only = nil
 		}
 
-		if len(list.Allow) > 0 {
-			p.note(name, "what the list %s allows has no equivalent", key)
-		}
-
 		blocked := rules.Imports{}
-
 		for _, deny := range list.Deny {
-			path, exact := strings.CutSuffix(deny.Pkg, "$")
-			if path = strings.TrimSuffix(path, "/"); !exact {
-				path += rules.Below
-			}
-
-			p.blockPath(name, blocked, path, deny.Desc)
+			p.blockPath(name, blocked, depguardPath(deny.Pkg), deny.Desc)
 		}
+
+		it := c.item(name, name)
+		it.only, it.except = only, except
+		it.set.Allow = p.depguardAllow(name, &list, blocked)
 
 		if len(blocked) > 0 {
 			found = true
-			it := c.item(name, name)
-			it.only, it.except = only, except
 			p.block(it, blocked)
 		}
 	}
@@ -665,11 +665,55 @@ func (p *plan) depguard(c *golangciConfig) {
 	}
 }
 
+// depguardPath returns the pattern for an entry of depguard: what paths start with, or a whole one with a $
+// at its end.
+func depguardPath(entry string) string {
+	if entry == "$gostd" {
+		return rules.StandardImports
+	}
+
+	path, exact := strings.CutSuffix(entry, "$")
+	if path = strings.TrimSuffix(path, "/"); !exact {
+		path += rules.Below
+	}
+
+	return path
+}
+
+// depguardAllow returns what a list of depguard allows, and adds the rest to what it blocks. There, the longest
+// entry wins in the modes strict and lax, and one that denies in the usual one. All that the list does not name is
+// fine in the mode lax, and in the usual one when it allows nothing.
+func (p *plan) depguardAllow(from string, list *depguardList, blocked rules.Imports) (allow []any) {
+	strict, lax := strings.EqualFold(list.Mode, "strict"), strings.EqualFold(list.Mode, "lax")
+	denied := slices.Collect(maps.Keys(blocked))
+
+	for _, entry := range list.Allow {
+		path := depguardPath(entry)
+		isDenied := rules.ClosestImport(denied, anyOf(path)) != ""
+
+		switch {
+		case rules.ValidateImport(path) != nil:
+			p.note(from, "%s cannot be allowed here", path)
+		case strict || isDenied == lax:
+			allow = append(allow, path)
+		}
+	}
+
+	if strict || !lax && len(list.Allow) > 0 {
+		blocked[rules.AnyImport] = ""
+	}
+
+	return allow
+}
+
+// localReplaces is the note about an option of gomodguard that is not about imports.
+const localReplaces = "it also looks at the replace directives of go.mod"
+
 func (p *plan) gomodguard(c *golangciConfig) {
 	const name = "gomodguard"
 
 	s := &c.Linters.Settings.Gomodguard
-	blocked := rules.Imports{}
+	it, blocked := c.item(name, name), rules.Imports{}
 
 	for _, modules := range s.Blocked.Modules {
 		for path, module := range modules {
@@ -677,22 +721,52 @@ func (p *plan) gomodguard(c *golangciConfig) {
 		}
 	}
 
-	if len(s.Allowed.Modules)+len(s.Allowed.Domains) > 0 {
-		p.note(name, "what it allows has no equivalent")
-	}
-
 	if len(s.Blocked.Versions) > 0 {
 		p.note(name, "its versions have no equivalent")
 	}
 
-	p.block(c.item(name, name), blocked)
+	if s.Blocked.LocalReplace || s.Blocked.LocalReplaces {
+		p.note(name, localReplaces)
+	}
+
+	it.set.Allow = p.onlyModules(c, name, blocked, slices.Concat(s.Allowed.Modules, s.Allowed.Domains))
+	p.block(it, blocked)
+}
+
+// onlyModules blocks all modules but some, when there are any, and returns what to allow for that. gomodguard only
+// looks at what go.mod requires, which is neither the standard library nor the module itself.
+func (p *plan) onlyModules(c *golangciConfig, from string, blocked rules.Imports, modules []string) []any {
+	if len(modules) == 0 {
+		return nil
+	}
+
+	own := moduleOf(c.root)
+	if own == "" {
+		p.note(from, "what it allows was left out, as no go.mod says which packages are your own")
+		return nil
+	}
+
+	allow := []any{rules.StandardImports}
+
+	for _, path := range append([]string{own}, modules...) {
+		if path = strings.TrimSpace(path) + rules.Below; rules.ValidateImport(path) != nil {
+			p.note(from, "%s cannot be allowed here, so all others are allowed too", path)
+			return nil
+		}
+
+		allow = append(allow, path)
+	}
+
+	blocked[rules.AnyImport] = ""
+
+	return allow
 }
 
 func (p *plan) gomodguardV2(c *golangciConfig) {
 	const name = "gomodguard_v2"
 
 	s := &c.Linters.Settings.GomodguardV2
-	blocked := rules.Imports{}
+	it, blocked, allowed := c.item(name, name), rules.Imports{}, []string(nil)
 
 	for _, module := range s.Blocked {
 		switch {
@@ -705,11 +779,18 @@ func (p *plan) gomodguardV2(c *golangciConfig) {
 		}
 	}
 
-	if len(s.Allowed) > 0 {
-		p.note(name, "what it allows has no equivalent")
+	for _, module := range s.Allowed {
+		if allowed = append(allowed, module.Module); module.Version != "" {
+			p.note(name, "%s is allowed in any version here", module.Module)
+		}
 	}
 
-	p.block(c.item(name, name), blocked)
+	if s.LocalReplaces {
+		p.note(name, localReplaces)
+	}
+
+	it.set.Allow = p.onlyModules(c, name, blocked, allowed)
+	p.block(it, blocked)
 }
 
 // advice returns what to say about an import of a module.
@@ -753,8 +834,8 @@ func (p *plan) golangciChecks(c *golangciConfig) {
 		p.look(c.has(linter).and(check), c.item(linter, linter+" "+id), func(it *item) bool {
 			p.staticcheck(it, id, set.Initialisms)
 
-			if id == "ST1001" && len(set.DotImportWhitelist) > 0 {
-				p.note(it.from, "its dot-import-whitelist is not allowed here")
+			if id == "ST1001" {
+				it.set.Allow = listOf(set.DotImportWhitelist)
 			}
 
 			return true
@@ -787,10 +868,12 @@ func (p *plan) gocritic(c *golangciConfig) {
 		"dupBranchBody":         {"diagnostic"},
 		"dupCase":               {"diagnostic"},
 		"dupSubExpr":            {"diagnostic"},
+		"dupImport":             {"style", "experimental"},
 		"exitAfterDefer":        {"diagnostic"},
 		"importShadow":          {"style", "opinionated"},
 		"nestingReduce":         {"style", "opinionated", "experimental"},
 		"singleCaseSwitch":      {"style"},
+		"paramTypeCombine":      {"style", "opinionated"},
 		"tooManyResultsChecker": {"style", "opinionated", "experimental"},
 		"unnamedResult":         {"style", "opinionated", "experimental"},
 	}
@@ -815,6 +898,8 @@ func (p *plan) gocritic(c *golangciConfig) {
 				it.set.Max = limit(whole(settings["bodywidth"], nestingBodyWidth) - 1)
 			case "tooManyResultsChecker":
 				it.set.Max = limit(whole(settings["maxresults"], gocriticMaxResults))
+			case "paramTypeCombine":
+				it.set.Style = "short"
 			}
 
 			return true
@@ -950,7 +1035,7 @@ func (p *plan) golangciExclusions(c *golangciConfig) {
 }
 
 // leaveOut takes the files of a rule out of the items of its linters. Nothing here is about the text of
-// an issue or of the code, but a text can stand for all that a check says.
+// an issue, but one can stand for all that a check says. Only long lines can be left out by what they have.
 func (p *plan) leaveOut(rule *golangciExclusion) {
 	var kept []item
 
@@ -973,6 +1058,8 @@ func (p *plan) leaveOut(rule *golangciExclusion) {
 			}
 
 			it.except = append(slices.Clip(it.except), p.filter(rule.Path, rule.Path))
+		case all && it.rule == maxLineLength && rule.Path+rule.PathExcept == "":
+			it.set.Allow = append(slices.Clip(it.set.Allow), rule.Source)
 		case all && rule.Text == "":
 			by, expr := "source", rule.Source
 			if expr == "" {

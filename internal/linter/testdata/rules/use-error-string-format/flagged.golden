@@ -10,20 +10,20 @@ func capitalized() error {
 }
 
 func punctuated(err error) error {
-	return fmt.Errorf("read config: %w", err) // want `error message "read config: %w." in function "punctuated" should not end with punctuation`
+	return fmt.Errorf("read config: %w", err) // want `error message "read config: %w." in function "punctuated" should not end with punctuation or a newline`
 }
 
 func both(name string) (int, error) {
-	return 0, fmt.Errorf("unknown user %q", name) // want `error message "Unknown user %q!!" in function "both" should start with a lowercase letter and should not end with punctuation`
+	return 0, fmt.Errorf("unknown user %q", name) // want `error message "Unknown user %q!!" in function "both" should start with a lowercase letter and should not end with punctuation or a newline`
 }
 
 // The fix keeps the quotes and escapes as written.
 func quotes(raw bool) error {
 	if raw {
-		return errors.New(`raw "text"`) // want "error message \"Raw \\\"text\\\":\" in function \"quotes\" should start with a lowercase letter and should not end with punctuation"
+		return errors.New(`raw "text"`) // want "error message \"Raw \\\"text\\\":\" in function \"quotes\" should start with a lowercase letter and should not end with punctuation or a newline"
 	}
 
-	return errors.New("ação\tfalhou") // want "error message \"Ação\\tfalhou;\" in function \"quotes\" should start with a lowercase letter and should not end with punctuation"
+	return errors.New("ação\tfalhou") // want "error message \"Ação\\tfalhou;\" in function \"quotes\" should start with a lowercase letter and should not end with punctuation or a newline"
 }
 
 // Nothing would be left of these messages, or the capital is not written as a letter.
@@ -32,9 +32,32 @@ func unfixable(escaped bool) error {
 		return errors.New("\x41 name is missing") // want `error message "A name is missing" in function "unfixable" should start with a lowercase letter`
 	}
 
-	return errors.New("...") // want `error message "..." in function "unfixable" should not end with punctuation`
+	return errors.New("...") // want `error message "..." in function "unfixable" should not end with punctuation or a newline`
 }
 
-func article() error {
-	return errors.New("a name is missing") // want `error message "A name is missing" in function "article" should start with a lowercase letter`
+func article(kind int) error {
+	switch kind {
+	case 0:
+		return errors.New("a name is missing") // want `error message "A name is missing" in function "article" should start with a lowercase letter`
+	case 1:
+		return errors.New("an API key is missing") // want `error message "An API key is missing" in function "article" should start with a lowercase letter`
+	}
+
+	return errors.New("the API key is missing") // want `error message "The API key is missing" in function "article" should start with a lowercase letter`
+}
+
+// The dots after a first word are not part of it, as that of os.Open is.
+func dots(kind int) error {
+	switch kind {
+	case 0:
+		return errors.New("done") // want `error message "Done." in function "dots" should start with a lowercase letter and should not end with punctuation or a newline`
+	case 1:
+		return errors.New("loading...") // want `error message "Loading..." in function "dots" should start with a lowercase letter`
+	case 2:
+		return errors.New("no. 5 failed") // want `error message "No. 5 failed" in function "dots" should start with a lowercase letter`
+	case 3:
+		return errors.New("Node.js...")
+	}
+
+	return errors.New("U.S.: not a code") // the last dot is that of a name
 }

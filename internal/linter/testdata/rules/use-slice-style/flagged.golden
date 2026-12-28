@@ -1,0 +1,59 @@
+package sample
+
+import "fmt"
+
+type config struct {
+	names []string
+	sizes [][]int
+}
+
+var global = []int{} // want `use a literal for an empty slice, not make`
+
+var typed []string = []string{} // want `use a literal for an empty slice, not make`
+
+func forms() []string {
+	list := []string{} // want `use a literal for an empty slice, not make`
+	list = []string{}  // want `use a literal for an empty slice, not make`
+
+	fmt.Println([]int{}, len([]byte{})) // want `use a literal for an empty slice, not make` `use a literal for an empty slice, not make`
+
+	c := config{names: []string{}, sizes: [][]int{}} // want `use a literal for an empty slice, not make` `use a literal for an empty slice, not make`
+	c.names = append([]string{}, list...)            // want `use a literal for an empty slice, not make`
+
+	_ = [][]int{{}, []int{}} // want `use a literal for an empty slice, not make`
+
+	return []string{} // want `use a literal for an empty slice, not make`
+}
+
+func types() {
+	_ = []map[string]int{}            // want `use a literal for an empty slice, not make`
+	_ = []func(int) error{}           // want `use a literal for an empty slice, not make`
+	_ = []struct{ x, y int }{}        // want `use a literal for an empty slice, not make`
+	_ = []*config{}                   // want `use a literal for an empty slice, not make`
+	_ = []interface{ Name() }{}       // want `use a literal for an empty slice, not make`
+	_ = make([]int /* the ids */, 0)  // want `use a literal for an empty slice, not make`
+	_ = make( /* the ids */ []int, 0) // want `use a literal for an empty slice, not make`
+	_ = make([]int, 0 /* none, */, 0) // want `use a literal for an empty slice, not make`
+	_ = [] /* the ids of */ int{}     // want `use a literal for an empty slice, not make`
+
+	// want `use a literal for an empty slice, not make`
+	_ = []struct {
+		name string
+	}{}
+}
+
+func generic[T any]() []T {
+	return []T{} // want `use a literal for an empty slice, not make`
+}
+
+func headers() {
+	if list := []int{}; len(list) == 0 { // want `use a literal for an empty slice, not make`
+		fmt.Println(list)
+	}
+
+	for range []int{} { // want `use a literal for an empty slice, not make`
+	}
+
+	switch list := []int{}; len(list) { // want `use a literal for an empty slice, not make`
+	}
+}

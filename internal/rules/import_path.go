@@ -1,7 +1,10 @@
 package rules
 
 import (
+	"cmp"
+	"fmt"
 	"go/ast"
+	slashpath "path"
 	"strconv"
 	"strings"
 )
@@ -60,4 +63,73 @@ func isMajorVersion(elem string) bool {
 	}
 
 	return strings.Trim(digits, "0123456789") == ""
+}
+
+// What stands for several packages in a pattern, as go has it.
+const (
+	AnyImport       = "..."           // any number of elements, or none
+	Below           = "/" + AnyImport // log/... has log and log/slog
+	StandardImports = "std"
+)
+
+// notInImports has the characters that the language lets a compiler refuse in import paths, as gc does.
+const notInImports = " !\"#$%&'()*,:;<=>?[\\]^`{|}"
+
+// ValidateImport reports what is wrong with a pattern of import paths.
+func ValidateImport(pattern string) error {
+	plain := strings.ReplaceAll("/"+pattern+"/", Below+"/", "/")
+
+	if pattern != slashpath.Clean(pattern) || slashpath.IsAbs(pattern) || strings.ContainsAny(pattern, notInImports) ||
+		strings.Contains(plain, AnyImport) {
+		return fmt.Errorf("%q is not an import path: write log for one package, and log/... for those below it too", pattern)
+	}
+
+	return nil
+}
+
+// ClosestImport returns the pattern that says the most about the package at path, or "" when none has it: the
+// path itself, or else the longest one.
+func ClosestImport(patterns []string, path string) (closest string) {
+	for _, pattern := range patterns {
+		if pattern == path {
+			return path
+		}
+
+		// A letter comes after a dot, so a name is closer than an element that can be any.
+		if order := cmp.Compare(len(pattern), len(closest)); order > 0 || order == 0 && pattern > closest {
+			if matchesImport(pattern, path) {
+				closest = pattern
+			}
+		}
+	}
+
+	return closest
+}
+
+func matchesImport(pattern, path string) bool {
+	if pattern == StandardImports {
+		domain, _, _ := strings.Cut(path, "/")
+		return !strings.Contains(domain, ".")
+	}
+
+	return matchesElements(pattern, path)
+}
+
+func matchesElements(pattern, path string) bool {
+	for pattern != "" {
+		element, rest, _ := strings.Cut(pattern, "/")
+		first, below, _ := strings.Cut(path, "/")
+
+		if element == AnyImport {
+			return matchesElements(rest, path) || path != "" && matchesElements(pattern, below)
+		}
+
+		if element != first {
+			return false
+		}
+
+		pattern, path = rest, below
+	}
+
+	return path == ""
 }

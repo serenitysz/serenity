@@ -285,7 +285,7 @@ func (w *walker) genDecl(n *ast.GenDecl) {
 }
 
 func (w *walker) funcType(n *ast.FuncType) {
-	w.enter(n, nil)
+	w.enter(n, w.active.FuncType)
 	w.fields(n.TypeParams)
 	w.fields(n.Params)
 	w.fields(n.Results)
@@ -389,7 +389,7 @@ func (w *walker) expr(expr ast.Expr) {
 		w.expr(n.X)
 
 	case *ast.CompositeLit:
-		w.enter(n, nil)
+		w.enter(n, w.active.CompositeLit)
 		w.expr(n.Type)
 		w.exprs(n.Elts)
 

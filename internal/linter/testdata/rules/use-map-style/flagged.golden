@@ -1,0 +1,62 @@
+package sample
+
+import "fmt"
+
+type config struct {
+	names  map[string]string
+	groups map[string][]int
+}
+
+type labels map[string]string
+
+var global = make(map[string]int) // want `use make for an empty map, not a literal`
+
+var (
+	typed map[string]int = make(map[string]int) // want `use make for an empty map, not a literal`
+	any1  any            = make(map[string]int) // want `use make for an empty map, not a literal`
+)
+
+func forms() map[string]int {
+	counts := make(map[string]int) // want `use make for an empty map, not a literal`
+	counts = make(map[string]int)  // want `use make for an empty map, not a literal`
+
+	fmt.Println(make(map[string]int), len(make(map[int]bool))) // want `use make for an empty map, not a literal` `use make for an empty map, not a literal`
+
+	c := config{names: make(map[string]string), groups: make(map[string][]int)} // want `use make for an empty map, not a literal` `use make for an empty map, not a literal`
+	c.names = make(map[string]string)                                           // want `use make for an empty map, not a literal`
+
+	list := []map[string]int{{}, make(map[string]int)} // want `use make for an empty map, not a literal`
+	list = append(list, make(map[string]int))          // want `use make for an empty map, not a literal`
+
+	return make(map[string]int) // want `use make for an empty map, not a literal`
+}
+
+func types() {
+	_ = make(map[string]map[string]int)                           // want `use make for an empty map, not a literal`
+	_ = make(map[string]struct{})                                 // want `use make for an empty map, not a literal`
+	_ = make(map[struct{ x, y int }]func(int) error)              // want `use make for an empty map, not a literal`
+	_ = make(map[[2]int]*config)                                  // want `use make for an empty map, not a literal`
+	_ = map[string]map[string]int{"a": make(map[string]int)}      // want `use make for an empty map, not a literal`
+	_ = labels(make(map[string]string))                           // want `use make for an empty map, not a literal`
+	_ = make(map[ /* before */ string]int)                        // want `use make for an empty map, not a literal`
+	_ = make(map[string] /* a count */ int)                       // want `use make for an empty map, not a literal`
+	_ = map[string]int{ /* A comment has no place in a call. */ } // want `use make for an empty map, not a literal`
+}
+
+func generic[K comparable, V any]() map[K]V {
+	return make(map[K]V) // want `use make for an empty map, not a literal`
+}
+
+func headers(items []string) {
+	if seen := make(map[string]bool); len(seen) == 0 { // want `use make for an empty map, not a literal`
+		fmt.Println(seen)
+	}
+
+	for range make(map[string]int) { // want `use make for an empty map, not a literal`
+	}
+
+	switch counts := (make(map[string]int)); len(counts) { // want `use make for an empty map, not a literal`
+	}
+
+	go func(counts map[string]int) {}(make(map[string]int)) // want `use make for an empty map, not a literal`
+}

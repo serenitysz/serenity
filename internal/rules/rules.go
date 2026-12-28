@@ -499,5 +499,21 @@ const (
 	UseCommentSpacingID
 	UseFileHeaderID
 
+	// Those about style.
+
+	NoUnusedReceiversID
+	NoFlagParamsID
+	NoParamReassignID
+	NoNestedStructsID
+	NoMultilineIfInitID
+	NoPaddedBlocksID
+	NoDuplicateImportsID
+	UseMapStyleID
+	UseSliceStyleID
+	UseParamTypeStyleID
+	UseResultTypeStyleID
+	NoRestrictedCharactersID
+	UseStringPatternsID
+
 	ruleIDLimit
 )

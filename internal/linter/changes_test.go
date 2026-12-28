@@ -106,8 +106,8 @@ func TestChanges_OnlyNewIssues(t *testing.T) {
 			[]string{"a.go:4 no-magic-numbers"},
 		},
 		"another long line in the place of one": {
-			map[string]string{"a.go": magic + "\n// " + strings.Repeat("a", 120) + "\n"},
-			map[string]string{"a.go": magic + "\n// " + strings.Repeat("b", 120) + "\n"}, []string{"a.go:7 max-line-length"},
+			map[string]string{"a.go": magic + "\n// " + strings.Repeat("a ", 60) + "\n"},
+			map[string]string{"a.go": magic + "\n// " + strings.Repeat("b ", 60) + "\n"}, []string{"a.go:7 max-line-length"},
 		},
 		"a line that is indented": {
 			map[string]string{"a.go": magic},

@@ -1,0 +1,49 @@
+package sample
+
+import "io"
+
+type shape struct{}
+
+func two() (low int, high int) { return 1, 2 } // want `results "low" and "high" share a type; write it after each name`
+
+func three() (x int, y int, z int) { return 1, 2, 3 } // want `results "x" and "z" share a type; write it after each name`
+
+func twoGroups() (first string, last string, x int, y int, err error) { return "", "", 1, 2, nil } // want `results "first" and "last" share a type; write it after each name` `results "x" and "y" share a type; write it after each name`
+
+func blank() (_ int, _ int) { return 1, 2 } // want `results "_" and "_" share a type; write it after each name`
+
+func (shape) method() (in io.Reader, out io.Reader) { return nil, nil } // want `results "in" and "out" share a type; write it after each name`
+
+func generic[T any]() (a []T, b []T) { return nil, nil } // want `results "a" and "b" share a type; write it after each name`
+
+func число() (ширина int, высота int) { return 1, 2 } // want `results "ширина" and "высота" share a type; write it after each name`
+
+func noBody() (a int, b int) // want `results "a" and "b" share a type; write it after each name`
+
+func comment() (a int /* in cm */, b int) { return 1, 2 } // want `results "a" and "b" share a type; write it after each name`
+
+func commentInType() (a, b map[string] /* by name */ int) { return nil, nil } // want `results "a" and "b" share a type; write it after each name`
+
+func several() (a, b struct { // want `results "a" and "b" share a type; write it after each name`
+	x int
+}) {
+	return a, b
+}
+
+func ownLine() (
+	width int, height int, // want `results "width" and "height" share a type; write it after each name`
+) {
+	return 1, 2
+}
+
+type (
+	bounds func() (low int, high int) // want `results "low" and "high" share a type; write it after each name`
+
+	sizer interface {
+		size() (width int, height int) // want `results "width" and "height" share a type; write it after each name`
+	}
+)
+
+func nested(run func() (a int, b int)) (c int, d int) { // want `results "a" and "b" share a type; write it after each name` `results "c" and "d" share a type; write it after each name`
+	return func() (a int, b int) { return run() }() // want `results "a" and "b" share a type; write it after each name`
+}

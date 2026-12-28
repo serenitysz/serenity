@@ -25,7 +25,6 @@ func TestLimitsOfRevive(t *testing.T) {
 		statements = "the statements of every function literal count here"
 		density    = "it compares comments with statements there, and with lines here"
 		strings    = "strings of tests, logs and formats do not count here"
-		numbers    = "the numbers in the calls of its ignore-funcs count here"
 	)
 
 	for _, tt := range []struct {
@@ -72,8 +71,8 @@ func TestLimitsOfRevive(t *testing.T) {
 		},
 		{
 			"add-constant", `[{ max-lit-count = "0", ignoreFuncs = 'os\.*, ^fmt\.Errorf$' }]`,
-			`{"no-magic-numbers":"warn","no-repeated-strings":{"severity":"warn","max":1,"allowIn":["os\\.*","^fmt\\.Errorf$"]}}`,
-			[]string{numbers, strings},
+			`{"no-magic-numbers":{"severity":"warn","allowIn":["os\\.*","^fmt\\.Errorf$"]},"no-repeated-strings":{"severity":"warn","max":1,"allowIn":["os\\.*","^fmt\\.Errorf$"]}}`,
+			[]string{strings},
 		},
 	} {
 		t.Run(tt.name+" "+tt.args, func(t *testing.T) {
@@ -125,7 +124,6 @@ func TestLimitsOfGolangci(t *testing.T) {
 	const (
 		cyclomatic = "a default counts there, and not here"
 		statements = "the statements of every function literal count here"
-		comments   = "comments do not count there, and count here"
 	)
 
 	for name, tt := range map[string]struct {
@@ -162,8 +160,8 @@ func TestLimitsOfGolangci(t *testing.T) {
 		},
 		"funlen": {
 			`enable: [funlen]`,
-			`{"max-func-lines":{"severity":"error","max":62},"max-func-statements":{"severity":"error","max":40}}`, ``,
-			[]string{comments, statements},
+			`{"max-func-lines":{"severity":"error","max":62,"skip":["comments"]},"max-func-statements":{"severity":"error","max":40}}`, ``,
+			[]string{statements},
 		},
 		"funlen, only statements": {
 			`enable: [funlen]

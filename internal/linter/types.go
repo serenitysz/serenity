@@ -27,8 +27,10 @@ type ActiveRules struct {
 	DeferStmt      []rules.Rule
 	GoStmt         []rules.Rule
 	CallExpr       []rules.Rule
+	CompositeLit   []rules.Rule
 	FuncLit        []rules.Rule
 	BranchStmt     []rules.Rule
+	FuncType       []rules.Rule
 	IfStmt         []rules.Rule
 	ForStmt        []rules.Rule
 	RangeStmt      []rules.Rule

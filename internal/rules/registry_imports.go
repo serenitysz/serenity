@@ -8,6 +8,10 @@ var importRules = []RuleMetadata{
 		Message:  "dot import of package %1 is not allowed",
 		Preset:   Recommended,
 		Defaults: RuleConfig{Severity: "error"},
+		Settings: []Setting{{
+			Key: "allow", Values: `check:"import"`, Example: `["github.com/onsi/gomega"]`,
+			Summary: "The import paths of the packages that can have one.",
+		}},
 		Wrong: `
 import . "strings"
 
@@ -30,8 +34,12 @@ func shout(name string) string {
 		Settings: []Setting{{
 			Key: "packages",
 			Summary: "The import paths to block: a list, or an object that says what to use instead of each. " +
-				"log is only that package, and log/... also has those below it.",
-			Example: `{ "log": "use log/slog" }`,
+				"log is only that package, log/... also has those below it, and ... has all.",
+			Example: `{ "log/...": "use log/slog" }`,
+		}, {
+			Key: "allow", Values: `check:"import"`, Example: `["log/slog"]`,
+			Summary: "The import paths that can stay, such as log/slog when log/... is blocked: the longest path " +
+				"that fits a package decides. \"std\" is the standard library.",
 		}},
 		With: `{ "packages": { "log": "use log/slog" } }`,
 		Wrong: `
@@ -61,6 +69,22 @@ import http "net/http"`,
 		Right: `
 import "net/http"`,
 		Same: []string{"revive redundant-import-alias"},
+	},
+	{
+		ID:      NoDuplicateImportsID,
+		Name:    "no-duplicate-imports",
+		Summary: "Import a package once, under one name.",
+		Message: "package %1 is imported already[ as %2]; use that import and drop this one",
+		Preset:  Strict,
+		Wrong: `
+import (
+	"net/http"
+
+	web "net/http"
+)`,
+		Right: `
+import "net/http"`,
+		Same: []string{"revive duplicated-imports", "staticcheck ST1019", "gocritic dupImport"},
 	},
 	{
 		ID:   NoBlankImportsID,

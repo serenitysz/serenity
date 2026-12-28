@@ -18,7 +18,7 @@ func MinCommentDensity(limit int) rules.Check {
 
 		const whole = 100
 
-		lines := countLines(runner)
+		lines := countLines(runner, file.FileStart, file.FileEnd)
 		density := whole * (lines.comments + lines.both) / (lines.comments + lines.code)
 
 		if density < limit {

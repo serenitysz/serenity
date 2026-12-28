@@ -52,6 +52,10 @@ func scanFile(path string) error {
 		Preset:  Recommended,
 		Fixes:   IssueUnsafeFixableFlag,
 		Unsafe:  "nothing updates the callers",
+		Settings: []Setting{{
+			Key: "allow", Example: `["*sql.DB"]`,
+			Summary: "The types that can come before it, as the code writes them. Those of testing always can.",
+		}},
 		Wrong: `
 func Load(id int, ctx context.Context) error`,
 		Right: `
@@ -94,6 +98,9 @@ func split(n int) (a, b int) {
 		Settings: []Setting{{
 			Key: "allow", Values: `check:"number"`, Example: "[10, 100]",
 			Summary: "The numbers that need no name, besides 0 and 1.",
+		}, {
+			Key: "allowIn", Example: `["^slog\\.", "^time\\.Sleep$"]`,
+			Summary: "Regular expressions for the functions whose arguments need no name, such as time.Sleep.",
 		}},
 		Wrong: `
 func connect() error {
@@ -223,8 +230,8 @@ const region = "eu-west-1"`,
 	{
 		ID:      UseGetterReturnID,
 		Name:    "use-getter-return",
-		Summary: "Return something other than an error from a function named Get.",
-		Message: `function %1 starts with "Get" and should return at least one non-error value`,
+		Summary: "Return something other than an error from a function whose name starts with Get.",
+		Message: "function %1 is named like a getter and should return at least one non-error value",
 		Preset:  Strict,
 		Wrong: `
 func GetUser(id int) error`,
@@ -272,6 +279,78 @@ func area(width, height int) int {
 }`,
 		Same:    []string{"revive unused-parameter"},
 		Similar: []string{"unparam"},
+	},
+	{
+		ID:      NoUnusedReceiversID,
+		Name:    "no-unused-receivers",
+		Summary: "Leave out the name of a receiver that the method does not use.",
+		Message: "receiver %1 is not used; leave out its name",
+		Preset:  All,
+		Fixes:   IssueFixableFlag,
+		Settings: []Setting{{
+			Key: "allow", Values: `check:"regexp"`, Example: `["^_"]`,
+			Summary: "Regular expressions for the names that a receiver without a use can have, besides _.",
+		}},
+		Wrong: `
+func (c *Client) Timeout() time.Duration {
+	return 5 * time.Second
+}`,
+		Right: `
+func (*Client) Timeout() time.Duration {
+	return 5 * time.Second
+}`,
+		Same: []string{"revive unused-receiver"},
+	},
+	{
+		ID:      NoFlagParamsID,
+		Name:    "no-flag-params",
+		Summary: "Write two functions instead of one whose bool parameter chooses between two bodies.",
+		Message: "parameter %1 chooses between two bodies of %2; write a function for each",
+		Preset:  All,
+		Wrong: `
+func show(users []User, short bool) {
+	if short {
+		for _, user := range users {
+			fmt.Println(user.Name)
+		}
+	} else {
+		for _, user := range users {
+			fmt.Println(user.ID, user.Name, user.Email)
+		}
+	}
+}`,
+		Right: `
+func show(users []User) {
+	for _, user := range users {
+		fmt.Println(user.ID, user.Name, user.Email)
+	}
+}
+
+func showNames(users []User) {
+	for _, user := range users {
+		fmt.Println(user.Name)
+	}
+}`,
+		Same: []string{"revive flag-parameter"},
+	},
+	{
+		ID:      NoParamReassignID,
+		Name:    "no-param-reassign",
+		Summary: "Keep the value that the caller passes: put another one in a new variable, and not in the parameter.",
+		Message: "this drops the value that the caller passes as %1" +
+			"{, and nothing has read it yet; read it first, or use a new variable|; use a new variable}",
+		Preset: Strict,
+		Wrong: `
+func handle(ctx context.Context, id int) error {
+	ctx = context.Background()
+
+	return load(ctx, id)
+}`,
+		Right: `
+func handle(ctx context.Context, id int) error {
+	return load(ctx, id)
+}`,
+		Same: []string{"revive modifies-parameter", "staticcheck SA4009"},
 	},
 	{
 		ID:      NoDeepExitID,
@@ -430,5 +509,28 @@ func main() {
 }`,
 		Same:    []string{"revive use-fmt-print"},
 		Similar: []string{"forbidigo"},
+	},
+	{
+		ID:      UseStringPatternsID,
+		Name:    "use-string-patterns",
+		Summary: "Give some functions only texts that look as your team agreed.",
+		Message: "the text for %1 {is not as agreed: %b|has to match %b|must not match %b}",
+		Settings: []Setting{{
+			Key: "patterns",
+			Summary: "A list of objects: \"in\" has the functions, \"pattern\" a regular expression that the text has to " +
+				"match, \"not\" one that it must not match, and \"message\" what to say of another text. " +
+				"The text is the first argument: fmt.Errorf[1] is about the second one, and mail.Send[0].Subject about a field.",
+			Example: `[{ "in": "errors.New, fmt.Errorf", "pattern": "^[^A-Z]", "message": "start with a small letter" }]`,
+		}},
+		With: `{ "patterns": [{ "in": "slog.Info", "pattern": "^[a-z.]+$" }] }`,
+		Wrong: `
+func add(id int) {
+	slog.Info("New user!", "id", id)
+}`,
+		Right: `
+func add(id int) {
+	slog.Info("user.created", "id", id)
+}`,
+		Same: []string{"revive string-format"},
 	},
 }

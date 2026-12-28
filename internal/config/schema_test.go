@@ -68,6 +68,10 @@ func TestSchemaAgreesWithRead(t *testing.T) {
 		takes := func(key string) bool { return rules.RuleNamed(name).Setting(key) != nil }
 		numbers := takes("allow") && rules.RuleNamed(name).Setting("allow").Values.Get("check") == "number"
 		choices := takes("allow") && rules.RuleNamed(name).Setting("allow").Values.Get("enum") != ""
+		styles := func(style string) bool {
+			setting := rules.RuleNamed(name).Setting("style")
+			return setting != nil && slices.Contains(strings.Split(setting.Values.Get("enum"), ","), style)
+		}
 
 		for value, want := range map[string]bool{
 			`"error"`: true, `"off"`: true, `{}`: true, `{"use":false,"severity":"off","fix":"safe"}`: true,
@@ -77,8 +81,17 @@ func TestSchemaAgreesWithRead(t *testing.T) {
 			`{"keepScope":true}`: takes("keepScope"), `{"keepScope":false}`: takes("keepScope"),
 			`{"min":3}`: takes("min"), `{"allowIn":["a"]}`: takes("allowIn"), `{"skip":["comments"]}`: takes("skip"),
 			`{"min":0}`: false, `{"allowIn":[1]}`: false, `{"allowIn":""}`: false, `{"skip":["a"]}`: false,
+			`{"style":"make"}`: styles("make"), `{"style":"nil"}`: styles("nil"), `{"style":"full"}`: styles("full"),
+			`{"characters":["é"]}`: takes("characters"), `{"characters":[""]}`: false, `{"characters":"é"}`: false,
+			`{"patterns":[{"in":"fmt.Errorf[0]","pattern":"a"}]}`:          takes("patterns"),
+			`{"patterns":[{"in":"a, b","not":"a","message":"b"}]}`:         takes("patterns"),
+			`{"patterns":[{"in":"a","not":"a","pattern":"b"},{"in":"a"}]}`: false,
+			`{"patterns":[{"not":"a"}]}`:                                   false, `{"patterns":[{"in":"","not":"a"}]}`: false, `{"patterns":["a"]}`: false,
+			`{"style":""}`: false, `{"style":"any"}`: false, `{"style":["make"]}`: false,
+			`{"tabWidth":4}`: takes("tabWidth"), `{"deny":["a"]}`: takes("deny"), `{"functions":["a.B"]}`: takes("functions"),
 			`{"packages":"log"}`: false, `{"packages":[1]}`: false, `{"packages":{"log":1}}`: false,
 			`{"allow":2}`: false, `{"allow":[2,"a"]}`: false, `{"allow":[-2]}`: false, `{"allow":[{}]}`: false, `{"keepScope":1}`: false,
+			`{"tabWidth":0}`: false, `{"deny":"a"}`: false, `{"functions":{}}`: false,
 			`"loud"`: false, `true`: false, `0`: false, `{"use":true}`: false, `{"max":0}`: false, `{"pattern":""}`: false,
 		} {
 			for _, src := range []string{

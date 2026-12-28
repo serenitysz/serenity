@@ -245,11 +245,11 @@ func TestUseErrorStringFormat_KeepsAcronymsAndEscapes(t *testing.T) {
 	report := lintFile(t, src, warn("use-error-string-format"), Options{})
 
 	want := []string{
-		`error message "HTTP request failed." in function "A" should not end with punctuation`,
-		`error message "Line one\nline two." in function "B" should start with a lowercase letter and should not end with punctuation`,
-		`error message "Raw string." in function "C" should start with a lowercase letter and should not end with punctuation`,
-		`error message "Ação falhou!" in function "E" should start with a lowercase letter and should not end with punctuation`,
-		`error message "." in function "F" should not end with punctuation`,
+		`error message "HTTP request failed." in function "A" should not end with punctuation or a newline`,
+		`error message "Line one\nline two." in function "B" should start with a lowercase letter and should not end with punctuation or a newline`,
+		`error message "Raw string." in function "C" should start with a lowercase letter and should not end with punctuation or a newline`,
+		`error message "Ação falhou!" in function "E" should start with a lowercase letter and should not end with punctuation or a newline`,
+		`error message "." in function "F" should not end with punctuation or a newline`,
 		`error message "Bad thing" in function "G" should start with a lowercase letter`,
 	}
 

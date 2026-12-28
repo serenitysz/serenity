@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,9 +15,11 @@ import (
 //
 //   - json is the key, and doc says what it is for.
 //   - enum lists the values that a string can have.
-//   - check is glob, regexp or import, for strings that must be one, or number for a list of these.
+//   - check is glob, regexp, import or call, for strings that must be one, text for those that cannot be
+//     empty, or number for a list of these.
 //   - min is the lowest value of a number.
-//   - required is on the keys that an object does nothing without.
+//   - required is on the keys that an object does nothing without: true, or one for keys of which one is
+//     enough.
 //
 // The tags of a list are about each of its items.
 type Config struct {
@@ -93,19 +94,25 @@ func (Off) MarshalJSON() ([]byte, error) { return []byte("false"), nil }
 // says which of the others, and what they are for. Without Fix, each fix is what the rule says. A rule
 // that has no fix takes it too, and it changes nothing.
 type RuleConfig struct {
-	Off       Off      `json:"use,omitempty" doc:"Set it to false to turn the rule off and keep its settings."`
-	Severity  string   `json:"severity,omitempty" enum:"error,warn,info,off" doc:"How serious an issue is. \"off\" turns the rule off."`
-	Max       *uint16  `json:"max,omitempty" min:"1"`
-	Min       *uint16  `json:"min,omitempty" min:"1"`
-	Pattern   string   `json:"pattern,omitempty" check:"regexp"`
-	Packages  Imports  `json:"packages,omitempty" check:"import"`
-	Allow     []any    `json:"allow,omitempty"` // numbers, as float64, or strings
-	AllowIn   []string `json:"allowIn,omitempty" check:"regexp"`
-	Skip      []string `json:"skip,omitempty"`
-	Words     []string `json:"words,omitempty"`
-	Kinds     []string `json:"kinds,omitempty"`
-	KeepScope *bool    `json:"keepScope,omitempty"`
-	Fix       string   `json:"fix,omitempty" enum:"none,safe,unsafe" doc:"What applies the fixes of the rule: \"safe\" means --write, \"unsafe\" means --write --unsafe, and \"none\" means nothing."`
+	Off        Off           `json:"use,omitempty" doc:"Set it to false to turn the rule off and keep its settings."`
+	Severity   string        `json:"severity,omitempty" enum:"error,warn,info,off" doc:"How serious an issue is. \"off\" turns the rule off."`
+	Max        *uint16       `json:"max,omitempty" min:"1"`
+	Min        *uint16       `json:"min,omitempty" min:"1"`
+	TabWidth   *uint16       `json:"tabWidth,omitempty" min:"1"`
+	Pattern    string        `json:"pattern,omitempty" check:"regexp"`
+	Patterns   []TextPattern `json:"patterns,omitempty"`
+	Deny       []string      `json:"deny,omitempty" check:"regexp"`
+	Packages   Imports       `json:"packages,omitempty" check:"import"`
+	Allow      []any         `json:"allow,omitempty"` // numbers, as float64, or strings
+	AllowIn    []string      `json:"allowIn,omitempty" check:"regexp"`
+	Functions  []string      `json:"functions,omitempty"`
+	Skip       []string      `json:"skip,omitempty"`
+	Words      []string      `json:"words,omitempty"`
+	Characters []string      `json:"characters,omitempty" check:"text"`
+	Kinds      []string      `json:"kinds,omitempty"`
+	KeepScope  *bool         `json:"keepScope,omitempty"`
+	Style      string        `json:"style,omitempty"`
+	Fix        string        `json:"fix,omitempty" enum:"none,safe,unsafe" doc:"What applies the fixes of the rule: \"safe\" means --write, \"unsafe\" means --write --unsafe, and \"none\" means nothing."`
 }
 
 // Strings returns the strings of a list that can also have numbers.
@@ -119,12 +126,31 @@ func Strings(list []any) (all []string) {
 	return all
 }
 
-// Imports has import paths, each with a message or "". One that ends in Below stands for a package
-// and for those below it.
-type Imports map[string]string
+// TextPattern says what the texts that some functions get look like.
+type TextPattern struct {
+	In      string `json:"in" check:"call" required:"true" doc:"The functions that get the text, with commas between them: \"errors.New, fmt.Errorf\". The text is their first argument. \"slog.Log[2]\" is about the third one, and \"mail.Send[0].Subject\" about a field of a struct."`
+	Pattern string `json:"pattern,omitempty" check:"regexp" required:"one" doc:"A regular expression that the text has to match."`
+	Not     string `json:"not,omitempty" check:"regexp" required:"one" doc:"A regular expression that the text must not match."`
+	Message string `json:"message,omitempty" doc:"What to say of a text that is not as it should be."`
+}
 
-// Below is what go takes for a package and those below it: log/... has log and log/slog.
-const Below = "/..."
+// String returns the pattern as a line shows it, such as fmt.Errorf ^[^A-Z].
+func (p TextPattern) String() string {
+	all := p.In
+
+	if p.Pattern != "" {
+		all += " " + p.Pattern
+	}
+
+	if p.Not != "" {
+		all += " not " + p.Not
+	}
+
+	return all
+}
+
+// Imports has patterns of import paths, each with a message or "". ClosestImport says what they stand for.
+type Imports map[string]string
 
 // MarshalJSON writes a list, which is what most configs have, when no package has a message.
 func (i Imports) MarshalJSON() ([]byte, error) {
@@ -135,16 +161,6 @@ func (i Imports) MarshalJSON() ([]byte, error) {
 	}
 
 	return json.Marshal(slices.Sorted(maps.Keys(i)))
-}
-
-// ValidateImport reports what is wrong with a path of Imports.
-func ValidateImport(importPath string) error {
-	name := strings.TrimSuffix(importPath, Below)
-	if name == "" || name != path.Clean(name) || strings.Contains(name, "...") || strings.ContainsAny(name, "*! ") {
-		return fmt.Errorf("%q is not an import path: write log for one package, and log/... for those below it too", importPath)
-	}
-
-	return nil
 }
 
 // SeverityOff is the severity that a config turns a rule off with. No RuleConfig has it: reading
@@ -238,13 +254,21 @@ func (s RuleSet) With(over RuleSet) RuleSet {
 		rule.Fix = cmp.Or(set.Fix, rule.Fix)
 		rule.Max = cmp.Or(set.Max, rule.Max)
 		rule.Min = cmp.Or(set.Min, rule.Min)
+		rule.TabWidth = cmp.Or(set.TabWidth, rule.TabWidth)
 		rule.Pattern = cmp.Or(set.Pattern, rule.Pattern)
+		rule.Deny = orList(set.Deny, rule.Deny)
 		rule.Allow = orList(set.Allow, rule.Allow)
 		rule.AllowIn = orList(set.AllowIn, rule.AllowIn)
 		rule.Skip = orList(set.Skip, rule.Skip)
+		rule.AllowIn = orList(set.AllowIn, rule.AllowIn)
+		rule.Functions = orList(set.Functions, rule.Functions)
+		rule.Skip = orList(set.Skip, rule.Skip)
 		rule.Words = orList(set.Words, rule.Words)
+		rule.Characters = orList(set.Characters, rule.Characters)
+		rule.Patterns = orList(set.Patterns, rule.Patterns)
 		rule.Kinds = orList(set.Kinds, rule.Kinds)
 		rule.KeepScope = cmp.Or(set.KeepScope, rule.KeepScope)
+		rule.Style = cmp.Or(set.Style, rule.Style)
 
 		if set.Packages != nil {
 			rule.Packages = set.Packages

@@ -40,6 +40,10 @@ func TestRegistry(t *testing.T) {
 			t.Errorf("%s is in the preset %q", rule.Name, rule.Preset)
 		}
 
+		if rule.Preset == "" && len(rule.Settings) == 0 {
+			t.Errorf("%s is in no preset, and has no setting that a config can choose", rule.Name)
+		}
+
 		if (rule.Unsafe != "") != (rule.Fixes&IssueUnsafeFixableFlag != 0) {
 			t.Errorf("%s has the fixes %b, unsafe because %q", rule.Name, rule.Fixes, rule.Unsafe)
 		}

@@ -171,17 +171,25 @@ func strictest(a, b rules.RuleConfig) rules.RuleConfig {
 
 	a.Pattern = cmp.Or(a.Pattern, b.Pattern)
 
-	if a.Packages != nil {
-		packages := maps.Clone(b.Packages)
-		for path, message := range a.Packages {
-			packages[path] = cmp.Or(message, packages[path])
-		}
-
-		a.Packages = packages
+	if a.TabWidth == nil || b.TabWidth != nil && *b.TabWidth > *a.TabWidth { // without one, it is 1
+		a.TabWidth = b.TabWidth
 	}
 
-	a.Allow, a.AllowIn, a.Skip = both(a.Allow, b.Allow), both(a.AllowIn, b.AllowIn), both(a.Skip, b.Skip)
-	a.Words = slices.Compact(slices.Sorted(slices.Values(slices.Concat(a.Words, b.Words))))
+	if a.Packages != nil {
+		a.Packages, a.Allow = strictestImports(&a, &b)
+	} else {
+		a.Allow = both(a.Allow, b.Allow)
+	}
+
+	a.AllowIn, a.Skip = both(a.AllowIn, b.AllowIn), both(a.Skip, b.Skip)
+	a.Words, a.Characters = either(a.Words, b.Words), either(a.Characters, b.Characters)
+	a.Functions, a.Deny = either(a.Functions, b.Functions), either(a.Deny, b.Deny)
+
+	for _, pattern := range b.Patterns {
+		if !slices.Contains(a.Patterns, pattern) {
+			a.Patterns = append(slices.Clip(a.Patterns), pattern)
+		}
+	}
 
 	ofA, ofB := a.Kinds, b.Kinds
 	a.Kinds = kinds(func(kind string) bool {
@@ -204,6 +212,38 @@ func both[T comparable](a, b []T) (all []T) {
 	}
 
 	return all
+}
+
+// either returns what is in one of two lists, in order.
+func either(a, b []string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(a, b))))
+}
+
+// strictestImports returns what a or b blocks, and what one of them allows and the other one does not block.
+func strictestImports(a, b *rules.RuleConfig) (blocked rules.Imports, allow []any) {
+	blocked = maps.Clone(b.Packages)
+	for path, message := range a.Packages {
+		blocked[path] = cmp.Or(message, blocked[path])
+	}
+
+	for _, path := range slices.Concat(a.Allow, b.Allow) {
+		if one := anyOf(text(path)); !blocks(a, one) && !blocks(b, one) && !slices.Contains(allow, path) {
+			allow = append(allow, path)
+		}
+	}
+
+	return blocked, allow
+}
+
+// anyOf returns the path of a package that a pattern has, and that no longer pattern would have.
+func anyOf(pattern string) string { return strings.ReplaceAll(pattern, rules.AnyImport, "?") }
+
+// blocks reports whether some settings block the package at a path.
+func blocks(set *rules.RuleConfig, path string) bool {
+	patterns := slices.AppendSeq(rules.Strings(set.Allow), maps.Keys(set.Packages))
+	_, is := set.Packages[rules.ClosestImport(patterns, path)]
+
+	return is
 }
 
 // has reports whether a list of kinds has one. Without a list, it is about the usual ones.

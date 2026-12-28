@@ -32,10 +32,13 @@ type UserID int`,
 		ID:       UseImportAliasPatternID,
 		Name:     "use-import-alias-pattern",
 		Summary:  "Use import aliases that match a pattern.",
-		Message:  "import alias %1[ for package %2] does not match the configured naming rule",
+		Message:  "import alias %1[ for package %2] {does not match|is denied by} the configured naming rule",
 		Preset:   Strict,
 		Defaults: RuleConfig{Pattern: "^[a-z][a-z0-9]*$"},
-		Settings: []Setting{{Key: "pattern", Summary: "The regular expression that each alias must match."}},
+		Settings: []Setting{
+			{Key: "pattern", Summary: "The regular expression that each alias must match."},
+			{Key: "deny", Example: `["^v[0-9]+$"]`, Summary: "Regular expressions that no alias can match."},
+		},
 		Wrong: `
 import apiClient "example.com/api/client"`,
 		Right: `
@@ -311,5 +314,21 @@ package user_store`,
 		Right: `
 package userstore`,
 		Same: []string{"revive package-naming", "staticcheck ST1003"},
+	},
+	{
+		ID:      NoRestrictedCharactersID,
+		Name:    "no-restricted-characters",
+		Summary: "Write names without the characters that your team agreed to avoid.",
+		Message: "name %1 has %2, which is not allowed; use another name",
+		Settings: []Setting{{
+			Key: "characters", Example: `["ß", "é"]`,
+			Summary: "The characters that no name can have. A text of several is for names with all of them in a row.",
+		}},
+		With: `{ "characters": ["ß"] }`,
+		Wrong: `
+const straße = "Main Street"`,
+		Right: `
+const street = "Main Street"`,
+		Same: []string{"revive banned-characters"},
 	},
 }

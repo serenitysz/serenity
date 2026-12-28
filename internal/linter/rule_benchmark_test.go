@@ -204,7 +204,7 @@ type Store%[1]d struct {
 func (s *Store%[1]d) Load(ctx context.Context, path string) ([]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read %%s: %%w", path, err)
+		return nil, fmt.Errorf("read %%s for %%s: %%w", path, s.Name, err)
 	}
 
 	var kept []string

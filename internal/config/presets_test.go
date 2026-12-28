@@ -144,7 +144,7 @@ func TestRulesOnTopOfThePreset(t *testing.T) {
 		"no-empty-structs":          {Off: true, Severity: "warn", Fix: "none"},
 		"max-params":                {Severity: "warn", Max: new(uint16(9))},
 		"max-func-lines":            {Severity: "warn", Max: new(uint16(60))},
-		"max-line-length":           {Severity: "info", Max: new(uint16(80))},
+		"max-line-length":           {Severity: "info", Max: new(uint16(80)), TabWidth: new(uint16(1))},
 		"no-defer-in-loop":          {Severity: "error"},
 		"no-bare-returns":           {Severity: "info"},
 		"use-slice-capacity":        {Severity: "warn", Fix: "none"},

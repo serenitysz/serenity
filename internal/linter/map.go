@@ -58,7 +58,7 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 
 	switch id {
 	case rules.UseErrorStringFormatID:
-		on(&a.ReturnStmt, errs.UseErrorStringFormat)
+		on(&a.CallExpr, errs.UseErrorStringFormat(set.Functions))
 	case rules.NoUnwrappedErrorsID:
 		on(&a.ReturnStmt, errs.NoUnwrappedErrors)
 	case rules.UseErrorLastID:
@@ -72,23 +72,33 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 	case rules.NoBlankImportsID:
 		on(&a.ImportSpec, imports.NoBlankImports)
 	case rules.NoDotImportsID:
-		on(&a.ImportSpec, imports.NoDotImports)
+		on(&a.ImportSpec, imports.NoDotImports(rules.Strings(set.Allow)))
 	case rules.NoRestrictedImportsID:
-		on(&a.ImportSpec, imports.NoRestrictedImports(set.Packages))
+		on(&a.ImportSpec, imports.NoRestrictedImports(set.Packages, rules.Strings(set.Allow)))
 	case rules.NoRedundantImportAliasID:
 		on(&a.ImportSpec, imports.NoRedundantImportAlias)
+	case rules.NoDuplicateImportsID:
+		on(&a.ImportSpec, imports.NoDuplicateImports)
 	case rules.NoUnexportedReturnsID:
 		on(&a.FuncDecl, bestpractices.NoUnexportedReturns)
 	case rules.NoUnusedParamsID:
 		on(&a.Unused, bestpractices.NoUnusedParams(rules.Strings(set.Allow)))
+	case rules.NoUnusedReceiversID:
+		on(&a.Unused, bestpractices.NoUnusedReceivers(rules.Strings(set.Allow)))
+	case rules.NoFlagParamsID:
+		on(&a.FuncDecl, bestpractices.NoFlagParams)
+	case rules.NoParamReassignID:
+		on(&a.AssignStmt, bestpractices.NoParamReassign)
+	case rules.UseStringPatternsID:
+		on(&a.CallExpr, bestpractices.UseStringPatterns(set.Patterns))
 	case rules.NoDeferInLoopID:
 		on(&a.DeferStmt, bestpractices.NoDeferInLoop)
 	case rules.UseContextFirstID:
-		on(&a.FuncDecl, bestpractices.UseContextFirst)
+		on(&a.FuncDecl, bestpractices.UseContextFirst(rules.Strings(set.Allow)))
 	case rules.NoBareReturnsID:
 		on(&a.ReturnStmt, bestpractices.NoBareReturns(limit))
 	case rules.NoMagicNumbersID:
-		on(&a.BasicLit, bestpractices.NoMagicNumbers(set.Allow))
+		on(&a.BasicLit, bestpractices.NoMagicNumbers(set.Allow, rules.CompilePatterns(set.AllowIn)))
 	case rules.NoRepeatedStringsID:
 		on(&a.BasicLit, bestpractices.CollectStrings)
 		on(&a.FileEnd, bestpractices.NoRepeatedStrings(limit, set.Allow, set.AllowIn))
@@ -177,15 +187,16 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.File, complexity.MaxExportedStructs(limit))
 	case rules.MaxFileLinesID:
 		on(&a.File, complexity.MaxFileLines(limit, set.Skip))
-		a.comments = a.comments || slices.Contains(set.Skip, complexity.SkipComments)
+		a.comments = a.comments || slices.Contains(set.Skip, complexity.Comments)
 	case rules.UseWaitgroupGoID:
 		on(&a.CallExpr, concurrency.UseWaitgroupGo)
 	case rules.MaxFuncLinesID:
-		on(&a.FuncDecl, complexity.MaxFuncLines(limit))
+		on(&a.FuncDecl, complexity.MaxFuncLines(limit, set.Skip))
+		a.comments = a.comments || slices.Contains(set.Skip, complexity.Comments)
 	case rules.MaxFuncStatementsID:
 		count(complexity.MaxFuncStatements(limit), complexity.CountStatements, &a.BlockStmt, &a.CaseClause, &a.CommClause)
 	case rules.MaxLineLengthID:
-		on(&a.File, complexity.MaxLineLength(limit))
+		on(&a.File, complexity.MaxLineLength(limit, int(*set.TabWidth), rules.CompilePatterns(rules.Strings(set.Allow))))
 	case rules.MaxNestingID:
 		each(complexity.MaxNesting(limit), control...)
 	case rules.MaxResultsID:
@@ -224,7 +235,29 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 	case rules.UseExportedNamePatternID:
 		on(&a.Name, naming.UseExportedNamePattern(set.Pattern))
 	case rules.UseImportAliasPatternID:
-		on(&a.ImportSpec, naming.UseImportAliasPattern(set.Pattern))
+		on(&a.ImportSpec, naming.UseImportAliasPattern(set.Pattern, rules.CompilePatterns(set.Deny)))
+	case rules.NoRestrictedCharactersID:
+		check := naming.NoRestrictedCharacters(set.Characters)
+		on(&a.File, check)
+		on(&a.Name, check)
+	case rules.NoPaddedBlocksID:
+		on(&a.BlockStmt, style.NoPaddedBlocks)
+	case rules.NoMultilineIfInitID:
+		on(&a.IfStmt, style.NoMultilineIfInit)
+	case rules.NoNestedStructsID:
+		on(&a.StructType, style.NoNestedStructs)
+	case rules.UseMapStyleID:
+		check := style.UseMapStyle(set.Style)
+		on(&a.CompositeLit, check)
+		on(&a.CallExpr, check)
+	case rules.UseSliceStyleID:
+		check := style.UseSliceStyle(set.Style)
+		on(&a.CompositeLit, check)
+		on(&a.CallExpr, check)
+	case rules.UseParamTypeStyleID:
+		on(&a.FuncType, style.UseParamTypeStyle(set.Style))
+	case rules.UseResultTypeStyleID:
+		on(&a.FuncType, style.UseResultTypeStyle(set.Style))
 	case rules.NoConfusingNamesID:
 		on(&a.FuncDecl, naming.NoConfusingNames)
 		on(&a.StructType, naming.NoConfusingNames)
