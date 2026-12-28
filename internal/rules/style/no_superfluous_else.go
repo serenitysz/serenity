@@ -135,9 +135,13 @@ func (c *chain) isDeclared(name *ast.Ident) bool {
 		return d != nil
 	}
 
-	switch stack[at].(type) {
+	switch n := stack[at].(type) {
 	case *ast.FuncDecl, *ast.FuncLit:
 		return at == c.list-1
+	case *ast.TypeSwitchStmt:
+		// Each case has the v of switch v := x.(type).
+		assign, ok := n.Assign.(*ast.AssignStmt)
+		return at == c.list-rules.Grandparent && ok && scope.IsNamed(assign.Lhs[0], name.Name)
 	}
 
 	return false

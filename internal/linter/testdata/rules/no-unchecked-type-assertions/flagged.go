@@ -33,4 +33,36 @@ func more(v any, list []any) {
 	if _, ok := v.(int); !ok {
 		println(v.(string)) // want `this panics when the value is not of type string; use v, ok := x.(T)`
 	}
+
+	if _, ok := v.(int); !ok {
+		println(v.(int)) // want `this panics when the value is not of type int; use v, ok := x.(T)`
+	}
+
+	if _, ok := v.(int); ok {
+		println("yes")
+	} else {
+		println(v.(int)) // want `this panics when the value is not of type int; use v, ok := x.(T)`
+	}
+}
+
+// Nothing says that these hold.
+func goesOn(v, w any) {
+	if _, ok := v.(int); !ok {
+		println("not an int")
+	}
+
+	println(v.(int)) // want `this panics when the value is not of type int; use v, ok := x.(T)`
+
+	if n, ok := w.(int); ok && n > 1 {
+		return
+	}
+
+	println(w.(int)) // want `this panics when the value is not of type int; use v, ok := x.(T)`
+
+	_, isBool := v.(bool)
+	if _, ok := w.(bool); !ok {
+		return
+	}
+
+	println(isBool, v.(bool)) // want `this panics when the value is not of type bool; use v, ok := x.(T)`
 }

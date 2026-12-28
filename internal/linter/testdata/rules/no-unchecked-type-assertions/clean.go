@@ -1,5 +1,7 @@
 package sample
 
+import "testing"
+
 func checked(v any, ch chan any) int {
 	n, ok := v.(int)
 	if !ok {
@@ -27,6 +29,16 @@ func checked(v any, ch chan any) int {
 		println(v.(int))
 	}
 
+	if _, ok := v.(int); !ok {
+		println("no")
+	} else {
+		println(v.(int))
+	}
+
+	if _, ok := v.(int); !ok || v.(int) > 1 {
+		println("no, or a big one")
+	}
+
 	if p, _ := v.(*int); p != nil {
 		println(p)
 	}
@@ -36,4 +48,30 @@ func checked(v any, ch chan any) int {
 	}
 
 	return n
+}
+
+// The code leaves when the assertion does not hold.
+func left(t *testing.T, v any, list []any) string {
+	if _, ok := v.(int); !ok {
+		return ""
+	}
+
+	for _, item := range list {
+		if _, ok := item.(string); !ok {
+			continue
+		}
+
+		println(item.(string), v.(int))
+	}
+
+	_, ok := list[0].(bool)
+	if !ok {
+		t.Fatal("not a bool")
+	}
+
+	if list[0].(bool) {
+		return "yes"
+	}
+
+	return "no"
 }

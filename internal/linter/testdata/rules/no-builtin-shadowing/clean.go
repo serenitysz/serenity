@@ -30,3 +30,14 @@ len:
 }
 
 func max2(n int) int { return n }
+
+// Without a body, a name hides nothing.
+type grower func(cap int) (new int)
+
+type growing interface {
+	Grow(cap, len int) (new int)
+}
+
+func grow(cap int) (new int)
+
+func with(grow func(cap int) (new int)) {}

@@ -34,3 +34,6 @@ func use(func_ func()) {
 
 //export serenity_open
 func serenity_open() {}
+
+//export Serenity_close
+func Serenity_close() {}

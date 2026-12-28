@@ -63,3 +63,16 @@ end:
 		goto end
 	}
 }
+
+// Each case has the name of a type switch.
+func switched(x any) {
+	switch v := x.(type) {
+	case int:
+		if v > 9 {
+			return
+		} else { // want `the if block ends with a return, so drop this else and outdent its code`
+			v := v + 1
+			println(v)
+		}
+	}
+}

@@ -26,3 +26,9 @@ func hidden() client { return client{} }
 func (c client) Copy() client { return c }
 
 func Nothing() {}
+
+type reader = io.Reader
+
+type readers = map[string]*reader
+
+func Open() (*reader, readers) { return nil, nil }

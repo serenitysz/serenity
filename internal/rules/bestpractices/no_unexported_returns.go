@@ -4,6 +4,7 @@ import (
 	"go/ast"
 
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/rules/scope"
 )
 
 // NoUnexportedReturns reports an exported function that returns a type which its callers cannot name.
@@ -15,7 +16,7 @@ func NoUnexportedReturns(runner *rules.Runner, node ast.Node) {
 	}
 
 	for _, result := range fn.Type.Results.List {
-		if typ := unexported(result.Type); typ != nil && !isTypeParam(fn, typ.Name) {
+		if typ := unexported(result.Type); typ != nil && !isTypeParam(fn, typ.Name) && !hasOtherName(runner, typ) {
 			runner.Report(result.Type.Pos(), rules.Issue{ArgStr1: rules.PackContext2(fn.Name.Name, typ.Name)})
 			return
 		}
@@ -51,6 +52,26 @@ func unexported(typ ast.Expr) *ast.Ident {
 	}
 
 	return nil
+}
+
+// hasOtherName reports whether a type is only another name for one that callers can name.
+func hasOtherName(runner *rules.Runner, typ *ast.Ident) bool {
+	const enough = 8 // more is a circle, which does not compile
+
+	types := scope.Types{Runner: runner}
+
+	for range enough {
+		spec := types.Spec(typ.Name)
+		if spec == nil || !spec.Assign.IsValid() {
+			return false
+		}
+
+		if typ = unexported(spec.Type); typ == nil {
+			return true
+		}
+	}
+
+	return false
 }
 
 // isTypeParam reports whether name stands for any type in a function, or in the type that it is a method

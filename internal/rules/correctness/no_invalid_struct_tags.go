@@ -72,7 +72,7 @@ func checkTags(runner *rules.Runner, n *ast.StructType, allow []string) {
 
 			if _, again := reflect.StructTag(rest).Lookup(key); again {
 				kind = repeatedKey
-			} else if name := nameFor(key, pair.value); name.name != "" && kind != unexportedField {
+			} else if name := nameFor(field, pair); name.name != "" && kind != unexportedField {
 				if kind == 0 && (slices.Contains(names, name) || len(field.Names) > 1) {
 					kind, text = repeatedName, name.name
 				}
@@ -201,21 +201,24 @@ func optionsOf(key string) string {
 }
 
 // nameFor returns the name that a tag gives a field, when no other field can have the same one.
-func nameFor(key, value string) tagName {
-	name, options, _ := strings.Cut(value, ",")
+func nameFor(field *ast.Field, pair tagPair) tagName {
+	key := pair.key
+	name, options, _ := strings.Cut(pair.value, ",")
 
 	switch key {
 	case "bson", "cbor", "codec", "json", "spanner", "toml", "yaml":
 	case "xml":
-		// An attribute can have the name of an element.
+		// An attribute can have the name of an element, and XMLName has that of the struct itself.
 		if strings.Contains(options, "attr") {
 			key = "xml attr"
+		} else if len(field.Names) > 0 && field.Names[0].Name == "XMLName" {
+			return tagName{}
 		}
 	default:
 		return tagName{}
 	}
 
-	if value == "-" {
+	if pair.value == "-" {
 		name = "" // it is left out
 	}
 

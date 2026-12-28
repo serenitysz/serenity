@@ -10,6 +10,7 @@ var (
 	zeros    = time.Date(2026, 0, 0, 0, 0, 0, 0, time.UTC)                // want `there is no month 0, so time.Date gives another date` `there is no day 0, so time.Date gives another date`
 	both     = time.Date(2026, 14, 30, 0, 0, 0, 0, time.UTC)              // want `there is no month 14, so time.Date gives another date`
 	negative = time.Date(2026, 1, -1, 0, 0, 0, 0, time.UTC)               // want `there is no day -1 in January, so time.Date gives another date`
+	december = time.Date(2026, time.December, 0, 0, 0, 0, 0, time.UTC)    // want `there is no day 0 in December, so time.Date gives another date`
 	nowhere  = time.Date(2026, 1, 1, 0, 0, 0, 0, nil)                     // want `time.Date panics when the location is nil; use time.UTC or time.Local`
 )
 

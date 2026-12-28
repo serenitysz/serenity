@@ -112,3 +112,48 @@ func named() (err error) {
 
 	return nil
 }
+
+// A loop over a channel ends when somebody closes it.
+func closed(n int) (err error) {
+	done, all := make(chan int), results()
+
+	go func() {
+		defer close(done)
+
+		_, err = fetch()
+	}()
+
+	switch n {
+	case 0:
+		for range done {
+		}
+	case 1:
+		for n := range done {
+			println(n)
+		}
+	default:
+		for range all.done {
+		}
+	}
+
+	return err
+}
+
+func forever() (err error) {
+	go func() {
+		_, err = fetch()
+	}()
+
+	select {}
+}
+
+func helper(done chan int) (err error) {
+	go func() {
+		_, err = fetch()
+		close(done)
+	}()
+
+	waitFor(done)
+
+	return err
+}

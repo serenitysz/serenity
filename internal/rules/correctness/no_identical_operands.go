@@ -76,8 +76,8 @@ func mayBeFloat(runner *rules.Runner, x ast.Expr) bool {
 
 	switch types.Underlying(types.Of(runner.Stack, x)).(type) {
 	case nil:
-		_, isName := x.(*ast.Ident)
-		return isName
+		_, isCall := x.(*ast.CallExpr) // a pure one is nearly always about a text
+		return !isCall
 	case *ast.Ident, *ast.SelectorExpr: // a type parameter, or a type of another package
 		return true
 	default:

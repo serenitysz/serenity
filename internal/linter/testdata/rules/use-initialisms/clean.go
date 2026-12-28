@@ -40,3 +40,9 @@ const (
 func urls(ids []int) {}
 
 func parseURLs(apis []string) {}
+
+//export getUserId
+func getUserId() {}
+
+//export GetUserId
+func GetUserId() {}

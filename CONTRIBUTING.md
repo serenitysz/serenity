@@ -40,7 +40,7 @@ go run .
   - fast (no unnecessary allocations)
   - well-scoped
 
-- The name says what the rule wants: `no-` forbids something, `use-` asks for it and `max-` limits it.
+- The name says what the rule wants: `no-` forbids something, `use-` asks for it, and `max-` and `min-` limit it.
 
 A new rule needs:
 

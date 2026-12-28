@@ -72,8 +72,7 @@ func isChosen(runner *rules.Runner, name string) bool {
 		return false
 	case *ast.FuncDecl:
 		// A function for C code has a name for C.
-		return !isTestEntryPoint(runner, name) &&
-			(ast.IsExported(name) || !bytes.Contains(runner.Src, []byte("//export "+name+"\n")))
+		return !isTestEntryPoint(runner, name) && !bytes.Contains(runner.Src, []byte("//export "+name+"\n"))
 	case *ast.Field:
 		_, isMethod := runner.Ancestor(fieldOwner).(*ast.InterfaceType)
 		return !isMethod

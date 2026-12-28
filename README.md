@@ -820,9 +820,9 @@ config error: 3 problems in the config file
 
 <p>
   The names are the same in the config, in the output and in suppression comments.
-  <code>no-</code> forbids something, <code>use-</code> asks for it and
-  <code>max-</code> limits it. <code>serenity explain &lt;rule&gt;</code> shows wrong and
-  right code for each one.
+  <code>no-</code> forbids something, <code>use-</code> asks for it, and
+  <code>max-</code> and <code>min-</code> limit it.
+  <code>serenity explain &lt;rule&gt;</code> shows wrong and right code for each one.
 </p>
 
 <!-- rules: go test ./internal/rules -update writes this table -->
