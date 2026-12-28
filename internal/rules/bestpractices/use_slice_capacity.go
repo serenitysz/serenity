@@ -7,35 +7,10 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// UseSliceCapacityRule finds a slice that starts empty and grows by append once per
+// UseSliceCapacity finds a slice that starts empty and grows by append once per
 // iteration of a range loop over something whose length is known before the loop: giving it
 // that length as capacity replaces the repeated reallocations with one allocation.
-type UseSliceCapacityRule struct {
-	Severity rules.Severity
-}
-
-func (u *UseSliceCapacityRule) Name() string {
-	return "use-slice-capacity"
-}
-
-func (u *UseSliceCapacityRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.BlockStmt)(nil)}
-}
-
-// emptySlice is a statement that creates an empty slice with no capacity.
-type emptySlice struct {
-	name string
-	// make is the make([]T, 0) call to extend; lit is the []T{} to replace. Both nil for
-	// var x []T, which starts nil: preallocating makes it non-nil, so that fix is unsafe.
-	make *ast.CallExpr
-	lit  *ast.CompositeLit
-	typ  *ast.ArrayType
-	decl *ast.DeclStmt
-	// over names what the loop ranges over.
-	over string
-}
-
-func (u *UseSliceCapacityRule) Run(runner *rules.Runner, node ast.Node) {
+func UseSliceCapacity(runner *rules.Runner, node ast.Node) {
 	block := node.(*ast.BlockStmt)
 
 	// Only a statement before a range loop matters, and most blocks have no such loop.
@@ -46,10 +21,6 @@ func (u *UseSliceCapacityRule) Run(runner *rules.Runner, node ast.Node) {
 
 	for i := 0; i < end; i++ {
 		stmt := block.List[i]
-
-		if runner.Stopped() {
-			return
-		}
 
 		slice, ok := emptySliceDecl(stmt)
 		if !ok {
@@ -74,16 +45,25 @@ func (u *UseSliceCapacityRule) Run(runner *rules.Runner, node ast.Node) {
 		}
 
 		slice.over = over.Name
-		u.report(runner, stmt.Pos(), slice)
+		reportCapacity(runner, stmt.Pos(), slice)
 	}
 }
 
-func (u *UseSliceCapacityRule) report(runner *rules.Runner, pos token.Pos, slice emptySlice) {
-	issue := rules.Issue{
-		ArgStr1:  rules.PackContext2(slice.name, rules.CurrentFunctionName(runner)),
-		ID:       rules.UseSliceCapacityID,
-		Severity: u.Severity,
-	}
+// emptySlice is a statement that creates an empty slice with no capacity.
+type emptySlice struct {
+	name string
+	// make is the make([]T, 0) call to extend; lit is the []T{} to replace. Both nil for
+	// var x []T, which starts nil: preallocating makes it non-nil, so that fix is unsafe.
+	make *ast.CallExpr
+	lit  *ast.CompositeLit
+	typ  *ast.ArrayType
+	decl *ast.DeclStmt
+	// over names what the loop ranges over.
+	over string
+}
+
+func reportCapacity(runner *rules.Runner, pos token.Pos, slice emptySlice) {
+	issue := rules.Issue{ArgStr1: rules.PackContext2(slice.name, rules.CurrentFunctionName(runner))}
 	capacity := ", len(" + slice.over + ")"
 
 	switch {

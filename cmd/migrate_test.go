@@ -13,7 +13,7 @@ import (
 
 func TestMigrate(t *testing.T) {
 	const (
-		reviveTOML  = "[rule.dot-imports]\n[rule.exported]\n"
+		reviveTOML  = "[rule.dot-imports]\n[rule.unhandled-error]\n"
 		golangciYML = "version: \"2\"\nlinters: { default: none, enable: [nakedret, wrapcheck] }\n"
 	)
 

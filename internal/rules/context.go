@@ -84,3 +84,29 @@ func AssignmentTargetName(parent ast.Node, value ast.Expr) string {
 
 	return ""
 }
+
+// ReceiverType returns the name of the type that a method is of, or "" for a function.
+func ReceiverType(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 {
+		return ""
+	}
+
+	typ := fn.Recv.List[0].Type
+
+	for {
+		switch t := typ.(type) {
+		case *ast.Ident:
+			return t.Name
+		case *ast.StarExpr:
+			typ = t.X
+		case *ast.ParenExpr:
+			typ = t.X
+		case *ast.IndexExpr:
+			typ = t.X
+		case *ast.IndexListExpr:
+			typ = t.X
+		default:
+			return ""
+		}
+	}
+}

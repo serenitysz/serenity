@@ -6,27 +6,9 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type NoDeferInLoopRule struct {
-	Severity rules.Severity
-}
-
-func (d *NoDeferInLoopRule) Name() string {
-	return "no-defer-in-loop"
-}
-
-func (d *NoDeferInLoopRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.DeferStmt)(nil)}
-}
-
-func (d *NoDeferInLoopRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.LoopDepth == 0 || runner.Stopped() || leavesLoops(runner) {
-		return
+// NoDeferInLoop reports a defer in a loop that can run it more than once.
+func NoDeferInLoop(runner *rules.Runner, node ast.Node) {
+	if runner.LoopDepth > 0 && !leavesLoops(runner) {
+		runner.Report(node.Pos(), rules.Issue{ArgStr1: rules.CurrentFunctionName(runner)})
 	}
-
-	stmt := node.(*ast.DeferStmt)
-	runner.Report(stmt.Pos(), rules.Issue{
-		Severity: d.Severity,
-		ID:       rules.NoDeferInLoopID,
-		ArgStr1:  rules.CurrentFunctionName(runner),
-	})
 }

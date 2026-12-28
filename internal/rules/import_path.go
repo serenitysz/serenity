@@ -25,3 +25,15 @@ func ImportPath(spec *ast.ImportSpec) string {
 
 	return path
 }
+
+// ImportName returns the name that a file has for what it imports: the one that it says, or the end of
+// the path.
+func ImportName(spec *ast.ImportSpec) string {
+	if spec.Name != nil {
+		return spec.Name.Name
+	}
+
+	path := ImportPath(spec)
+
+	return path[strings.LastIndexByte(path, '/')+1:]
+}

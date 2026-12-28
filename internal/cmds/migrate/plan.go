@@ -84,25 +84,40 @@ func newItem(from, severity string) item {
 	return item{from: from, set: rules.RuleConfig{Severity: severity}}
 }
 
-// add adds a rule there that is on. any is whether its settings leave something that a rule here does.
-func (p *plan) add(it item, some bool) {
-	rule, same := replacing(it.from)
+// add adds a rule there that is on, by the rules here that do what it does. set gets the settings of each
+// one, and returns false when they leave nothing that it does.
+func (p *plan) add(it item, set func(it *item) bool) {
+	found, similar := replacing(it.from)
 
 	switch {
-	case rule == nil || !some:
-		p.unmatched = append(p.unmatched, it.from)
-	case !same && !p.similar:
+	case p.similar:
+		found = append(found, similar...)
+	case len(found) == 0 && len(similar) > 0:
 		p.alike = append(p.alike, it.from)
-	default:
-		it.rule = rule.Name
-		p.items = append(p.items, it)
+		return
+	}
+
+	added := false
+
+	for _, rule := range found {
+		one := it
+		one.rule = rule.Name
+
+		if set(&one) {
+			p.items = append(p.items, one)
+			added = true
+		}
+	}
+
+	if !added {
+		p.unmatched = append(p.unmatched, it.from)
 	}
 }
 
 // block adds the packages that a list there blocks.
 func (p *plan) block(it item, packages rules.Imports) {
 	it.set.Packages = packages
-	p.add(it, len(packages) > 0)
+	p.add(it, func(*item) bool { return len(packages) > 0 })
 }
 
 // has reports whether a check of staticcheck was added.
@@ -112,14 +127,15 @@ func (p *plan) has(id string) bool {
 
 // turnOff takes note of a rule there that the config turns off by its name.
 func (p *plan) turnOff(from string) {
-	if rule, _ := replacing(from); rule != nil {
+	same, similar := replacing(from)
+	for _, rule := range append(same, similar...) {
 		p.off[rule.Name] = true
 	}
 }
 
-// replacing returns the rule here for one there. The check alone names it, as version 1 of
+// replacing returns the rules here for one there. The check alone names it, as version 1 of
 // golangci-lint has those of staticcheck in gosimple and stylecheck.
-func replacing(from string) (rule *rules.RuleMetadata, same bool) {
+func replacing(from string) (same, similar []*rules.RuleMetadata) {
 	return rules.Replacing(from[strings.LastIndexByte(from, ' ')+1:])
 }
 
@@ -158,9 +174,28 @@ func strictest(a, b rules.RuleConfig) rules.RuleConfig {
 		a.Packages = packages
 	}
 
-	a.Allow = slices.DeleteFunc(slices.Clone(a.Allow), func(n float64) bool { return !slices.Contains(b.Allow, n) })
+	a.Allow = slices.DeleteFunc(slices.Clone(a.Allow), func(v any) bool { return !slices.Contains(b.Allow, v) })
+	a.Words = slices.Compact(slices.Sorted(slices.Values(slices.Concat(a.Words, b.Words))))
+
+	ofA, ofB := a.Kinds, b.Kinds
+	a.Kinds = kinds(func(kind string) bool {
+		return has(ofA, kind) || has(ofB, kind)
+	})
+
+	if b.KeepScope == nil {
+		a.KeepScope = nil
+	}
 
 	return a
+}
+
+// has reports whether a list of kinds has one. Without a list, it is about the usual ones.
+func has(list []string, kind string) bool {
+	if list == nil {
+		list = usualKinds
+	}
+
+	return slices.Contains(list, kind)
 }
 
 // place finds the patterns for the files of a filter and reports whether there are any.

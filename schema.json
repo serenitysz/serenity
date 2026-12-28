@@ -64,15 +64,15 @@
                 "severity": {
                   "$ref": "#/definitions/severity"
                 },
-                "fix": {
-                  "$ref": "#/definitions/fix"
-                },
                 "max": {
                   "default": 40,
                   "description": "The most lines that a function can have.",
                   "maximum": 65535,
                   "minimum": 1,
                   "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
                 }
               },
               "type": "object"
@@ -102,15 +102,15 @@
                 "severity": {
                   "$ref": "#/definitions/severity"
                 },
-                "fix": {
-                  "$ref": "#/definitions/fix"
-                },
                 "max": {
                   "default": 80,
                   "description": "The most characters that a line can have.",
                   "maximum": 65535,
                   "minimum": 1,
                   "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
                 }
               },
               "type": "object"
@@ -140,15 +140,15 @@
                 "severity": {
                   "$ref": "#/definitions/severity"
                 },
-                "fix": {
-                  "$ref": "#/definitions/fix"
-                },
                 "max": {
                   "default": 5,
                   "description": "The most parameters that a function can have.",
                   "maximum": 65535,
                   "minimum": 1,
                   "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
                 }
               },
               "type": "object"
@@ -178,15 +178,15 @@
                 "severity": {
                   "$ref": "#/definitions/severity"
                 },
-                "fix": {
-                  "$ref": "#/definitions/fix"
-                },
                 "max": {
                   "default": 1,
                   "description": "The most characters that a receiver name can have.",
                   "maximum": 65535,
                   "minimum": 1,
                   "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
                 }
               },
               "type": "object"
@@ -216,15 +216,15 @@
                 "severity": {
                   "$ref": "#/definitions/severity"
                 },
-                "fix": {
-                  "$ref": "#/definitions/fix"
-                },
                 "max": {
                   "default": 1,
                   "description": "The most results of one type that can go without names.",
                   "maximum": 65535,
                   "minimum": 1,
                   "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
                 }
               },
               "type": "object"
@@ -254,14 +254,14 @@
                 "severity": {
                   "$ref": "#/definitions/severity"
                 },
-                "fix": {
-                  "$ref": "#/definitions/fix"
-                },
                 "max": {
                   "description": "The most lines of a function that can have bare returns. Without it, none can.",
                   "maximum": 65535,
                   "minimum": 1,
                   "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
                 }
               },
               "type": "object"
@@ -275,9 +275,52 @@
           ],
           "description": "Write the values of each return, even when the results have names.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-bare-returns"
         },
+        "no-basic-context-keys": {
+          "$ref": "#/definitions/rule",
+          "description": "Give context keys a type of their own, so that no other package can use the same one.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-basic-context-keys"
+        },
+        "no-blank-imports": {
+          "$ref": "#/definitions/rule",
+          "description": "Import a package only for its effects in package main or in a test, or say why in a comment.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-blank-imports"
+        },
+        "no-blank-range-value": {
+          "$ref": "#/definitions/rule",
+          "description": "Leave _ out of a range that does not use the value.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-blank-range-value"
+        },
         "no-bool-literal-compare": {
           "$ref": "#/definitions/rule",
           "description": "Drop comparisons with true and false.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-bool-literal-compare"
+        },
+        "no-builtin-shadowing": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "allow": {
+                  "description": "Names that other things can have.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Keep the names of the language, such as len and error, for what they are.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-builtin-shadowing"
         },
         "no-defer-in-loop": {
           "$ref": "#/definitions/rule",
@@ -287,6 +330,10 @@
           "$ref": "#/definitions/rule",
           "description": "Keep the package name at each call, so that readers can tell where a name comes from.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-dot-imports"
         },
+        "no-duration-unit-suffix": {
+          "$ref": "#/definitions/rule",
+          "description": "Leave units of time out of the name of a time.Duration, which is the same in all of them.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-duration-unit-suffix"
+        },
         "no-empty-blocks": {
           "$ref": "#/definitions/rule",
           "description": "Remove empty blocks, or write what they were meant to do.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-empty-blocks"
@@ -294,6 +341,10 @@
         "no-empty-structs": {
           "$ref": "#/definitions/rule",
           "description": "Question named types that hold no data.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-empty-structs"
+        },
+        "no-generic-receiver-names": {
+          "$ref": "#/definitions/rule",
+          "description": "Name a receiver after its type, not this or self, and leave it out when the method does not use it.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-generic-receiver-names"
         },
         "no-magic-numbers": {
           "anyOf": [
@@ -310,9 +361,6 @@
                 "severity": {
                   "$ref": "#/definitions/severity"
                 },
-                "fix": {
-                  "$ref": "#/definitions/fix"
-                },
                 "allow": {
                   "description": "The numbers that need no name, besides 0 and 1.",
                   "items": {
@@ -320,6 +368,9 @@
                     "type": "number"
                   },
                   "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
                 }
               },
               "type": "object"
@@ -330,6 +381,14 @@
         "no-redundant-import-alias": {
           "$ref": "#/definitions/rule",
           "description": "Remove an import alias that repeats the name of the package.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-import-alias"
+        },
+        "no-redundant-var-declarations": {
+          "$ref": "#/definitions/rule",
+          "description": "Leave out the zero value of a variable, and a type that its value has already.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-var-declarations"
+        },
+        "no-repeated-package-name": {
+          "$ref": "#/definitions/rule",
+          "description": "Leave the name of the package out of what it exports, since callers write it anyway.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-repeated-package-name"
         },
         "no-restricted-imports": {
           "anyOf": [
@@ -345,9 +404,6 @@
                 },
                 "severity": {
                   "$ref": "#/definitions/severity"
-                },
-                "fix": {
-                  "$ref": "#/definitions/fix"
                 },
                 "packages": {
                   "anyOf": [
@@ -366,6 +422,9 @@
                     }
                   ],
                   "description": "The import paths to block: a list, or an object that says what to use instead of each. log is only that package, and log/... also has those below it."
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
                 }
               },
               "type": "object"
@@ -373,9 +432,81 @@
           ],
           "description": "Block the imports that your team agreed not to use.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-restricted-imports"
         },
+        "no-superfluous-else": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "keepScope": {
+                  "description": "Allow an else when the code after it would see the variables that it, or its if, declares.",
+                  "type": "boolean"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Drop an else after a block that always leaves, to keep the usual path at the left.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-superfluous-else"
+        },
+        "no-unexported-returns": {
+          "$ref": "#/definitions/rule",
+          "description": "Return types that callers can name from exported functions.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-unexported-returns"
+        },
+        "no-unreachable-code": {
+          "$ref": "#/definitions/rule",
+          "description": "Remove code that never runs, such as what comes after a return.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-unreachable-code"
+        },
+        "no-unused-params": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "allow": {
+                  "description": "Regular expressions for the names that a parameter without a use can have, besides _.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Remove the parameters that a function does not use, or call them _ when its type asks for them.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-unused-params"
+        },
         "no-unwrapped-errors": {
           "$ref": "#/definitions/rule",
           "description": "Wrap an error with fmt.Errorf and %w before returning it, so that its message can say where it came from.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-unwrapped-errors"
+        },
+        "use-consistent-receiver-names": {
+          "$ref": "#/definitions/rule",
+          "description": "Give the receiver the same name in all the methods of a type.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-consistent-receiver-names"
         },
         "use-const": {
           "$ref": "#/definitions/rule",
@@ -385,9 +516,101 @@
           "$ref": "#/definitions/rule",
           "description": "Put context.Context first among the parameters, as the standard library does.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-context-first"
         },
+        "use-doc-comment-format": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "kinds": {
+                  "description": "The kinds of names whose comments it checks.",
+                  "items": {
+                    "enum": [
+                      "types",
+                      "functions",
+                      "methods",
+                      "constants",
+                      "variables",
+                      "interface-methods",
+                      "unexported-type-methods"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Start the comment on an exported name with that name, so that go doc and searches read well.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-doc-comment-format"
+        },
+        "use-error-last": {
+          "$ref": "#/definitions/rule",
+          "description": "Return an error after the other results, where callers look for it.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-error-last"
+        },
+        "use-error-naming": {
+          "$ref": "#/definitions/rule",
+          "description": "Start the names of error variables with Err, or with err when only the package uses them.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-error-naming"
+        },
         "use-error-string-format": {
           "$ref": "#/definitions/rule",
           "description": "Start error messages in lower case and end them without punctuation, to read well inside longer ones.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-error-string-format"
+        },
+        "use-errorf": {
+          "$ref": "#/definitions/rule",
+          "description": "Use fmt.Errorf, or the Errorf of a test, instead of formatting the message first.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-errorf"
+        },
+        "use-exported-comments": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "kinds": {
+                  "description": "The kinds of names that need a comment.",
+                  "items": {
+                    "enum": [
+                      "types",
+                      "functions",
+                      "methods",
+                      "constants",
+                      "variables",
+                      "interface-methods",
+                      "unexported-type-methods"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Say what each exported name is for in a comment.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-exported-comments"
         },
         "use-exported-name-pattern": {
           "anyOf": [
@@ -404,14 +627,14 @@
                 "severity": {
                   "$ref": "#/definitions/severity"
                 },
-                "fix": {
-                  "$ref": "#/definitions/fix"
-                },
                 "pattern": {
                   "default": "^[A-Z][A-Za-z0-9]*$",
                   "description": "The regular expression that each name must match.",
                   "minLength": 1,
                   "type": "string"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
                 }
               },
               "type": "object"
@@ -422,6 +645,38 @@
         "use-getter-return": {
           "$ref": "#/definitions/rule",
           "description": "Return something other than an error from a function named Get.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-getter-return"
+        },
+        "use-go-naming": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "allow": {
+                  "description": "Regular expressions for the names that can stay as they are.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Write names in camel case, as Go does, and not with underscores.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-go-naming"
         },
         "use-import-alias-pattern": {
           "anyOf": [
@@ -438,14 +693,14 @@
                 "severity": {
                   "$ref": "#/definitions/severity"
                 },
-                "fix": {
-                  "$ref": "#/definitions/fix"
-                },
                 "pattern": {
                   "default": "^[a-z][a-z0-9]*$",
                   "description": "The regular expression that each alias must match.",
                   "minLength": 1,
                   "type": "string"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
                 }
               },
               "type": "object"
@@ -456,6 +711,48 @@
         "use-inc-dec": {
           "$ref": "#/definitions/rule",
           "description": "Use ++ and -- to change a value by one.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-inc-dec"
+        },
+        "use-initialisms": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "allow": {
+                  "description": "The usual initialisms that can be in any case.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "words": {
+                  "description": "More initialisms, besides the usual ones.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Write initialisms such as ID and URL in one case, as the standard library does.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-initialisms"
+        },
+        "use-package-comments": {
+          "$ref": "#/definitions/rule",
+          "description": "Say what a package is for in a comment on its package clause, in one of its files.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-package-comments"
         },
         "use-slice-capacity": {
           "$ref": "#/definitions/rule",
@@ -480,10 +777,11 @@
         },
         "preset": {
           "default": "recommended",
-          "description": "The rules to start from. \"recommended\" has those that most projects want, \"strict\" has every one but no-restricted-imports as an error, and \"none\" is empty.",
+          "description": "The rules to start from. \"recommended\" has those that most projects want. \"strict\" adds those that find bugs, code that can be simpler and unusual names, all as errors. \"all\" also has the ones about limits, comments and style, and \"none\" is empty.",
           "enum": [
             "recommended",
             "strict",
+            "all",
             "none"
           ],
           "type": "string"

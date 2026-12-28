@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// labelWidth is the width of the labels of Screen.Detail.
+	// labelWidth is the width of the labels of Screen.Detail, but for those that Screen.Fit makes room for.
 	labelWidth = 9
 	// textWidth is how long the lines of Wrap are, which narrow terminals have too.
 	textWidth = 60
@@ -21,6 +21,7 @@ const (
 type Screen struct {
 	io.Writer
 	colors, links bool
+	labels        int // their width
 }
 
 // ScreenOn returns a screen that prints to w what is meant for to.
@@ -28,7 +29,13 @@ func ScreenOn(w, to io.Writer) Screen {
 	f, _ := to.(*os.File)
 	terminal := IsTerminal(f)
 
-	return Screen{w, terminal || forcesColor(os.Getenv("FORCE_COLOR")), showsLinks(terminal)}
+	return Screen{w, terminal || forcesColor(os.Getenv("FORCE_COLOR")), showsLinks(terminal), labelWidth}
+}
+
+// Fit returns the screen with room for a label in Detail.
+func (s Screen) Fit(label string) Screen {
+	s.labels = max(s.labels, len(label)+len("  "))
+	return s
 }
 
 // Stdout and Stderr are the screens of the standard streams.
@@ -85,14 +92,14 @@ func (s Screen) Detail(label, text, url, note string) {
 
 // Text prints a label and a text of any length.
 func (s Screen) Text(label, text string) {
-	s.Detail(label, Wrap(text, strings.Repeat(" ", labelWidth+len("  "))), "", "")
+	s.Detail(label, Wrap(text, strings.Repeat(" ", len("  ")+s.labels)), "", "")
 }
 
 // Command prints a label and a command to run.
 func (s Screen) Command(label, command string) { s.Detail(label, s.Paint(command, Bold), "", "") }
 
 func (s Screen) label(text string) string {
-	return s.Paint(fmt.Sprintf("%-*s", labelWidth, text), Gray)
+	return s.Paint(fmt.Sprintf("%-*s", s.labels, text), Gray)
 }
 
 // Wrap breaks a text into lines, which start with indent but for the first.

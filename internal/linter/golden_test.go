@@ -22,7 +22,8 @@ import (
 //
 // A directory is one package. Each flagged line ends in a comment with the whole message of
 // each of its issues, in quotes or backquotes: // want `avoid bare returns in function "F"`.
-// A want on a line of its own is about the next line, for code that a comment would change.
+// For code that a comment would change, a want on a line of its own is about the next line, and one that
+// starts with a number is about that line: // want 5 `package a has no comment`.
 // x.golden holds what --write turns x.go into, and x.unsafe.golden what --write --unsafe does.
 // A file a run must not change has no golden for it; one that both runs change alike has only
 // x.golden. go test ./internal/linter -run Golden -update rewrites them.
@@ -136,7 +137,7 @@ func ruleNames(active *ActiveRules) []string {
 		}
 
 		for _, rule := range v.Field(i).Interface().([]rules.Rule) {
-			names = append(names, rule.Name())
+			names = append(names, rules.GetRuleName(rule.ID))
 		}
 	}
 
@@ -254,6 +255,12 @@ func wantLines(t *testing.T, src map[string]string) []string {
 			number := i + 1
 			if strings.TrimSpace(code) == "" {
 				number++
+			}
+
+			if digits, messages, _ := strings.Cut(rest, " "); ok {
+				if line, err := strconv.Atoi(digits); err == nil {
+					number, rest = line, messages
+				}
 			}
 
 			for ok && rest != "" {

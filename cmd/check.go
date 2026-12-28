@@ -10,7 +10,7 @@ import (
 )
 
 func NewCheckCmd() *cobra.Command {
-	opts := &check.CheckOptions{}
+	opts := &check.Options{}
 
 	var threads uint16
 
@@ -55,7 +55,7 @@ the config, and 3 after one inside Serenity.`,
 	return cmd
 }
 
-func addCheckFlags(flags *pflag.FlagSet, opts *check.CheckOptions) {
+func addCheckFlags(flags *pflag.FlagSet, opts *check.Options) {
 	flags.SortFlags = false
 
 	flags.BoolVarP(&opts.Write, "write", "w", false, "Apply the safe fixes")

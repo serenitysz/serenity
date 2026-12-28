@@ -6,41 +6,18 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type UseImportAliasPatternRule struct {
-	Severity rules.Severity
-	Pattern  *namePattern
-}
+// UseImportAliasPattern returns the check for import aliases that do not match pattern.
+func UseImportAliasPattern(pattern string) rules.Check {
+	allowed := compilePattern(pattern)
 
-func NewUseImportAliasPatternRule(severity rules.Severity, pattern string) *UseImportAliasPatternRule {
-	return &UseImportAliasPatternRule{Severity: severity, Pattern: compilePattern(pattern)}
-}
+	return func(runner *rules.Runner, node ast.Node) {
+		spec := node.(*ast.ImportSpec)
 
-func (r *UseImportAliasPatternRule) Name() string {
-	return "use-import-alias-pattern"
-}
+		// _ and . are not names: they import a package for its effects or into the file's scope.
+		if spec.Name == nil || spec.Name.Name == "_" || spec.Name.Name == "." || allowed.match(spec.Name.Name) {
+			return
+		}
 
-func (r *UseImportAliasPatternRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.ImportSpec)(nil)}
-}
-
-func (r *UseImportAliasPatternRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
-		return
-	}
-
-	spec := node.(*ast.ImportSpec)
-	name := spec.Name
-
-	// _ and . are not names: they import a package for its effects or into the file's scope.
-	if name == nil || name.Name == "_" || name.Name == "." {
-		return
-	}
-
-	if !r.Pattern.match(name.Name) {
-		runner.Report(spec.Pos(), rules.Issue{
-			ArgStr1:  rules.PackContext2(name.Name, rules.ImportPath(spec)),
-			ID:       rules.UseImportAliasPatternID,
-			Severity: r.Severity,
-		})
+		runner.Report(spec.Pos(), rules.Issue{ArgStr1: rules.PackContext2(spec.Name.Name, rules.ImportPath(spec))})
 	}
 }

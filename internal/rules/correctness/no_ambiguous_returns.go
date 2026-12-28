@@ -2,82 +2,66 @@ package correctness
 
 import (
 	"go/ast"
+	"slices"
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type NoAmbiguousReturnsRule struct {
-	Severity rules.Severity
-	Limit    int
+// NoAmbiguousReturns returns the check for functions with more unnamed results of one type than limit.
+func NoAmbiguousReturns(limit int) rules.Check {
+	return func(runner *rules.Runner, node ast.Node) {
+		fn := node.(*ast.FuncDecl)
+		if fn.Type.Results == nil {
+			return
+		}
+
+		results := fn.Type.Results.List
+
+		// Go does not allow named and unnamed results in one list. Types that end in different names
+		// need no comparison, and spelling them out would allocate for most functions.
+		if len(results) <= 1 || len(results[0].Names) > 0 || lastNamesDiffer(results) {
+			return
+		}
+
+		if typ, count := repeatedType(results, limit); count > 0 {
+			runner.Report(fn.Type.Results.Pos(), rules.Issue{
+				ArgStr1: rules.PackContext2(fn.Name.Name, typ), ArgInt1: uint32(count), ArgInt2: uint32(limit),
+			})
+		}
+	}
 }
 
-func (r *NoAmbiguousReturnsRule) Name() string {
-	return "no-ambiguous-returns"
-}
-
-func (r *NoAmbiguousReturnsRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.FuncDecl)(nil)}
-}
-
-func (r *NoAmbiguousReturnsRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
-		return
-	}
-
-	fn := node.(*ast.FuncDecl)
-
-	if fn.Type.Results == nil {
-		return
-	}
-
-	results := fn.Type.Results.List
-
-	// Go does not allow named and unnamed results in one list.
-	if len(results) <= 1 || len(results[0].Names) > 0 {
-		return
-	}
-
-	// Types that end in different names need no comparison, and spelling them out would allocate
-	// for most functions.
-	if lastNamesDiffer(results) {
-		return
-	}
-
-	// Results are few, so a slice in declaration order beats a map, and reporting the first
-	// type over the limit keeps the message the same from run to run.
+// repeatedType returns the first type that more than limit of the results have, but error, and how
+// many of them do. That is 0 when there is none.
+func repeatedType(results []*ast.Field, limit int) (typ string, count int) {
+	// Results are few, so a slice in declaration order beats a map, and the first type over the
+	// limit keeps the message the same from run to run.
 	keys := make([]string, 0, len(results))
 	counts := make([]int, 0, len(results))
 
 	for _, field := range results {
 		key, ok := typeKey(field.Type)
-		if !ok {
+		if !ok || key == "error" {
 			continue
 		}
 
-		i := indexOf(keys, key)
+		i := slices.Index(keys, key)
 		if i < 0 {
-			keys = append(keys, key)
-			counts = append(counts, 0)
-			i = len(keys) - 1
+			i = len(keys)
+			keys, counts = append(keys, key), append(counts, 0)
 		}
 
 		counts[i]++
 	}
 
-	for i, typ := range keys {
-		if counts[i] > r.Limit && !isAllowedDuplicateReturn(typ) {
-			runner.Report(fn.Type.Results.Pos(), rules.Issue{
-				ArgStr1:  rules.PackContext2(fn.Name.Name, typ),
-				ArgInt1:  uint32(counts[i]),
-				ArgInt2:  uint32(r.Limit),
-				ID:       rules.NoAmbiguousReturnsID,
-				Severity: r.Severity,
-			})
-
-			return
+	for i, count := range counts {
+		if count > limit {
+			return keys[i], count
 		}
 	}
+
+	return "", 0
 }
 
 // lastNamesDiffer reports whether no two results can have the same type because the last names
@@ -127,16 +111,6 @@ func lastName(expr ast.Expr) string {
 			return ""
 		}
 	}
-}
-
-func indexOf(keys []string, key string) int {
-	for i, k := range keys {
-		if k == key {
-			return i
-		}
-	}
-
-	return -1
 }
 
 // typeKey spells a result type the way it is written, so two results share a key only when
@@ -262,8 +236,4 @@ func writeFields(b *strings.Builder, fields *ast.FieldList) bool {
 	b.WriteByte(')')
 
 	return true
-}
-
-func isAllowedDuplicateReturn(typ string) bool {
-	return typ == "error"
 }

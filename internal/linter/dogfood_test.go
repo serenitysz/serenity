@@ -392,8 +392,11 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 		{Path: path, Line: 302, Column: 1, ID: 4, Flags: rules.IssueUnsafeFixableFlag, Fix: &rules.Edit{Text: "y", End: 1, Next: shared}},
 	}
 	inputs[0].Suppressed = 3
-	store := &cacheStore{enabled: true, path: filepath.Join(t.TempDir(), "index"), build: "build"}
-	store.save("key", inputs, [][]rules.Issue{issues}, new(Linter).readOtherFiles(packageOf([]string{path}, [][]byte{nil})))
+	store := &cacheStore{
+		enabled: true, path: filepath.Join(t.TempDir(), "index"), build: "build", goVersion: new(goVersions).of,
+	}
+	others := new(Linter).readOtherFiles(packageOf([]string{path}, [][]byte{nil}))
+	store.save("key", sources{inputs: inputs, others: others}, [][]rules.Issue{issues})
 
 	if err := store.close(); err != nil {
 		t.Fatal(err)

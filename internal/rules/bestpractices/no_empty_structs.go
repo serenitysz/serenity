@@ -6,35 +6,11 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type NoEmptyStructsRule struct {
-	Severity rules.Severity
-}
+// NoEmptyStructs reports a named struct without fields.
+func NoEmptyStructs(runner *rules.Runner, node ast.Node) {
+	spec := node.(*ast.TypeSpec)
 
-func (a *NoEmptyStructsRule) Name() string {
-	return "no-empty-structs"
-}
-
-func (a *NoEmptyStructsRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.TypeSpec)(nil)}
-}
-
-func (a *NoEmptyStructsRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
-		return
-	}
-
-	t := node.(*ast.TypeSpec)
-	st, ok := t.Type.(*ast.StructType)
-
-	if !ok {
-		return
-	}
-
-	if st.Fields == nil || len(st.Fields.List) == 0 {
-		runner.Report(st.Pos(), rules.Issue{
-			ID:       rules.NoEmptyStructsID,
-			Severity: a.Severity,
-			ArgStr1:  t.Name.Name,
-		})
+	if st, ok := spec.Type.(*ast.StructType); ok && len(st.Fields.List) == 0 {
+		runner.Report(st.Pos(), rules.Issue{ArgStr1: spec.Name.Name})
 	}
 }

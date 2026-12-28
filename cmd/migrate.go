@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"github.com/serenitysz/serenity/internal/cmds/migrate"
+	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/gcpolicy"
 	"github.com/spf13/cobra"
 )
@@ -51,8 +52,8 @@ the comments change.`,
 	flags := cmd.Flags()
 	flags.StringVar(&opts.Path, "path", "", "Read this `file`, instead of the one that a search finds")
 	flags.StringVarP(&opts.Output, "output", "o", "", "Create this `file`, or print it with - (default serenity.json)")
-	flags.StringVar(&opts.Preset, "preset", "none",
-		"Add to the rules of a `preset`: none (default), recommended or strict")
+	flags.StringVar(&opts.Preset, "preset", config.NoPreset,
+		"Add to the rules of a `preset`: none (default), recommended, strict or all")
 	flags.BoolVar(&opts.Similar, "similar", false, "Also turn on the rules that are only similar")
 	flags.BoolVar(&opts.Comments, "comments", false, "Also replace the comments that hide issues, like //nolint")
 	flags.BoolVar(&opts.Force, "force", false, "Overwrite the file if there is one")

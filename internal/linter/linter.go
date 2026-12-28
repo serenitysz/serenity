@@ -33,6 +33,7 @@ type Linter struct {
 	mutating bool
 	// lintGenerated lints generated files instead of skipping them.
 	lintGenerated bool
+	goVersions    goVersions
 	// changes are those that the run is about, nil when it is about all the code.
 	changes *changes.Set
 	// changed counts the files with changes that the last Run linted.
@@ -85,6 +86,8 @@ func New(config *rules.Config, opts Options) *Linter {
 		lintGenerated: config.Files.Generated == rules.GeneratedLint,
 		changes:       opts.Changes,
 	}
+
+	l.Cache.goVersion = l.goVersions.of
 
 	// The defaults fill in what a config that was not read from a file leaves out.
 	set := rules.RuleSet{}.With(config.Linter.Rules)

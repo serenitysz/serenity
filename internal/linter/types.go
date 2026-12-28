@@ -14,24 +14,30 @@ import (
 type ActiveRules struct {
 	File       []rules.Rule
 	FuncDecl   []rules.Rule
-	FuncLit    []rules.Rule
 	TypeSpec   []rules.Rule
 	ValueSpec  []rules.Rule
-	Field      []rules.Rule
 	ImportSpec []rules.Rule
 	ReturnStmt []rules.Rule
 	BasicLit   []rules.Rule
-	CallExpr   []rules.Rule
 	BlockStmt  []rules.Rule
 	BinaryExpr []rules.Rule
-	ForStmt    []rules.Rule
-	RangeStmt  []rules.Rule
 	AssignStmt []rules.Rule
 	DeferStmt  []rules.Rule
+	CallExpr   []rules.Rule
+	FuncLit    []rules.Rule
+	IfStmt     []rules.Rule
+	RangeStmt  []rules.Rule
+	CaseClause []rules.Rule
+	CommClause []rules.Rule
+	// Name has those about the names that a declaration gives: an *ast.Ident whose parent declares it.
+	// Labels are not among them, nor _ and the dot of an import.
+	Name []rules.Rule
+	// Unused has those about the parameters and the receivers that a function with a body does not use:
+	// an *ast.Ident whose parent is the function. They run after its body.
+	Unused []rules.Rule
 
-	// fixFlags has, by rule id, the flag that the config gives to the fixes of a rule.
-	fixFlags map[uint16]uint8
-
+	// comments is set when one of them needs the comments of a file.
+	comments bool
 	// set is what the rules come from. next has, by override, the rules with it on top, once a file
 	// needs them.
 	set  rules.RuleSet

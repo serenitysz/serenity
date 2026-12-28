@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/rules/naming"
 )
 
 // What golangci-lint does when a config does not say.
@@ -41,6 +42,7 @@ type golangciConfig struct {
 		Settings        golangciSettings
 		Exclusions      struct {
 			Generated   string
+			Presets     []string
 			Paths       []string
 			PathsExcept []string `json:"paths-except"`
 			Rules       []golangciExclusion
@@ -51,7 +53,8 @@ type golangciConfig struct {
 	Issues          struct {
 		MaxPerLinter          *int `json:"max-issues-per-linter"`
 		MaxSame               *int `json:"max-same-issues"`
-		Exclude               []string
+		Exclude, Include      []string
+		ExcludeUseDefault     *bool               `json:"exclude-use-default"`
 		ExcludeRules          []golangciExclusion `json:"exclude-rules"`
 		ExcludeDirs           []string            `json:"exclude-dirs"`
 		ExcludeFiles          []string            `json:"exclude-files"`
@@ -118,10 +121,19 @@ type golangciSettings struct {
 	Nakedret struct {
 		MaxFuncLines *int `json:"max-func-lines"`
 	}
+	Govet struct {
+		Enable, Disable []string
+		DisableAll      bool `json:"disable-all"`
+	}
+	Predeclared struct {
+		Ignore     any  // a string with commas in version 1, and a list in version 2
+		Q          bool // in version 1
+		Everywhere bool `json:"qualified-name"`
+	}
 	Revive                            map[string]any
 	Staticcheck, Stylecheck, Gosimple struct {
-		Checks             []string
-		DotImportWhitelist []string `json:"dot-import-whitelist"`
+		Checks, Initialisms []string
+		DotImportWhitelist  []string `json:"dot-import-whitelist"`
 	}
 }
 
@@ -178,6 +190,14 @@ func (c *golangciConfig) upgrade() {
 			l.Exclusions.Rules = append(l.Exclusions.Rules, golangciExclusion{Text: text})
 		}
 
+		if by := c.Issues.ExcludeUseDefault; by == nil || *by {
+			for _, about := range aboutComments {
+				if !slices.Contains(c.Issues.Include, about.id) {
+					l.Exclusions.Rules = append(l.Exclusions.Rules, about.golangciExclusion)
+				}
+			}
+		}
+
 		c.dirs = slices.Concat(c.Run.SkipDirs, c.Issues.ExcludeDirs)
 		c.Severity.Default = cmp.Or(c.Severity.Default, c.Severity.DefaultSeverity)
 	}
@@ -198,6 +218,28 @@ func (c *golangciConfig) upgrade() {
 	}
 }
 
+// aboutComments are the exclusions of missing comments, by their ids. Version 1 of golangci-lint has them
+// unless a config says no, and version 2 has a preset with all of them.
+var aboutComments = [...]struct {
+	id string
+	golangciExclusion
+}{
+	{"EXC0011", golangciExclusion{
+		Linters: []string{"staticcheck", "stylecheck"}, Text: "(ST1000|ST1020|ST1021|ST1022)",
+	}},
+	{"EXC0012", golangciExclusion{
+		Linters: []string{revive},
+		Text:    `exported (.+) should have comment( \(or a comment on this block\))? or be unexported`,
+	}},
+	{"EXC0013", golangciExclusion{
+		Linters: []string{revive}, Text: `package comment should be of the form "(.+)..."`,
+	}},
+	{"EXC0014", golangciExclusion{
+		Linters: []string{revive}, Text: `comment on exported (.+) should be of the form "(.+)..."`,
+	}},
+	{"EXC0015", golangciExclusion{Linters: []string{revive}, Text: "should have a package comment"}},
+}
+
 // fastLinters are those with an equivalent here that need no types, which golangci-lint can run alone.
 var fastLinters = []string{"depguard", "funlen", "gomodguard", "gomodguard_v2", "lll", "mnd", "nakedret"}
 
@@ -206,7 +248,7 @@ type state struct{ on, off bool }
 
 func (c *golangciConfig) has(linter string) state {
 	l := &c.Linters
-	on, fast := false, slices.Contains(fastLinters, linter)
+	on, fast := false, slices.Contains(fastLinters, linter) || linter == "predeclared" && !c.isV2()
 
 	switch {
 	case slices.Contains(l.Disable, linter):
@@ -216,7 +258,7 @@ func (c *golangciConfig) has(linter string) state {
 	case l.Default == "fast":
 		on = fast
 	case l.Default != "none":
-		on = linter == "staticcheck" || linter == "gosimple" && !c.isV2()
+		on = linter == "staticcheck" || linter == "govet" || linter == "gosimple" && !c.isV2()
 	}
 
 	return state{on: on && (fast || !l.Fast)}
@@ -291,8 +333,8 @@ func (p *plan) keep(c *golangciConfig) {
 	}
 
 	for _, name := range slices.Concat(names, c.Formatters.Enable) {
-		rule, _ := rules.Replacing(name)
-		if rule == nil && name != revive && !slices.Contains(c.Linters.Disable, name) {
+		same, similar := rules.Replacing(name)
+		if len(same)+len(similar) == 0 && name != revive && !slices.Contains(c.Linters.Disable, name) {
 			p.unmatched = append(p.unmatched, name)
 		}
 	}
@@ -303,8 +345,7 @@ func (p *plan) keep(c *golangciConfig) {
 func (p *plan) look(is state, it item, set func(it *item) bool) {
 	switch {
 	case is.on:
-		some := set(&it)
-		p.add(it, some)
+		p.add(it, set)
 	case is.off:
 		p.turnOff(it.from)
 	}
@@ -351,6 +392,12 @@ func (p *plan) golangciLinters(c *golangciConfig) {
 	look("mnd", func(it *item) bool { return p.magicNumbers(it, s) })
 	look("wrapcheck", asItIs)
 	look("prealloc", asItIs)
+	look("unparam", asItIs)
+	look("errname", func(it *item) bool {
+		p.note(it.from, "it also looks at the names of error types")
+		return true
+	})
+	look("predeclared", func(it *item) bool { return p.builtins(it, s) })
 
 	if c.has("depguard").on {
 		p.depguard(c)
@@ -367,6 +414,22 @@ func (p *plan) golangciLinters(c *golangciConfig) {
 
 // asItIs is for what has no settings that matter here.
 func asItIs(*item) bool { return true }
+
+func (p *plan) builtins(it *item, s *golangciSettings) bool {
+	it.set.Allow, _ = s.Predeclared.Ignore.([]any)
+
+	for name := range strings.SplitSeq(text(s.Predeclared.Ignore), ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			it.set.Allow = append(it.set.Allow, name)
+		}
+	}
+
+	if s.Predeclared.Q || s.Predeclared.Everywhere {
+		p.note(it.from, "it also looks at methods and fields")
+	}
+
+	return true
+}
 
 func (p *plan) magicNumbers(it *item, s *golangciSettings) bool {
 	it.except = []*filter{testFiles}
@@ -510,23 +573,32 @@ func (m golangciModule) advice() string {
 	return message + m.Reason
 }
 
-// golangciChecks adds the checks of staticcheck and gocritic that have an equivalent. In version 1 of
-// golangci-lint, stylecheck and gosimple have some of those of staticcheck.
+// golangciChecks adds the checks of staticcheck, govet and gocritic that have an equivalent. In version 1
+// of golangci-lint, stylecheck and gosimple have some of those of staticcheck.
 func (p *plan) golangciChecks(c *golangciConfig) {
 	s := &c.Linters.Settings
 
 	for _, id := range equivalents("staticcheck ") {
 		linter, set := "staticcheck", &s.Staticcheck
-		if !c.isV2() {
-			if linter, set = "stylecheck", &s.Stylecheck; !strings.HasPrefix(id, "ST") {
+
+		if category := strings.TrimRight(id, "0123456789"); !c.isV2() {
+			switch category {
+			case "ST":
+				linter, set = "stylecheck", &s.Stylecheck
+			case "S":
 				linter, set = "gosimple", &s.Gosimple
+			case "QF":
+				continue // it came with version 2
 			}
 		}
 
-		p.look(c.has(linter).and(stateOf(set.Checks, id)), c.item(linter, linter+" "+id), func(it *item) bool {
-			if id != "ST1005" {
-				it.except = []*filter{testFiles}
-			}
+		check := stateOf(set.Checks, id)
+		if len(set.Checks) == 0 { // version 1 has all of them on
+			check.on = !c.isV2() || !slices.Contains([]string{"ST1000", "ST1003", "ST1016", "ST1020", "ST1021", "ST1022"}, id)
+		}
+
+		p.look(c.has(linter).and(check), c.item(linter, linter+" "+id), func(it *item) bool {
+			p.staticcheck(it, id, set.Initialisms)
 
 			if id == "ST1001" && len(set.DotImportWhitelist) > 0 {
 				p.note(it.from, "its dot-import-whitelist is not allowed here")
@@ -536,10 +608,18 @@ func (p *plan) golangciChecks(c *golangciConfig) {
 		})
 	}
 
+	v := &s.Govet
+	for _, name := range equivalents("govet ") {
+		on, off := slices.Contains(v.Enable, name), slices.Contains(v.Disable, name)
+		p.look(c.has("govet").and(state{on || !off && !v.DisableAll, off && !on}), c.item("govet", "govet "+name), asItIs)
+	}
+
 	g := &s.Gocritic
 	tags := map[string][]string{
-		"deferInLoop":   {"diagnostic", "experimental"},
-		"unnamedResult": {"style", "opinionated", "experimental"},
+		"builtinShadow":     {"style", "opinionated"},
+		"builtinShadowDecl": {"diagnostic", "experimental"},
+		"deferInLoop":       {"diagnostic", "experimental"},
+		"unnamedResult":     {"style", "opinionated", "experimental"},
 	}
 
 	for _, name := range equivalents("gocritic ") {
@@ -553,13 +633,54 @@ func (p *plan) golangciChecks(c *golangciConfig) {
 	}
 }
 
+// staticcheck sets what a rule here has to be told to find the same as a check of staticcheck, which can
+// have a list of initialisms of its own.
+func (p *plan) staticcheck(it *item, id string, words []string) {
+	const usual = `ACL API ASCII CPU CSS DNS EOF GUID HTML HTTP HTTPS ID IP JSON QPS RAM RPC SLA SMTP SQL SSH TCP TLS
+		TTL UDP UI GID UID UUID URI URL UTF8 VM XML XMPP XSRF XSS SIP RTP AMQP DB TS`
+
+	of := func(some ...string) []string {
+		return kinds(func(kind string) bool { return slices.Contains(some, kind) })
+	}
+
+	switch id {
+	case "S1002", "ST1001":
+		it.except = []*filter{testFiles}
+	case "ST1020":
+		it.set.Kinds = of("functions", "methods")
+	case "ST1021":
+		it.set.Kinds = of("types")
+	case "ST1022":
+		it.set.Kinds = of("constants", "variables")
+	case "ST1003":
+		if it.rule != "use-initialisms" {
+			return
+		}
+
+		if words == nil {
+			words = strings.Fields(usual)
+		}
+
+		for _, word := range words {
+			if !naming.IsInitialism(word) {
+				it.set.Words = append(it.set.Words, word)
+			}
+		}
+
+		for _, word := range append(strings.Fields(usual), "IDS", "LHS", "RHS") {
+			if naming.IsInitialism(word) && !slices.Contains(words, word) {
+				it.set.Allow = append(it.set.Allow, word)
+			}
+		}
+	}
+}
+
 // and returns the state of a check of the linter that s is about.
 func (s state) and(check state) state { return state{s.on && check.on, s.on && check.off} }
 
 // stateOf returns what a list of staticcheck says of a check. The last one that is about the check
-// counts, and - turns it off. Without a list, those with an equivalent here are on.
-func stateOf(list []string, id string) state {
-	is := state{on: len(list) == 0}
+// counts, and - turns it off.
+func stateOf(list []string, id string) (is state) {
 	category := strings.TrimRight(id, "0123456789")
 
 	for _, check := range list {
@@ -628,6 +749,12 @@ func (p *plan) golangciExclusions(c *golangciConfig) {
 		p.files.Generated = rules.GeneratedLint
 	}
 
+	if slices.Contains(ex.Presets, "comments") {
+		for _, about := range aboutComments {
+			ex.Rules = append(ex.Rules, about.golangciExclusion)
+		}
+	}
+
 	for i := range ex.Rules {
 		p.leaveOut(&ex.Rules[i])
 	}
@@ -638,15 +765,21 @@ func (p *plan) golangciExclusions(c *golangciConfig) {
 func (p *plan) leaveOut(rule *golangciExclusion) {
 	var kept []item
 
+	left := map[string]bool{} // what the rule leaves out in part
+
+	for _, it := range p.items {
+		left[it.from] = left[it.from] || it.saysAll(rule.Text)
+	}
+
 	for _, it := range p.items {
 		linter, check, _ := strings.Cut(it.from, " ")
-		named, all := slices.Contains(rule.Linters, linter), saysAll(rule.Text, check)
+		named, all := slices.Contains(rule.Linters, linter), it.saysAll(rule.Text)
 
 		switch {
-		case !named && len(rule.Linters) > 0:
+		case !named && len(rule.Linters) > 0, !all && left[it.from]:
 		case all && rule.Source == "" && rule.PathExcept == "":
 			if rule.Path == "" {
-				p.turnOff(it.from)
+				p.off[it.rule] = true
 				continue
 			}
 
@@ -668,10 +801,24 @@ func (p *plan) leaveOut(rule *golangciExclusion) {
 	p.items = kept
 }
 
-// saysAll reports whether an expression matches all that a check of a linter says, which starts with
-// its name. Of empty-block, that is always the same.
-func saysAll(expr, check string) bool {
+// saysAll reports whether an expression matches all that a check of a linter says of what a rule here is
+// about. That starts with the name of the check, and some always say the same.
+func (it *item) saysAll(expr string) bool {
 	text, err := regexp.Compile(expr)
-	return err == nil && (expr == "" || check != "" && text.MatchString(check+": ") ||
-		check == "empty-block" && text.MatchString("empty-block: this block is empty, you can remove it"))
+	if err != nil {
+		return false
+	}
+
+	_, check, _ := strings.Cut(it.from, " ")
+
+	says := map[string]string{
+		"no-empty-blocks":          "this block is empty, you can remove it",
+		"no-repeated-package-name": "type name will be used as a.AB by other packages, and that stutters",
+		"use-doc-comment-format":   `comment on exported function F should be of the form "F ..."`,
+		"use-exported-comments":    "exported function F should have comment or be unexported",
+		"use-package-comments":     "should have a package comment",
+	}[it.rule]
+
+	return expr == "" ||
+		check != "" && (text.MatchString(check+": ") || says != "" && text.MatchString(check+": "+says))
 }

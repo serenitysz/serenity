@@ -34,7 +34,7 @@ func TestReadReportsProblems(t *testing.T) {
 		"too low":            {`{"linter":{"cache":{}}}`, `"cache" goes in the top level`, "cache"},
 		"typo in a key":      {`{"linter":{"presets":"none"}}`, `unknown key "presets"; did you mean "preset"?`, "preset"},
 		"option":             {inRules(`"use-const":{"max":3}`), `unknown key "max"; the keys here are "use", "severity", "fix"`, ""},
-		"another option":     {inRules(`"max-params":{"pattern":"a"}`), `unknown key "pattern"; the keys here are "use", "severity", "fix", "max"`, ""},
+		"another option":     {inRules(`"max-params":{"pattern":"a"}`), `unknown key "pattern"; the keys here are "use", "severity", "max", "fix"`, ""},
 		"typo in an option":  {inRules(`"no-magic-numbers":{"sevrity":"warn"}`), `did you mean "severity"?`, "severity"},
 		"exclude of a rule":  {inRules(`"no-magic-numbers":{"exclude":["a"]}`), `unknown key "exclude"; to change a rule for some files, use linter.overrides`, ""},
 		"nothing close":      {`{"plugins":[1,{"a":"}"}]}`, `unknown key "plugins"; the keys here are "$schema", "linter", "files", "issues", "git", "cache"`, ""},
@@ -212,7 +212,7 @@ func FuzzDecode(f *testing.F) {
 
 func BenchmarkRead(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "serenity.json")
-	if err := Create(path, New(Strict), false); err != nil {
+	if err := Create(path, New(rules.Strict), false); err != nil {
 		b.Fatal(err)
 	}
 

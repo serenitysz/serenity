@@ -129,12 +129,12 @@ func (l *Linter) usedOutside(p *pkg, names []string) (used []string) {
 		}
 	}
 
-	p.others = l.readOtherFiles(p)
-	if p.others.incomplete {
+	others := l.othersOf(p)
+	if others.incomplete {
 		return names
 	}
 
-	for _, input := range p.others.inputs {
+	for _, input := range others.inputs {
 		if isAssembly(input.Path) {
 			used = append(used, set.inAssembly(input.Src)...)
 		} else {

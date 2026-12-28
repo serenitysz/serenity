@@ -16,14 +16,18 @@ type Runner struct {
 	Src []byte
 	// Declaring returns the files of the package that may declare a name, at package level or as a
 	// method, File among them. Nil stands for a package of its own.
-	Declaring       func(name string) iter.Seq[*ast.File]
+	Declaring func(name string) iter.Seq[*ast.File]
+	// Headers has those of the files in the folder, File among them, whatever their package. The ones of the
+	// run come first, in the order in which readers look for what a package says of itself: doc.go, then
+	// the file with its name, and then the others. Nil stands for a file without a folder.
+	Headers iter.Seq[Header]
+	// GoMinor returns the minor version of Go 1 that the code is for. Nil stands for the newest one.
+	GoMinor         func() int
 	Fset            *token.FileSet
 	Issues          *[]Issue
-	ShouldStop      func() bool
 	ConstCandidates map[*ast.Ident]struct{}
-	IssuesCount     *uint16
-	MaxIssues       int
 	Suppressions    *Suppressions
+	rule            *Rule // the one that is running
 	tokenFile       *token.File
 	lines           []int // of tokenFile, set by locate
 	line            int   // the index in lines that locate found last
@@ -36,8 +40,33 @@ type Runner struct {
 	ConstDepth int
 	// Memo lets rules keep per-file facts they compute lazily, so each is computed once.
 	Memo map[string]any
-	// FixFlags has, by rule id, the flag of every fix of a rule whose fix the config sets.
-	FixFlags map[uint16]uint8
+}
+
+// Header is a file up to its package clause.
+type Header struct {
+	*ast.File
+	Path string
+	// Checked is set when the run is about the file.
+	Checked bool
+}
+
+// Check looks at a node, the last of the runner's Stack, and reports what a rule finds in it.
+type Check func(r *Runner, node ast.Node)
+
+// Rule is a rule as the config sets it. Its issues get the id and the severity from here.
+type Rule struct {
+	Check    Check
+	Fix      string // what the config says of its fixes, or "" for what each one is
+	ID       uint16
+	Severity Severity
+}
+
+// Run runs rules on a node.
+func (r *Runner) Run(active []Rule, node ast.Node) {
+	for i := range active {
+		r.rule = &active[i]
+		r.rule.Check(r, node)
+	}
 }
 
 // TokenFile returns File's entry in Fset. It is looked up once per file, since every lookup
@@ -109,26 +138,6 @@ type Issue struct {
 	Fix *Edit
 }
 
-// Stopped reports whether a rule should report nothing more: the run was told to stop, or
-// the issue limit is reached.
-func (r *Runner) Stopped() bool {
-	// A run without an issue limit never stops early. Testing that first keeps Stopped
-	// small enough to inline into every rule.
-	if r.ShouldStop == nil && r.MaxIssues <= 0 {
-		return false
-	}
-
-	return r.stoppedAtLimit()
-}
-
-func (r *Runner) stoppedAtLimit() bool {
-	return (r.ShouldStop != nil && r.ShouldStop()) || r.ReachedMax()
-}
-
-func (r *Runner) ReachedMax() bool {
-	return r.MaxIssues > 0 && r.IssuesCount != nil && int(*r.IssuesCount) >= r.MaxIssues
-}
-
 // IsBasicType reports the names of the predeclared types but any and error. Asking the package
 // about one of them would search all of it, for a declaration that no code has.
 func IsBasicType(name string) bool {
@@ -145,22 +154,25 @@ func IsBasicType(name string) bool {
 // is the one it means, and then the others. Asking for a name can read every file of the package,
 // so few issues should need it.
 func (r *Runner) FilesDeclaring(name string) iter.Seq[*ast.File] {
-	if r.Declaring == nil {
+	// A package does not declare what one of its files imports.
+	isImport := func(spec *ast.ImportSpec) bool { return ImportName(spec) == name }
+
+	if r.Declaring == nil || slices.ContainsFunc(r.File.Imports, isImport) {
 		return slices.Values([]*ast.File{r.File})
 	}
 
 	return r.Declaring(name)
 }
 
-// Suppressed reports whether a suppression comment covers the issue id reported at pos.
-func (r *Runner) Suppressed(id uint16, pos token.Pos) bool {
-	if r == nil || r.Suppressions == nil {
+// Suppressed reports whether a suppression comment covers an issue of the running rule at pos.
+func (r *Runner) Suppressed(pos token.Pos) bool {
+	if r.Suppressions == nil {
 		return false
 	}
 
 	_, line, _ := r.locate(pos)
 
-	return r.Suppressions.Covers(id, line)
+	return r.Suppressions.Covers(r.rule.ID, line)
 }
 
 // Ancestor returns the node n levels above the visited node: 1 is its parent.
@@ -172,14 +184,9 @@ func (r *Runner) Ancestor(n int) ast.Node {
 	return nil
 }
 
-func (r *Runner) Report(pos token.Pos, issue Issue) bool {
-	if r.ReachedMax() {
-		return false
-	}
-
-	if r.IssuesCount != nil {
-		*r.IssuesCount++
-	}
+// Report reports an issue of the running rule at pos.
+func (r *Runner) Report(pos token.Pos, issue Issue) {
+	issue.ID, issue.Severity = r.rule.ID, r.rule.Severity
 
 	if path, line, column := r.locate(pos); line > 0 {
 		issue.Path, issue.Line, issue.Column = path, uint32(line), uint32(column)
@@ -192,8 +199,6 @@ func (r *Runner) Report(pos token.Pos, issue Issue) bool {
 	}
 
 	*r.Issues = append(*r.Issues, issue)
-
-	return true
 }
 
 // locate returns the path, line and column of pos, or a zero line when it has none. The line is
@@ -244,18 +249,18 @@ func FixFlag(s string) uint8 {
 
 // ReportFixable reports an issue with a fix that keeps what the program does. Without the edits
 // it is one without a fix.
-func (r *Runner) ReportFixable(pos token.Pos, issue Issue, fix *Edit) bool {
-	return r.reportFix(pos, issue, fix, IssueFixableFlag)
+func (r *Runner) ReportFixable(pos token.Pos, issue Issue, fix *Edit) {
+	r.reportFix(pos, issue, fix, IssueFixableFlag)
 }
 
 // ReportUnsafeFixable is ReportFixable for a fix that needs --unsafe.
-func (r *Runner) ReportUnsafeFixable(pos token.Pos, issue Issue, fix *Edit) bool {
-	return r.reportFix(pos, issue, fix, IssueUnsafeFixableFlag)
+func (r *Runner) ReportUnsafeFixable(pos token.Pos, issue Issue, fix *Edit) {
+	r.reportFix(pos, issue, fix, IssueUnsafeFixableFlag)
 }
 
-func (r *Runner) reportFix(pos token.Pos, issue Issue, fix *Edit, flag uint8) bool {
-	if set, ok := r.FixFlags[issue.ID]; ok {
-		flag = set
+func (r *Runner) reportFix(pos token.Pos, issue Issue, fix *Edit, flag uint8) {
+	if r.rule.Fix != "" {
+		flag = FixFlag(r.rule.Fix)
 	}
 
 	if fix != nil && flag != 0 {
@@ -263,7 +268,7 @@ func (r *Runner) reportFix(pos token.Pos, issue Issue, fix *Edit, flag uint8) bo
 		issue.Flags |= flag
 	}
 
-	return r.Report(pos, issue)
+	r.Report(pos, issue)
 }
 
 func (i Issue) Filename() string {
@@ -360,4 +365,30 @@ const (
 	// PARSING
 
 	ParseErrorID
+
+	// Those that Revive has on by default.
+
+	UseErrorLastID
+	UseErrorfID
+	NoBlankImportsID
+	NoUnexportedReturnsID
+	NoUnusedParamsID
+	NoBasicContextKeysID
+	NoUnreachableCodeID
+	NoBuiltinShadowingID
+	NoDurationUnitSuffixID
+	NoGenericReceiverNamesID
+	NoRepeatedPackageNameID
+	UseConsistentReceiverNamesID
+	UseErrorNamingID
+	UseGoNamingID
+	UseInitialismsID
+	UseDocCommentFormatID
+	UseExportedCommentsID
+	UsePackageCommentsID
+	NoBlankRangeValueID
+	NoRedundantVarDeclarationsID
+	NoSuperfluousElseID
+
+	ruleIDLimit
 )

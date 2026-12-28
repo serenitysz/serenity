@@ -3,8 +3,10 @@ package linter
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/rules/scope"
 )
 
 // nestingHint is how deep the syntax tree of nearly every file nests.
@@ -23,6 +25,24 @@ type walker struct {
 	runner *rules.Runner
 	active *ActiveRules
 	stack  []ast.Node // from the file down to the node being visited
+	// params are those of the functions around the node being visited, when a rule asks which are not
+	// used, and unused is how many nothing has used yet. keys may use some of them.
+	params []param
+	unused int
+	keys   []key
+}
+
+// param is a parameter or a receiver of the function fn.
+type param struct {
+	id   *ast.Ident
+	fn   ast.Node
+	used bool
+}
+
+// key is one of a composite literal of a type, with the name of a parameter. In a struct it is a field.
+type key struct {
+	param int
+	of    ast.Expr
 }
 
 // runFile runs the active rules on every node of file, keeping runner's view of the
@@ -63,8 +83,29 @@ func (w *walker) run(node ast.Node, active []rules.Rule) {
 		r.Parent = w.stack[parent]
 	}
 
-	for _, rule := range active {
-		rule.Run(r, node)
+	r.Run(active, node)
+}
+
+// name visits an identifier that its parent, the last node of the stack, declares.
+func (w *walker) name(id *ast.Ident) {
+	if len(w.active.Name) > 0 && id != nil && id.Name != "_" && id.Name != "." {
+		w.enter(id, w.active.Name)
+		w.leave()
+	}
+}
+
+func (w *walker) names(list []*ast.Ident) {
+	for _, id := range list {
+		w.name(id)
+	}
+}
+
+// defined visits the name that a := or a range declares. Anything else there does not compile.
+func (w *walker) defined(expr ast.Expr) {
+	if id, ok := expr.(*ast.Ident); ok {
+		w.name(id)
+	} else {
+		w.expr(expr)
 	}
 }
 
@@ -84,8 +125,9 @@ func (w *walker) funcDecl(n *ast.FuncDecl) {
 
 	w.enter(n, w.active.FuncDecl)
 	w.fields(n.Recv)
+	w.name(n.Name)
 	w.funcType(n.Type)
-	w.block(n.Body)
+	w.body(n.Body, n.Recv, n.Type.Params)
 	w.leave()
 
 	r.CurrentFunc, r.LoopDepth = fn, depth
@@ -98,10 +140,96 @@ func (w *walker) funcLit(n *ast.FuncLit) {
 
 	w.enter(n, w.active.FuncLit)
 	w.funcType(n.Type)
-	w.block(n.Body)
+	w.body(n.Body, n.Type.Params)
 	w.leave()
 
 	r.CurrentFunc, r.LoopDepth = fn, depth
+}
+
+// body walks the body of the function being visited, which may be nil, and then runs the rules about the
+// names of lists that it does not use.
+func (w *walker) body(n *ast.BlockStmt, lists ...*ast.FieldList) {
+	if len(w.active.Unused) == 0 || n == nil {
+		w.block(n)
+		return
+	}
+
+	first, fn := len(w.params), w.stack[len(w.stack)-1]
+
+	for _, list := range lists {
+		if list == nil {
+			continue
+		}
+
+		for _, field := range list.List {
+			for _, id := range field.Names {
+				if id.Name != "_" {
+					w.params = append(w.params, param{id: id, fn: fn})
+					w.unused++
+				}
+			}
+		}
+	}
+
+	w.block(n)
+
+	for i := first; i < len(w.params); i++ {
+		if p := w.params[i]; !p.used {
+			w.unused--
+
+			if !w.isKey(i) {
+				w.enter(p.id, w.active.Unused)
+				w.leave()
+			}
+		}
+	}
+
+	w.params = w.params[:first]
+	w.keys = slices.DeleteFunc(w.keys, func(k key) bool { return k.param >= first })
+}
+
+// use notes that the node being visited has an identifier which it does not declare.
+func (w *walker) use(id *ast.Ident) {
+	if w.unused == 0 {
+		return
+	}
+
+	for i := range w.params {
+		p := &w.params[i]
+		if p.used || p.id.Name != id.Name {
+			continue
+		}
+
+		if _, at := scope.Find(w.stack, id); w.stack[at] != p.fn {
+			continue
+		}
+
+		// The value of a key often has its name, and then what the literal is does not matter.
+		if pair, ok := w.stack[len(w.stack)-1].(*ast.KeyValueExpr); ok && pair.Key == ast.Expr(id) {
+			lit := w.stack[len(w.stack)-rules.Grandparent].(*ast.CompositeLit)
+			w.keys = append(w.keys, key{i, lit.Type})
+		} else {
+			p.used = true
+			w.unused--
+		}
+
+		return
+	}
+}
+
+// isKey reports whether a parameter is a key of a map or a list.
+func (w *walker) isKey(param int) bool {
+	types := scope.Types{Runner: w.runner}
+
+	return slices.ContainsFunc(w.keys, func(k key) bool {
+		if k.param != param {
+			return false
+		}
+
+		_, isStruct := types.Underlying(k.of).(*ast.StructType)
+
+		return !isStruct
+	})
 }
 
 func (w *walker) genDecl(n *ast.GenDecl) {
@@ -116,16 +244,19 @@ func (w *walker) genDecl(n *ast.GenDecl) {
 		switch s := spec.(type) {
 		case *ast.ValueSpec:
 			w.enter(s, w.active.ValueSpec)
+			w.names(s.Names)
 			w.expr(s.Type)
 			w.exprs(s.Values)
 			w.leave()
 		case *ast.TypeSpec:
 			w.enter(s, w.active.TypeSpec)
+			w.name(s.Name)
 			w.fields(s.TypeParams)
 			w.expr(s.Type)
 			w.leave()
 		case *ast.ImportSpec:
 			w.enter(s, w.active.ImportSpec)
+			w.name(s.Name)
 			w.literal(s.Path)
 			w.leave()
 		}
@@ -155,7 +286,8 @@ func (w *walker) fields(n *ast.FieldList) {
 	w.enter(n, nil)
 
 	for _, field := range n.List {
-		w.enter(field, w.active.Field)
+		w.enter(field, nil)
+		w.names(field.Names)
 		w.expr(field.Type)
 
 		if field.Tag != nil {
@@ -192,7 +324,11 @@ func (w *walker) exprs(list []ast.Expr) {
 // @serenity-ignore max-func-lines: one case per kind of node
 func (w *walker) expr(expr ast.Expr) {
 	switch n := expr.(type) {
-	case nil, *ast.Ident:
+	case nil:
+		return
+
+	case *ast.Ident:
+		w.use(n)
 		return
 
 	case *ast.BasicLit:
@@ -200,7 +336,8 @@ func (w *walker) expr(expr ast.Expr) {
 		return
 
 	case *ast.SelectorExpr:
-		if _, ok := n.X.(*ast.Ident); ok {
+		if id, ok := n.X.(*ast.Ident); ok {
+			w.use(id)
 			return
 		}
 
@@ -328,11 +465,19 @@ func (w *walker) stmt(stmt ast.Stmt) {
 
 	case *ast.AssignStmt:
 		w.enter(n, w.active.AssignStmt)
-		w.exprs(n.Lhs)
+
+		if n.Tok == token.DEFINE {
+			for _, e := range n.Lhs {
+				w.defined(e)
+			}
+		} else {
+			w.exprs(n.Lhs)
+		}
+
 		w.exprs(n.Rhs)
 
 	case *ast.IfStmt:
-		w.enter(n, nil)
+		w.enter(n, w.active.IfStmt)
 		w.stmt(n.Init)
 		w.expr(n.Cond)
 		w.block(n.Body)
@@ -348,7 +493,7 @@ func (w *walker) stmt(stmt ast.Stmt) {
 
 	case *ast.ForStmt:
 		w.runner.LoopDepth++
-		w.enter(n, w.active.ForStmt)
+		w.enter(n, nil)
 		w.stmt(n.Init)
 		w.expr(n.Cond)
 		w.stmt(n.Post)
@@ -358,14 +503,21 @@ func (w *walker) stmt(stmt ast.Stmt) {
 	case *ast.RangeStmt:
 		w.runner.LoopDepth++
 		w.enter(n, w.active.RangeStmt)
-		w.expr(n.Key)
-		w.expr(n.Value)
+
+		if n.Tok == token.DEFINE {
+			w.defined(n.Key)
+			w.defined(n.Value)
+		} else {
+			w.expr(n.Key)
+			w.expr(n.Value)
+		}
+
 		w.expr(n.X)
 		w.block(n.Body)
 		w.runner.LoopDepth--
 
 	case *ast.CaseClause:
-		w.enter(n, nil)
+		w.enter(n, w.active.CaseClause)
 		w.exprs(n.List)
 		w.stmts(n.Body)
 
@@ -386,7 +538,7 @@ func (w *walker) stmt(stmt ast.Stmt) {
 		w.block(n.Body)
 
 	case *ast.CommClause:
-		w.enter(n, nil)
+		w.enter(n, w.active.CommClause)
 		w.stmt(n.Comm)
 		w.stmts(n.Body)
 

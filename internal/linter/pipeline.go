@@ -120,7 +120,7 @@ func (l *Linter) closePackage(p *pkg) error {
 			p.inputs[i].Suppressed, p.inputs[i].Depends = f.suppressed, f.depends
 		}
 
-		l.Cache.save(p.job.path, p.inputs, perFile, p.others)
+		l.Cache.save(p.job.path, sources{p.inputs, p.others, int(p.goMinor.Load())}, perFile)
 	}
 
 	return nil
@@ -189,12 +189,12 @@ func (in *packageInput) refresh(src []byte) error {
 	return nil
 }
 
-// parseFile parses one file from its source, with its comments only when they matter: a
-// substring search for a suppression is far cheaper than building every comment group. A
-// generated file that is linted keeps them, as they tell lintTree not to offer fixes.
-func (l *Linter) parseFile(fset *token.FileSet, path string, src []byte) (*ast.File, error) {
+// parseFile parses one file from its source, with its comments only when they matter: when a rule
+// needs them, or for a suppression, as a substring search is far cheaper than building every comment
+// group. A generated file that is linted keeps them, as they tell lintTree not to offer fixes.
+func (l *Linter) parseFile(fset *token.FileSet, path string, src []byte, comments bool) (*ast.File, error) {
 	mode := l.ParseMode
-	if !bytes.Contains(src, suppressionMarker) && !(l.lintGenerated && isGenerated(src)) {
+	if !comments && !bytes.Contains(src, suppressionMarker) && !(l.lintGenerated && isGenerated(src)) {
 		mode &^= parser.ParseComments
 	}
 

@@ -23,7 +23,7 @@ var rootCmd = &cobra.Command{
 	Version:       version.Version,
 	Use:           "serenity <command> [flags]",
 	Short:         "An aggressive, no-noise and ultra fast Go linter",
-	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+	PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 		noColor, err := cmd.Flags().GetBool("no-color")
 		if err != nil {
 			return exception.InternalError("could not read --no-color: %w", err)

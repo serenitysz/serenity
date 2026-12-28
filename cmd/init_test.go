@@ -21,7 +21,7 @@ func TestInit(t *testing.T) {
 		"plain":       {"", "", "serenity.json", "recommended", "", ""},
 		"strict":      {"--preset strict", "", "serenity.json", "strict", "", ""},
 		"none":        {"--preset=none -o serenity.jsonc", "", "serenity.jsonc", "none", "", ""},
-		"unknown":     {"--preset stict", "", "", "", `unknown preset "stict"`, "did you mean strict? use recommended, strict or none"},
+		"unknown":     {"--preset stict", "", "", "", `unknown preset "stict"`, "did you mean strict? use recommended, strict, all or none"},
 		"there":       {"", "serenity.json", "", "", "serenity.json already exists", "add --force to overwrite it"},
 		"force":       {"--force --preset strict", "serenity.json", "serenity.json", "strict", "", ""},
 		"other there": {"--force", "serenity.jsonc", "", "", "there is already a config, serenity.jsonc", "delete it first"},

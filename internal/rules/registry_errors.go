@@ -1,0 +1,78 @@
+package rules
+
+var errorRules = []RuleMetadata{
+	{
+		ID:      UseErrorStringFormatID,
+		Name:    "use-error-string-format",
+		Summary: "Start error messages in lower case and end them without punctuation, to read well inside longer ones.",
+		Message: "error message %1[ in function %2]" +
+			"{ should start with a lowercase letter and should not end with punctuation" +
+			"| should start with a lowercase letter| should not end with punctuation}",
+		Preset: Strict,
+		Fixes:  IssueFixableFlag,
+		Wrong: `
+func parse(token string) error {
+	return errors.New("Invalid token.")
+}`,
+		Right: `
+func parse(token string) error {
+	return errors.New("invalid token")
+}`,
+		Same: []string{"revive error-strings", "staticcheck ST1005"},
+	},
+	{
+		ID:      NoUnwrappedErrorsID,
+		Name:    "no-unwrapped-errors",
+		Summary: "Wrap an error with fmt.Errorf and %w before returning it, so that its message can say where it came from.",
+		Message: "error[ value %1][ in function %2] should be wrapped before it is returned",
+		Preset:  Strict,
+		Fixes:   IssueUnsafeFixableFlag,
+		Unsafe:  "a wrapped error is no longer equal to the original, only errors.Is and errors.As find it",
+		Wrong: `
+func save(user User) error {
+	if err := db.Insert(user); err != nil {
+		return err
+	}
+
+	return nil
+}`,
+		Right: `
+func save(user User) error {
+	if err := db.Insert(user); err != nil {
+		return fmt.Errorf("save user: %w", err)
+	}
+
+	return nil
+}`,
+		Similar: []string{"wrapcheck"},
+	},
+	{
+		ID:      UseErrorLastID,
+		Name:    "use-error-last",
+		Summary: "Return an error after the other results, where callers look for it.",
+		Message: "function %1 should return its error last",
+		Preset:  Strict,
+		Wrong: `
+func Open(path string) (error, *File)`,
+		Right: `
+func Open(path string) (*File, error)`,
+		Same: []string{"revive error-return", "staticcheck ST1008"},
+	},
+	{
+		ID:      UseErrorfID,
+		Name:    "use-errorf",
+		Summary: "Use fmt.Errorf, or the Errorf of a test, instead of formatting the message first.",
+		Message: "use %a(...) instead of %b(fmt.Sprintf(...))",
+		Preset:  Strict,
+		Fixes:   IssueFixableFlag,
+		Wrong: `
+func missing(id int) error {
+	return errors.New(fmt.Sprintf("no user %d", id))
+}`,
+		Right: `
+func missing(id int) error {
+	return fmt.Errorf("no user %d", id)
+}`,
+		Same: []string{"revive errorf", "staticcheck S1028"},
+	},
+}

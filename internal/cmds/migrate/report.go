@@ -70,8 +70,8 @@ func (r *report) fill(p *plan, preset string) {
 
 	for i := range p.items {
 		it := &p.items[i]
-		if n := len(r.Rules); n > 0 && r.Rules[n-1].From == it.from {
-			r.Rules[n-1].about = []string{plural(count(p.items, it.from), "list")}
+		if n := len(r.Rules); n > 0 && r.Rules[n-1].From == it.from && r.Rules[n-1].Rule == it.rule {
+			r.Rules[n-1].about = []string{plural(count(p.items, it), "list")}
 			continue
 		}
 
@@ -79,8 +79,10 @@ func (r *report) fill(p *plan, preset string) {
 	}
 
 	for _, from := range p.alike {
-		rule, _ := replacing(from)
-		r.Similar = append(r.Similar, match{From: from, Rule: rule.Name})
+		_, similar := replacing(from)
+		for _, rule := range similar {
+			r.Similar = append(r.Similar, match{From: from, Rule: rule.Name})
+		}
 	}
 
 	if len(p.unused) > 0 {
@@ -93,9 +95,10 @@ func (r *report) fill(p *plan, preset string) {
 	r.Differences = append(r.Differences, p.notes...)
 }
 
-func count(items []item, from string) (n int) {
+// count returns how many items are for the same rules as it.
+func count(items []item, it *item) (n int) {
 	for i := range items {
-		if items[i].from == from {
+		if items[i].from == it.from && items[i].rule == it.rule {
 			n++
 		}
 	}
@@ -107,10 +110,16 @@ func count(items []item, from string) (n int) {
 func (it *item) about() (all []string) {
 	set := it.set
 
-	if set.Packages != nil {
-		all = append(all, plural(len(set.Packages), "package"))
-		set.Packages = nil
+	for _, list := range []struct {
+		long int
+		noun string
+	}{{len(set.Packages), "package"}, {len(set.Kinds), "kind"}} {
+		if list.long > 0 {
+			all = append(all, plural(list.long, list.noun))
+		}
 	}
+
+	set.Packages, set.Kinds = nil, nil
 
 	if text := set.Settings(); text != "" {
 		all = append(all, text)
@@ -141,7 +150,7 @@ func (it *item) about() (all []string) {
 
 // check returns an error when the config would do nothing.
 func (r *report) check() error {
-	if len(r.Rules) > 0 || r.opts.Preset != "none" {
+	if len(r.Rules) > 0 || r.opts.Preset != config.NoPreset {
 		return nil
 	}
 
@@ -267,13 +276,17 @@ func (r *report) printTable(s render.Screen) {
 		width = max(width, len(r.short(match.From)))
 	}
 
-	for _, match := range r.Rules {
-		about := ""
+	for i, match := range r.Rules {
+		name, about := r.short(match.From), ""
+		if i > 0 && r.Rules[i-1].From == match.From {
+			name = "" // one more rule for the one above
+		}
+
 		if len(match.about) > 0 {
 			about = s.Paint(" • "+strings.Join(match.about, " • "), render.Gray)
 		}
 
-		fmt.Fprintf(s, "  %-*s  %s%s\n", width, r.short(match.From), s.Paint(match.Rule, render.Bold), about)
+		fmt.Fprintf(s, "  %-*s  %s%s\n", width, name, s.Paint(match.Rule, render.Bold), about)
 	}
 
 	if n := len(r.Config.Files.Exclude); n > 0 {

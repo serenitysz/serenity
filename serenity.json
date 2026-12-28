@@ -6,6 +6,7 @@
 			"max-func-lines": 60,
 			"max-line-length": 120,
 			"max-receiver-name-length": 2,
+			"no-magic-numbers": "error",
 			"no-restricted-imports": { "severity": "error", "packages": ["log", "log/slog"] }
 		},
 		"overrides": [
@@ -17,6 +18,11 @@
 				// Struct tags cannot be split.
 				"files": ["internal/rules/config.go"],
 				"rules": { "max-line-length": "off" }
+			},
+			{
+				// Each default stands next to the key that it is for.
+				"files": ["internal/rules/registry_*.go"],
+				"rules": { "no-magic-numbers": "off" }
 			}
 		]
 	},

@@ -322,7 +322,7 @@ func TestCacheWithFilesThatCannotBeRead(t *testing.T) {
 func TestCleanCacheFindsAMissingDirectoryBehindALink(t *testing.T) {
 	work := t.TempDir()
 
-	real, err := filepath.EvalSymlinks(work)
+	target, err := filepath.EvalSymlinks(work)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestCleanCacheFindsAMissingDirectoryBehindALink(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	writeIndex(t, filepath.Join(dir, hashName("a")+".idx"), filepath.Join(real, "gone", "pkg"))
+	writeIndex(t, filepath.Join(dir, hashName("a")+".idx"), filepath.Join(target, "gone", "pkg"))
 
 	if removed := cleanCache(t, dir, []string{filepath.Join(link, "gone")}, false); removed.Packages != 1 {
 		t.Fatalf("got %+v", removed)

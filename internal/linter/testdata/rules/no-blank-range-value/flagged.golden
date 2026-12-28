@@ -1,0 +1,34 @@
+package sample
+
+func loops(list []string, ch chan int, seq func(func() bool)) {
+	for i := range list { // want `leave _ out of the range; the loop does the same without it`
+		println(i)
+	}
+
+	for range list { // want `leave _ out of the range; the loop does the same without it`
+		println("again")
+	}
+
+	for range list { // want `leave _ out of the range; the loop does the same without it`
+		println("again")
+	}
+
+	for range ch { // want `leave _ out of the range; the loop does the same without it`
+		println("again")
+	}
+
+	var i int
+	for i = range list { // want `leave _ out of the range; the loop does the same without it`
+		println(i)
+	}
+
+	// want `leave _ out of the range; the loop does the same without it`
+	for i /* the text */ := range list {
+		println(i)
+	}
+
+	// want `leave _ out of the range; the loop does the same without it`
+	for i /* the index */, _ := range list {
+		println(i)
+	}
+}

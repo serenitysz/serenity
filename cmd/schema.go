@@ -17,7 +17,7 @@ func newSchemaCmd() *cobra.Command {
 with the schema that its $schema names, so it is only needed where that URL cannot be reached.`,
 		Example: "  serenity schema > schema.json",
 		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(*cobra.Command, []string) error {
 			if _, err := os.Stdout.Write(config.Schema()); err != nil {
 				return exception.InternalError("could not write the schema: %w", err)
 			}

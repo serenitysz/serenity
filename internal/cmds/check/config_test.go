@@ -38,7 +38,7 @@ func TestRunFollowsFilesSettings(t *testing.T) {
 			writeFile(t, filepath.Join(dir, filepath.FromSlash(file)), "package a\n\nfunc F(n int) int { return n * 41 }\n")
 		}
 
-		stdout, stderr, err := runCheck(t, dir, &CheckOptions{Formats: []string{"concise"}}, tt.args...)
+		stdout, stderr, err := runCheck(t, dir, &Options{Formats: []string{"concise"}}, tt.args...)
 		if code := exception.ExitCode(err); code > exception.ExitIssues {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -65,7 +65,7 @@ func TestJSONErrorListsConfigProblems(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "a.go"), "package a\n")
 	writeFile(t, filepath.Join(dir, "serenity.json"), "{\n\"issues\": {\"failOn\": \"warning\"},\n\"gti\": {}}")
 
-	stdout, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{"json"}})
+	stdout, _, err := runCheck(t, dir, &Options{Formats: []string{"json"}})
 	if exception.ExitCode(err) != exception.ExitUsage {
 		t.Fatalf("got %v", err)
 	}

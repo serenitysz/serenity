@@ -7,8 +7,8 @@ var Commit = sourceCommit
 
 const sourceCommit = "dirty"
 
-// Current version of the CLI
-var Version string = "1.0.0"
+// Version is that of the CLI. A release sets it, and Commit, when it is built.
+var Version = "1.0.0"
 
 // DocsURL is the documentation site. Rule pages live at DocsURL + "docs/rules/<rule-name>".
 const DocsURL = "https://serenity-website-amber.vercel.app/"

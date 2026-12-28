@@ -1,0 +1,31 @@
+package rules
+
+import (
+	"go/ast"
+	"strings"
+)
+
+// IsTest reports whether the file is one that only go test builds.
+func (r *Runner) IsTest() bool {
+	file := r.TokenFile()
+	return file != nil && strings.HasSuffix(file.Name(), "_test.go")
+}
+
+// Importable reports whether other packages can use what the file declares.
+func (r *Runner) Importable() bool { return r.File.Name.Name != "main" && !r.IsTest() }
+
+// HasGo reports whether the code is for Go 1.minor or a later version, by the go.mod of its module.
+func (r *Runner) HasGo(minor int) bool { return r.GoMinor == nil || r.GoMinor() >= minor }
+
+// IsErrorConstructor reports whether call is errors.New or fmt.Errorf, or that of a package that
+// replaces errors under its name.
+func IsErrorConstructor(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+
+	pkg, ok := sel.X.(*ast.Ident)
+
+	return ok && (pkg.Name == "errors" && sel.Sel.Name == "New" || pkg.Name == "fmt" && sel.Sel.Name == "Errorf")
+}

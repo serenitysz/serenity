@@ -42,7 +42,7 @@ func writeFile(t *testing.T, path, content string) {
 }
 
 // runCheck runs the check command in dir and returns stdout, stderr and the error.
-func runCheck(t *testing.T, dir string, opts *CheckOptions, args ...string) (stdout, stderr string, err error) {
+func runCheck(t *testing.T, dir string, opts *Options, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 
 	chdir(t, dir)
@@ -53,7 +53,7 @@ func runCheck(t *testing.T, dir string, opts *CheckOptions, args ...string) (std
 	return runCommand(t, cmd, opts, args...)
 }
 
-func runCommand(t *testing.T, cmd *cobra.Command, opts *CheckOptions, args ...string) (stdout, stderr string, err error) {
+func runCommand(t *testing.T, cmd *cobra.Command, opts *Options, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 
 	outR, outW, _ := os.Pipe()
@@ -88,7 +88,7 @@ func TestRunDeduplicatesOverlappingTargets(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "serenity.json"), magicConfig)
 	writeFile(t, filepath.Join(dir, "sub", "a.go"), magicSource)
 
-	stdout, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{"concise"}}, "sub", ".", "sub/a.go", "./...")
+	stdout, _, err := runCheck(t, dir, &Options{Formats: []string{"concise"}}, "sub", ".", "sub/a.go", "./...")
 	if exception.ExitCode(err) != exception.ExitIssues {
 		t.Fatalf("expected issues exit code, got %v", err)
 	}
@@ -103,7 +103,7 @@ func TestRunRejectsNonGoFileTarget(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "README.md"), "hi\n")
 
-	stdout, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{"json"}}, "README.md")
+	stdout, _, err := runCheck(t, dir, &Options{Formats: []string{"json"}}, "README.md")
 	if exception.ExitCode(err) != exception.ExitUsage {
 		t.Fatalf("expected usage exit code, got %d (%v)", exception.ExitCode(err), err)
 	}
@@ -121,7 +121,7 @@ func TestSARIFUsesFileURIOutsideWorkingDirectory(t *testing.T) {
 	work := filepath.Join(root, "work")
 	writeFile(t, filepath.Join(work, "serenity.json"), magicConfig)
 
-	stdout, _, _ := runCheck(t, work, &CheckOptions{Formats: []string{"sarif"}}, "../sub")
+	stdout, _, _ := runCheck(t, work, &Options{Formats: []string{"sarif"}}, "../sub")
 
 	if strings.Contains(stdout, `"uri":"../`) {
 		t.Fatalf("SARIF uses a ../ URI relative to %%SRCROOT%%:\n%s", stdout)
@@ -138,7 +138,7 @@ func TestRunFailsBeforeLintingWhenAnOutputCannotBeOpened(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "serenity.json"), magicConfig)
 	writeFile(t, filepath.Join(dir, "a.go"), magicSource)
 
-	stdout, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{"json", "sarif=missing/dir/x.sarif"}})
+	stdout, _, err := runCheck(t, dir, &Options{Formats: []string{"json", "sarif=missing/dir/x.sarif"}})
 	if exception.ExitCode(err) != exception.ExitUsage {
 		t.Fatalf("expected usage exit code, got %d (%v)", exception.ExitCode(err), err)
 	}
@@ -181,7 +181,7 @@ func TestLimitReachedFollowsTheEffectiveLimit(t *testing.T) {
 	outR, outW, _ := os.Pipe()
 	old := os.Stdout
 	os.Stdout = outW
-	_ = Run(cmd, nil, &CheckOptions{Write: true, Formats: []string{"json"}})
+	_ = Run(cmd, nil, &Options{Write: true, Formats: []string{"json"}})
 	os.Stdout = old
 	_ = outW.Close()
 	out, _ := io.ReadAll(outR)
@@ -217,7 +217,7 @@ func TestSummarySaysThatTheRunStoppedAtItsLimit(t *testing.T) {
 		writeFile(t, filepath.Join(dir, "serenity.json"),
 			strings.TrimSuffix(magicConfig, "}")+`,"issues":{"max":`+limit+`}}`)
 
-		opts := &CheckOptions{Formats: []string{"pretty", "markdown"}, FailOn: "never", Again: "serenity check"}
+		opts := &Options{Formats: []string{"pretty", "markdown"}, FailOn: "never", Again: "serenity check"}
 
 		page, stderr, _ := runCheck(t, dir, opts)
 		if strings.HasSuffix(stderr, row) != stopped || strings.Contains(page, notice) != stopped {
@@ -230,12 +230,12 @@ func TestSummarySaysThatTheRunStoppedAtItsLimit(t *testing.T) {
 			want = line
 		}
 
-		lines, stderr, _ := runCheck(t, dir, &CheckOptions{Formats: []string{"concise"}})
+		lines, stderr, _ := runCheck(t, dir, &Options{Formats: []string{"concise"}})
 		if stderr != want || strings.Count(lines, "\n") != strings.Count(lines, "a.go:") {
 			t.Errorf("limit %s: concise wrote %q to stderr, and to stdout\n%s", limit, stderr, lines)
 		}
 
-		if _, stderr, _ = runCheck(t, dir, &CheckOptions{Formats: []string{"concise", "pretty"}}); strings.Contains(stderr, line) {
+		if _, stderr, _ = runCheck(t, dir, &Options{Formats: []string{"concise", "pretty"}}); strings.Contains(stderr, line) {
 			t.Errorf("limit %s: the summary and concise both have the notice", limit)
 		}
 	}
@@ -250,17 +250,17 @@ func TestGitHubPathsAreRelativeToTheWorkspace(t *testing.T) {
 	writeFile(t, filepath.Join(sub, "api", "a.go"), magicSource)
 	t.Setenv("GITHUB_WORKSPACE", root)
 
-	gh, _, _ := runCheck(t, sub, &CheckOptions{Formats: []string{"github"}})
+	gh, _, _ := runCheck(t, sub, &Options{Formats: []string{"github"}})
 	if !strings.Contains(gh, "file=backend/api/a.go,") {
 		t.Fatalf("expected workspace-relative annotation paths:\n%s", gh)
 	}
 
-	sarif, _, _ := runCheck(t, sub, &CheckOptions{Formats: []string{"sarif"}})
+	sarif, _, _ := runCheck(t, sub, &Options{Formats: []string{"sarif"}})
 	if !strings.Contains(sarif, `"uri":"backend/api/a.go"`) {
 		t.Fatalf("expected workspace-relative SARIF URIs:\n%s", sarif)
 	}
 
-	concise, _, _ := runCheck(t, sub, &CheckOptions{Formats: []string{"concise"}})
+	concise, _, _ := runCheck(t, sub, &Options{Formats: []string{"concise"}})
 	if !strings.HasPrefix(concise, "api/a.go:") {
 		t.Fatalf("concise paths must stay relative to the working directory:\n%s", concise)
 	}
@@ -272,7 +272,7 @@ func TestFixedIssuesShowNoCurrentSource(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "serenity.json"), `{"linter":{"preset":"none","rules":{"use-inc-dec":"warn"}}}`)
 	writeFile(t, filepath.Join(dir, "a.go"), "package sample\n\nfunc F() int {\n\tn := 0\n\tn += 1\n\treturn n\n}\n")
 
-	stdout, stderr, err := runCheck(t, dir, &CheckOptions{Write: true, Formats: []string{"json", "pretty"}})
+	stdout, stderr, err := runCheck(t, dir, &Options{Write: true, Formats: []string{"json", "pretty"}})
 	if err != nil {
 		t.Fatalf("expected a clean run after fixing, got %v", err)
 	}
@@ -292,7 +292,7 @@ func TestFooterComesAfterIssuesWhenTheRunPasses(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "serenity.json"), magicConfig)
 	writeFile(t, filepath.Join(dir, "a.go"), magicSource)
 
-	_, stderr, err := runCheck(t, dir, &CheckOptions{FailOn: "never"}, ".")
+	_, stderr, err := runCheck(t, dir, &Options{FailOn: "never"}, ".")
 	if err != nil {
 		t.Fatalf("expected a passing run, got %v", err)
 	}
@@ -334,7 +334,7 @@ func TestFixSettingInEveryOutput(t *testing.T) {
 		writeFile(t, filepath.Join(dir, "serenity.json"),
 			`{"linter":{"preset":"none","rules":{"use-inc-dec":`+tt.setting+`}}}`)
 
-		check := func(opts CheckOptions, format, after string) string {
+		check := func(opts Options, format, after string) string {
 			t.Helper()
 			writeFile(t, path, src)
 
@@ -348,16 +348,16 @@ func TestFixSettingInEveryOutput(t *testing.T) {
 			return stdout
 		}
 
-		if got := check(CheckOptions{}, "json", src); !strings.Contains(got, `"fix":"`+tt.state+`"`) || !strings.Contains(got, tt.counts) {
+		if got := check(Options{}, "json", src); !strings.Contains(got, `"fix":"`+tt.state+`"`) || !strings.Contains(got, tt.counts) {
 			t.Errorf("%s: want the fix %q and the counts %s:\n%s", tt.setting, tt.state, tt.counts, got)
 		}
 
-		if got := check(CheckOptions{}, "concise", src); !strings.HasSuffix(got, `for "n" in function "F"`+tt.label+"\n") {
+		if got := check(Options{}, "concise", src); !strings.HasSuffix(got, `for "n" in function "F"`+tt.label+"\n") {
 			t.Errorf("%s: want the label %q:\n%s", tt.setting, tt.label, got)
 		}
 
-		check(CheckOptions{Write: true}, "json", tt.write)
-		check(CheckOptions{Write: true, Unsafe: true}, "json", tt.unsafe)
+		check(Options{Write: true}, "json", tt.write)
+		check(Options{Write: true, Unsafe: true}, "json", tt.unsafe)
 	}
 }
 
@@ -370,7 +370,7 @@ func TestCheckWithoutWriteNeverEditsFiles(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "serenity.json"), `{"linter":{"rules":{"use-error-string-format":"warn"}}}`)
 	writeFile(t, filepath.Join(dir, "a.go"), src)
 
-	stdout, _, _ := runCheck(t, dir, &CheckOptions{Formats: []string{"concise"}}, ".")
+	stdout, _, _ := runCheck(t, dir, &Options{Formats: []string{"concise"}}, ".")
 	if !strings.Contains(stdout, "[fixable]") {
 		t.Fatalf("expected fixable issues to be reported:\n%s", stdout)
 	}
@@ -427,7 +427,7 @@ func TestCheckRefusesOutputsThatOverwriteConfigOrSource(t *testing.T) {
 	}
 
 	for format, want := range cases {
-		_, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{format}}, ".")
+		_, _, err := runCheck(t, dir, &Options{Formats: []string{format}}, ".")
 		code, msg := exception.ExitCode(err), exception.Message(err)
 		if code != exception.ExitUsage || !strings.Contains(msg, want) {
 			t.Fatalf("-f %s: expected a usage error containing %q, got %v", format, want, err)
@@ -449,19 +449,19 @@ func TestCheckRefusesOutputsThatOverwriteConfigOrSource(t *testing.T) {
 // /private/var, so a workspace under /var never matched the working directory.
 func TestGitHubPathsFollowASymlinkedWorkspace(t *testing.T) {
 	root := t.TempDir()
-	real := filepath.Join(root, "real")
+	target := filepath.Join(root, "real")
 	link := filepath.Join(root, "link")
-	writeFile(t, filepath.Join(real, "backend", "serenity.json"), magicConfig)
-	writeFile(t, filepath.Join(real, "backend", "api", "a.go"), magicSource)
+	writeFile(t, filepath.Join(target, "backend", "serenity.json"), magicConfig)
+	writeFile(t, filepath.Join(target, "backend", "api", "a.go"), magicSource)
 
-	if err := os.Symlink(real, link); err != nil {
+	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
 	t.Setenv("GITHUB_WORKSPACE", link)
 	t.Setenv("PWD", "") // make os.Getwd return the resolved path, as it does on macOS
 
-	gh, _, _ := runCheck(t, filepath.Join(link, "backend"), &CheckOptions{Formats: []string{"github"}})
+	gh, _, _ := runCheck(t, filepath.Join(link, "backend"), &Options{Formats: []string{"github"}})
 	if !strings.Contains(gh, "file=backend/api/a.go,") {
 		t.Fatalf("expected workspace-relative annotation paths:\n%s", gh)
 	}
@@ -473,7 +473,7 @@ func TestParseErrorsShowTheirLine(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "a.go"), "package a\n\nfunc F() {\n\tx := (1\n}\n")
 	writeFile(t, filepath.Join(dir, "b.go"), "package a\n")
 
-	stdout, stderr, _ := runCheck(t, dir, &CheckOptions{Formats: []string{"json", "pretty"}})
+	stdout, stderr, _ := runCheck(t, dir, &Options{Formats: []string{"json", "pretty"}})
 
 	if !strings.Contains(stdout, `"source":"\tx := (1"`) {
 		t.Errorf("no source in the JSON:\n%s", stdout)

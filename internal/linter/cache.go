@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	// v14: files tell whether their issues depend on the package.
-	cacheSchemaVersion = "v14"
+	// v15: packages tell the version of Go that their issues depend on.
+	cacheSchemaVersion = "v15"
 	cacheHashSize      = sha256.Size
 	// racyWindow is how long before a run a file must have last changed for the run to store
 	// its stamps, like git's racy index entries: another change within the same clock tick
@@ -45,6 +45,8 @@ type cacheStore struct {
 	build string
 	// settledBefore: the stamps of files changed since, in Unix nanoseconds, are not stored.
 	settledBefore int64
+	// goVersion returns the version of Go for the code of a folder.
+	goVersion func(dir string) int
 
 	entries []cacheEntry // sorted by key; they alias the file's bytes
 	// found has whether this run looked up the package of each entry, which is still there then. It is
@@ -255,7 +257,26 @@ func (c *cacheStore) load(
 		return dst, nil, false
 	}
 
+	goMinor := int(dec.takeUvarint())
+	if goMinor != 0 && goMinor != c.goVersion(filepath.Dir(inputs[0].Path)) {
+		return dst, nil, false
+	}
+
 	encoded := dec.data[dec.off:]
+
+	if issues, ok = dec.takeIssues(inputs, dst); !ok {
+		return dst, nil, false
+	}
+
+	if c.hasNewStamps(inputs) || others != nil && c.hasNewStamps(others.inputs) {
+		c.put(key, append(c.encodeSources(sources{inputs, others, goMinor}, len(encoded)), encoded...))
+	}
+
+	return issues, others, true
+}
+
+// takeIssues appends the issues of the files in inputs to dst.
+func (d *cacheDecoder) takeIssues(inputs []packageInput, dst []rules.Issue) (issues []rules.Issue, ok bool) {
 	total := 0
 
 	for i := range inputs {
@@ -263,29 +284,25 @@ func (c *cacheStore) load(
 	}
 
 	// An issue takes at least a byte per field: a larger count is damage.
-	if total < 0 || total > len(encoded) {
-		return dst, nil, false
+	if total < 0 || total > len(d.data)-d.off {
+		return dst, false
 	}
 
 	issues = slices.Grow(dst, total)
 
 	for i := range inputs {
 		line := uint32(0)
-		dec.size = uint64(inputs[i].Size)
+		d.size = uint64(inputs[i].Size)
 
 		for range inputs[i].Issues {
-			line = dec.takeIssue(&issues, inputs[i].Path, line)
-			if dec.err != nil {
-				return dst, nil, false
+			line = d.takeIssue(&issues, inputs[i].Path, line)
+			if d.err != nil {
+				return dst, false
 			}
 		}
 	}
 
-	if c.hasNewStamps(inputs) || others != nil && c.hasNewStamps(others.inputs) {
-		c.put(key, append(c.encodeInputs(inputs, others, len(encoded)), encoded...))
-	}
-
-	return issues, others, true
+	return issues, true
 }
 
 // hasNewStamps reports whether one of the files was read and is unchanged: storing its new
@@ -300,17 +317,25 @@ func (c *cacheStore) hasNewStamps(inputs []packageInput) bool {
 	return false
 }
 
-// save stores the issues of each file of a package. others are the files that they also depend on,
-// nil when they were not needed.
-func (c *cacheStore) save(key string, inputs []packageInput, issues [][]rules.Issue, others *otherFiles) {
+// sources is what the issues of a package come from.
+type sources struct {
+	inputs []packageInput
+	// others are the files next to these that the issues also depend on, or nil when they do not, and
+	// goMinor is the version of Go that a rule asked for, or 0.
+	others  *otherFiles
+	goMinor int
+}
+
+// save stores the issues of each file of a package.
+func (c *cacheStore) save(key string, from sources, issues [][]rules.Issue) {
 	total := 0
 
-	for i := range inputs {
-		inputs[i].Issues = len(issues[i])
+	for i := range from.inputs {
+		from.inputs[i].Issues = len(issues[i])
 		total += len(issues[i])
 	}
 
-	buf := c.encodeInputs(inputs, others, total*cacheIssueSizeHint)
+	buf := c.encodeSources(from, total*cacheIssueSizeHint)
 
 	edits := editEncoder{}
 
@@ -393,19 +418,17 @@ func (c *cacheStore) settled(input *packageInput) bool {
 	return readfile.HasChangeTime && input.ChangeTime < c.settledBefore
 }
 
-// encodeInputs starts an entry: the files, and the other files, if the issues depend on them. It
-// leaves room for issues, the size in bytes of what follows.
-func (c *cacheStore) encodeInputs(inputs []packageInput, others *otherFiles, issues int) []byte {
-	buf := make([]byte, 0, len(inputs)*cacheInputSizeHint+issues)
-	buf = c.appendInputs(buf, inputs)
+// encodeSources starts an entry whose issues take that many bytes.
+func (c *cacheStore) encodeSources(from sources, issues int) []byte {
+	buf := make([]byte, 0, len(from.inputs)*cacheInputSizeHint+issues)
+	buf = c.appendInputs(buf, from.inputs)
 
 	// None at all is not the same as not having looked: one may appear.
-	buf = appendBool(buf, others != nil)
-	if others == nil {
-		return buf
+	if buf = appendBool(buf, from.others != nil); from.others != nil {
+		buf = c.appendInputs(buf, from.others.inputs)
 	}
 
-	return c.appendInputs(buf, others.inputs)
+	return binary.AppendUvarint(buf, uint64(from.goMinor))
 }
 
 func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {

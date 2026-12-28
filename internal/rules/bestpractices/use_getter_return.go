@@ -9,53 +9,24 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type UseGetterReturnRule struct {
-	Severity rules.Severity
-}
-
-func (r *UseGetterReturnRule) Name() string {
-	return "use-getter-return"
-}
-
-func (r *UseGetterReturnRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.FuncDecl)(nil)}
-}
-
-func (r *UseGetterReturnRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
-		return
-	}
-
+// UseGetterReturn reports a function named Get that gives no value: not in a result besides an error,
+// nor through a parameter.
+func UseGetterReturn(runner *rules.Runner, node ast.Node) {
 	fn := node.(*ast.FuncDecl)
 
-	if fn.Name == nil || !isGetter(fn.Name.Name) || givesThroughParam(fn.Type.Params) {
+	if !isGetter(fn.Name.Name) || givesThroughParam(fn.Type.Params) {
 		return
 	}
 
-	results := fn.Type.Results
-
-	if results == nil || len(results.List) == 0 {
-		r.report(runner, fn)
-		return
-	}
-
-	nonErrorReturns := 0
-
-	for _, field := range results.List {
-		if isErrorType(field.Type) && !getsError(fn) {
-			continue
-		}
-
-		count := max(1, len(field.Names))
-
-		nonErrorReturns += count
-
-		if nonErrorReturns > 0 {
-			return
+	if results := fn.Type.Results; results != nil {
+		for _, field := range results.List {
+			if !isErrorType(field.Type) || getsError(fn) {
+				return
+			}
 		}
 	}
 
-	r.report(runner, fn)
+	runner.Report(fn.Name.Pos(), rules.Issue{ArgStr1: fn.Name.Name})
 }
 
 // isGetter reports whether name starts with the word Get: Get, GetName and Get2, not Getaway.
@@ -121,21 +92,7 @@ func givesThroughParam(params *ast.FieldList) bool {
 	return false
 }
 
-func (r *UseGetterReturnRule) report(runner *rules.Runner, fn *ast.FuncDecl) {
-	runner.Report(fn.Name.Pos(), rules.Issue{
-		ArgStr1:  fn.Name.Name,
-		ID:       rules.UseGetterReturnID,
-		Severity: r.Severity,
-	})
-}
-
 func isErrorType(expr ast.Expr) bool {
-	switch t := expr.(type) {
-	case *ast.Ident:
-		return t.Name == "error"
-	case *ast.SelectorExpr:
-		return false
-	}
-
-	return false
+	id, ok := expr.(*ast.Ident)
+	return ok && id.Name == "error"
 }

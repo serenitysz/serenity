@@ -1,0 +1,10 @@
+{
+  "linter": {
+    "preset": "none",
+    "rules": {
+      "no-magic-numbers": "warn",
+      "use-exported-comments": { "kinds": ["functions", "interface-methods", "unexported-type-methods", "methods"] },
+      "use-doc-comment-format": { "kinds": ["functions", "interface-methods"] }
+    }
+  }
+}

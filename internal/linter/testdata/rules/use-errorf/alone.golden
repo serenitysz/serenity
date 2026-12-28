@@ -1,0 +1,7 @@
+package sample
+
+import "fmt"
+
+func alone(id int) error {
+	return fmt.Errorf("no user %d", id) // want `use fmt.Errorf(...) instead of errors.New(fmt.Sprintf(...))`
+}

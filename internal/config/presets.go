@@ -6,16 +6,13 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// The values of linter.preset. The third one is none.
-const (
-	Recommended = "recommended"
-	Strict      = "strict"
-)
+// NoPreset is the value of linter.preset without any rule. The others are those of rules.Presets.
+const NoPreset = "none"
 
 const (
 	// defaultMaxIssues is how many issues a run reports when the config does not say. GitHub gets all.
 	defaultMaxIssues = 20
-	// strictMaxParams is the only limit of the strict preset that is not the default one.
+	// strictMaxParams is the only limit of strict and all that is not the default one.
 	strictMaxParams = 4
 )
 
@@ -31,7 +28,7 @@ func OnGitHub() bool {
 // base returns what a config file starts from: a key that the file leaves out has its value here.
 func base() *rules.Config {
 	cfg := &rules.Config{
-		Linter: rules.LinterConfig{Preset: Recommended},
+		Linter: rules.LinterConfig{Preset: rules.Recommended},
 		Files:  rules.FilesConfig{Generated: rules.GeneratedSkip},
 		Issues: rules.IssuesConfig{Max: defaultMaxIssues, FailOn: rules.DefaultFailOn.String()},
 	}
@@ -62,22 +59,24 @@ func resolve(cfg *rules.Config) *rules.Config {
 	return cfg
 }
 
-// PresetRules returns the rules of a preset. strict has all of them, as errors, but the one that
-// needs to know which packages it is about.
+// PresetRules returns the rules of a preset. But for those of recommended, all are errors.
 func PresetRules(preset string) rules.RuleSet {
+	var severity string
+	if preset != rules.Recommended {
+		severity = "error"
+	}
+
 	set := rules.RuleSet{}
 
-	for _, name := range rules.LintRules() {
-		switch rule := rules.RuleNamed(name); {
-		case preset == Recommended && rule.Recommended:
-			set[name] = rules.RuleConfig{}
-		case preset == Strict && !rule.Takes("packages"):
-			set[name] = rules.RuleConfig{Severity: "error"}
+	for _, rule := range rules.AllRules() {
+		if rule.In(preset) {
+			set[rule.Name] = rules.RuleConfig{Severity: severity}
 		}
 	}
 
-	if preset == Strict {
-		set["max-params"] = rules.RuleConfig{Severity: "error", Max: new(uint16(strictMaxParams))}
+	if rule, ok := set["max-params"]; ok && severity != "" {
+		rule.Max = new(uint16(strictMaxParams))
+		set["max-params"] = rule
 	}
 
 	return rules.RuleSet{}.With(set)

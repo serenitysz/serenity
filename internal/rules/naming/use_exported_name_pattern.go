@@ -2,7 +2,6 @@ package naming
 
 import (
 	"go/ast"
-	"go/token"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -10,104 +9,65 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type UseExportedNamePatternRule struct {
-	Severity rules.Severity
-	Pattern  *namePattern
-}
+// UseExportedNamePattern returns the check for package-level exported names that do not match pattern:
+// functions, methods, types, constants, variables, struct fields and interface methods. Declarations
+// inside functions, parameters and type parameters are not exported, so they are skipped.
+func UseExportedNamePattern(pattern string) rules.Check {
+	allowed := compilePattern(pattern)
 
-func NewUseExportedNamePatternRule(severity rules.Severity, pattern string) *UseExportedNamePatternRule {
-	return &UseExportedNamePatternRule{Severity: severity, Pattern: compilePattern(pattern)}
-}
+	return func(runner *rules.Runner, node ast.Node) {
+		name := node.(*ast.Ident).Name
+		if !ast.IsExported(name) || allowed.match(name) {
+			return
+		}
 
-func (r *UseExportedNamePatternRule) Name() string {
-	return "use-exported-name-pattern"
-}
-
-func (r *UseExportedNamePatternRule) Targets() []ast.Node {
-	return []ast.Node{
-		(*ast.FuncDecl)(nil),
-		(*ast.TypeSpec)(nil),
-		(*ast.ValueSpec)(nil),
-		(*ast.Field)(nil),
+		if kind := exportedKind(runner); kind != "" {
+			runner.Report(node.Pos(), rules.Issue{ArgStr1: rules.PackContext2(kind, name)})
+		}
 	}
 }
 
-// Run checks package-level exported names: functions, methods, types, constants, variables,
-// struct fields and interface methods. Declarations inside functions, parameters and type
-// parameters are not exported, so they are skipped.
-func (r *UseExportedNamePatternRule) Run(runner *rules.Runner, node ast.Node) {
-	switch n := node.(type) {
+// fieldOwner is the Ancestor depth of the type that has the field whose name is being visited.
+const fieldOwner = 3
+
+// exportedKind returns what the exported name being visited is, or "" when no other package uses it.
+func exportedKind(runner *rules.Runner) string {
+	switch decl := runner.Parent.(type) {
 	case *ast.FuncDecl:
 		// go test finds tests, benchmarks, fuzz targets and examples by name, and examples
 		// need an underscore (ExampleT_Method), so their names are not the author's choice.
-		if n.Recv == nil && isTestEntryPoint(runner, n.Name.Name) {
-			return
+		if decl.Recv == nil && isTestEntryPoint(runner, decl.Name.Name) {
+			return ""
 		}
 
-		r.check(runner, "function", n.Name)
-
+		return "function"
 	case *ast.TypeSpec:
 		if runner.CurrentFunc.Name == "" {
-			r.check(runner, "type", n.Name)
+			return "type"
 		}
-
 	case *ast.ValueSpec:
-		if runner.CurrentFunc.Name != "" {
-			return
-		}
-
-		kind := "value"
-		if decl, ok := runner.Parent.(*ast.GenDecl); ok {
-			kind = valueKind(decl.Tok)
-		}
-
-		for _, name := range n.Names {
-			r.check(runner, kind, name)
-		}
-
-	case *ast.Field:
-		if runner.CurrentFunc.Name != "" || len(n.Names) == 0 {
-			return
-		}
-
-		kind := "field"
-
-		switch runner.Ancestor(rules.Grandparent).(type) {
-		case *ast.StructType:
-		case *ast.InterfaceType:
-			kind = "method"
+		switch {
+		case runner.CurrentFunc.Name != "":
+			return ""
+		case runner.ConstDepth > 0:
+			return "const"
 		default:
-			return
+			return "var"
+		}
+	case *ast.Field:
+		if runner.CurrentFunc.Name != "" {
+			return ""
 		}
 
-		for _, name := range n.Names {
-			r.check(runner, kind, name)
+		switch runner.Ancestor(fieldOwner).(type) {
+		case *ast.StructType:
+			return "field"
+		case *ast.InterfaceType:
+			return "method"
 		}
 	}
-}
 
-func valueKind(tok token.Token) string {
-	if tok == token.CONST {
-		return "const"
-	}
-
-	return "var"
-}
-
-func (r *UseExportedNamePatternRule) check(runner *rules.Runner, kind string, id *ast.Ident) {
-	if id == nil || !ast.IsExported(id.Name) || r.Pattern.match(id.Name) {
-		return
-	}
-
-	if runner.Stopped() {
-		return
-	}
-
-	runner.Report(id.NamePos, rules.Issue{
-		ArgStr1:  rules.PackContext2(kind, id.Name),
-		ID:       rules.UseExportedNamePatternID,
-		Severity: r.Severity,
-	})
+	return ""
 }
 
 // isTestEntryPoint reports whether name is one go test runs from a _test.go file, by the
@@ -123,9 +83,7 @@ func isTestEntryPoint(runner *rules.Runner, name string) bool {
 			return false
 		}
 
-		file := runner.TokenFile()
-
-		return file != nil && strings.HasSuffix(file.Name(), "_test.go")
+		return runner.IsTest()
 	}
 
 	return false

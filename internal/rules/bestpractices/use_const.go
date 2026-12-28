@@ -6,43 +6,22 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type UseConstRule struct {
-	Severity rules.Severity
-}
-
-func (a *UseConstRule) Name() string {
-	return "use-const"
-}
-
-func (a *UseConstRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.ValueSpec)(nil)}
-}
-
-func (a *UseConstRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
+// UseConst reports the variables that the runner has as candidates for a constant.
+func UseConst(runner *rules.Runner, node ast.Node) {
+	if len(runner.ConstCandidates) == 0 {
 		return
 	}
 
-	v := node.(*ast.ValueSpec)
+	spec := node.(*ast.ValueSpec)
 
-	if len(v.Values) == 0 || len(runner.ConstCandidates) == 0 {
-		return
-	}
-
-	for i, name := range v.Names {
-		if i >= len(v.Values) {
-			break
-		}
-
-		if _, ok := v.Values[i].(*ast.BasicLit); !ok {
+	for i, name := range spec.Names[:min(len(spec.Names), len(spec.Values))] {
+		if _, ok := spec.Values[i].(*ast.BasicLit); !ok {
 			continue
 		}
 
 		if _, ok := runner.ConstCandidates[name]; ok {
 			runner.Report(name.Pos(), rules.Issue{
-				Severity: a.Severity,
-				ArgStr1:  rules.PackContext2(name.Name, rules.CurrentFunctionName(runner)),
-				ID:       rules.UseConstID,
+				ArgStr1: rules.PackContext2(name.Name, rules.CurrentFunctionName(runner)),
 			})
 		}
 	}

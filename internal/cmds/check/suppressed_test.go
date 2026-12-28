@@ -27,15 +27,15 @@ func TestSummaryCountsSuppressedIssues(t *testing.T) {
 
 	for _, tt := range []struct {
 		name string
-		opts CheckOptions
+		opts Options
 		want string
 	}{
-		{"cold", CheckOptions{}, `"suppressed":6,"failOn"`},
-		{"cached", CheckOptions{}, `"suppressed":6,"failOn"`},
-		{"uncached", CheckOptions{ConfigPath: "uncached.json"}, `"suppressed":6,"failOn"`},
-		{"limit", CheckOptions{ConfigPath: "limit.json"}, `"fixed":0,"failOn"`},
-		{"fixes", CheckOptions{Write: true}, `"fixed":3,"fixPasses":1,"suppressed":6,"failOn"`},
-		{"fixed", CheckOptions{}, `"total":0,"errors":0,"warnings":0,"infos":0,"fixable":0,"unsafeFixable":0,"fixed":0,"suppressed":6`},
+		{"cold", Options{}, `"suppressed":6,"failOn"`},
+		{"cached", Options{}, `"suppressed":6,"failOn"`},
+		{"uncached", Options{ConfigPath: "uncached.json"}, `"suppressed":6,"failOn"`},
+		{"limit", Options{ConfigPath: "limit.json"}, `"fixed":0,"failOn"`},
+		{"fixes", Options{Write: true}, `"fixed":3,"fixPasses":1,"suppressed":6,"failOn"`},
+		{"fixed", Options{}, `"total":0,"errors":0,"warnings":0,"infos":0,"fixable":0,"unsafeFixable":0,"fixed":0,"suppressed":6`},
 	} {
 		tt.opts.Formats = []string{"json", "pretty"}
 
@@ -51,7 +51,7 @@ func TestSummaryCountsSuppressedIssues(t *testing.T) {
 
 	writeFile(t, filepath.Join(dir, "a.go"), source)
 
-	_, _, err := runCheck(t, dir, &CheckOptions{})
+	_, _, err := runCheck(t, dir, &Options{})
 	if err == nil || !strings.Contains(err.Error(), "1 issue found (1 warning; 6 suppressed)") {
 		t.Errorf("got the summary %v", err)
 	}

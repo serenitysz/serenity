@@ -40,7 +40,7 @@ func TestOverrides(t *testing.T) {
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
 
 	root := writeFiles(t, map[string]string{"a.go": src, "a_test.go": src, "gen/b.go": src, "gen/b_test.go": src})
-	max := func(n uint16) rules.RuleSet { return rules.RuleSet{"max-params": {Max: &n}} }
+	atMost := func(n uint16) rules.RuleSet { return rules.RuleSet{"max-params": {Max: &n}} }
 	in := func(set rules.RuleSet, files ...string) rules.Override {
 		return rules.Override{Files: files, Rules: set}
 	}
@@ -52,9 +52,9 @@ func TestOverrides(t *testing.T) {
 		"none":     {nil, []string{"warn", "warn", "warn", "warn"}},
 		"off":      {[]rules.Override{in(rules.RuleSet{"max-params": {Off: true}}, "*_test.go")}, []string{"warn", "", "warn", ""}},
 		"two":      {[]rules.Override{in(rules.RuleSet{"max-params": {Off: true}}, "/a.go", "gen/b.go")}, []string{"", "warn", "", "warn"}},
-		"limit":    {[]rules.Override{in(max(3), "gen/**")}, []string{"warn", "warn", "", ""}},
+		"limit":    {[]rules.Override{in(atMost(3), "gen/**")}, []string{"warn", "warn", "", ""}},
 		"severity": {[]rules.Override{in(rules.RuleSet{"max-params": {Severity: "error"}}, "gen")}, []string{"warn", "warn", "error", "error"}},
-		"unused": {[]rules.Override{{Off: true, Files: []string{"gen"}, Rules: rules.RuleSet{"max-params": {Off: true}}}, in(max(3), "/a.go")},
+		"unused": {[]rules.Override{{Off: true, Files: []string{"gen"}, Rules: rules.RuleSet{"max-params": {Off: true}}}, in(atMost(3), "/a.go")},
 			[]string{"", "warn", "warn", "warn"}},
 		"another rule": {
 			[]rules.Override{in(warn("use-inc-dec"), "gen/b.go")}, []string{"warn", "warn", "warn inc", "warn"},
@@ -68,7 +68,7 @@ func TestOverrides(t *testing.T) {
 			[]string{"warn", "", "warn", ""},
 		},
 		"both, merged": {
-			[]rules.Override{in(max(3), "gen/**"), in(rules.RuleSet{"max-params": {Severity: "error"}}, "*_test.go")},
+			[]rules.Override{in(atMost(3), "gen/**"), in(rules.RuleSet{"max-params": {Severity: "error"}}, "*_test.go")},
 			[]string{"warn", "error", "", ""},
 		},
 	} {

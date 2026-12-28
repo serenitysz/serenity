@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"iter"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -24,27 +26,51 @@ type ruleVisit struct {
 	constDepth int
 }
 
-// visitRecorder is a rule that records the calls instead of checking anything.
-type visitRecorder struct{ visits []ruleVisit }
+// recordingRules returns rules that record the calls instead of checking anything, by the list of
+// ActiveRules that each is in.
+func recordingRules() (visits map[string]*[]ruleVisit, active *ActiveRules) {
+	visits, active = map[string]*[]ruleVisit{}, &ActiveRules{}
 
-func (*visitRecorder) Name() string        { return "recorder" }
-func (*visitRecorder) Targets() []ast.Node { return nil }
+	for list, add := range ruleLists(active) {
+		recorded := &[]ruleVisit{}
+		visits[list] = recorded
 
-func (v *visitRecorder) Run(runner *rules.Runner, node ast.Node) {
-	v.visits = append(v.visits, ruleVisit{
-		node:       node,
-		parent:     runner.Parent,
-		stack:      slices.Clone(runner.Stack),
-		fn:         runner.CurrentFunc,
-		loopDepth:  runner.LoopDepth,
-		constDepth: runner.ConstDepth,
-	})
+		add(rules.Rule{Check: func(runner *rules.Runner, node ast.Node) {
+			*recorded = append(*recorded, ruleVisit{
+				node:       node,
+				parent:     runner.Parent,
+				stack:      slices.Clone(runner.Stack),
+				fn:         runner.CurrentFunc,
+				loopDepth:  runner.LoopDepth,
+				constDepth: runner.ConstDepth,
+			})
+		}})
+	}
+
+	return visits, active
+}
+
+// ruleLists yields the name of each list of active, and what adds a rule to it.
+func ruleLists(active *ActiveRules) iter.Seq2[string, func(rules.Rule)] {
+	return func(yield func(string, func(rules.Rule)) bool) {
+		for field, value := range reflect.ValueOf(active).Elem().Fields() {
+			if !field.IsExported() {
+				continue
+			}
+
+			list := value.Addr().Interface().(*[]rules.Rule)
+			if !yield(field.Name, func(rule rules.Rule) { *list = append(*list, rule) }) {
+				return
+			}
+		}
+	}
 }
 
 // ruleFixture replays the walk over one file for a single rule, so a measurement holds that
 // rule and nothing of the walk.
 type ruleFixture struct {
-	rule   rules.Rule
+	name   string
+	rule   []rules.Rule
 	runner rules.Runner
 	visits []ruleVisit
 	issues []rules.Issue
@@ -59,7 +85,7 @@ func (f *ruleFixture) run() int {
 		f.runner.Parent, f.runner.Stack, f.runner.CurrentFunc = v.parent, v.stack, v.fn
 		f.runner.LoopDepth, f.runner.ConstDepth = v.loopDepth, v.constDepth
 
-		f.rule.Run(&f.runner, v.node)
+		f.runner.Run(f.rule, v.node)
 	}
 
 	return len(f.issues)
@@ -80,60 +106,35 @@ func ruleFixtures(tb testing.TB, src string) []*ruleFixture {
 
 	fset := token.NewFileSet()
 
-	file, err := l.parseFile(fset, "bench.go", []byte(src))
+	file, err := l.parseFile(fset, "bench.go", []byte(src), l.ActiveRules.comments)
 	if err != nil {
 		tb.Fatalf("the source does not parse: %v", err)
 	}
 
-	recorder := &visitRecorder{}
-	recording := &ActiveRules{}
-	seen := map[rules.Rule]bool{}
-	var active []rules.Rule
-
-	slots, all := reflect.ValueOf(recording).Elem(), reflect.ValueOf(l.ActiveRules).Elem()
-	for i := range slots.NumField() {
-		if slots.Type().Field(i).Type != reflect.TypeFor[[]rules.Rule]() {
-			continue
-		}
-
-		slots.Field(i).Set(reflect.ValueOf([]rules.Rule{recorder}))
-
-		for _, rule := range all.Field(i).Interface().([]rules.Rule) {
-			if !seen[rule] {
-				seen[rule] = true
-				active = append(active, rule)
-			}
-		}
-	}
-
+	visits, recording := recordingRules()
 	runner := rules.Runner{File: file, Src: []byte(src), Fset: fset}
 	l.runFile(&runner, runner.File, recording)
 
 	runner.ConstCandidates, _ = fileCandidates(&runner)
 
-	fixtures := make([]*ruleFixture, 0, len(active))
+	var fixtures []*ruleFixture
 
-	for _, rule := range active {
-		f := &ruleFixture{rule: rule, runner: runner}
-		f.runner.Issues = &f.issues
-		f.runner.IssuesCount = new(uint16)
+	for field, value := range reflect.ValueOf(l.ActiveRules).Elem().Fields() {
+		if !field.IsExported() {
+			continue
+		}
 
-		for _, v := range recorder.visits {
-			for _, target := range rule.Targets() {
-				if reflect.TypeOf(target) == reflect.TypeOf(v.node) {
-					f.visits = append(f.visits, v)
-				}
+		for _, rule := range value.Interface().([]rules.Rule) {
+			f := &ruleFixture{
+				name: rules.GetRuleName(rule.ID), rule: []rules.Rule{rule}, runner: runner, visits: *visits[field.Name],
 			}
+			f.runner.Issues = &f.issues
+
+			// The first run grows the issue slice; the next ones reuse it.
+			f.run()
+
+			fixtures = append(fixtures, f)
 		}
-
-		if len(f.visits) == 0 {
-			tb.Fatalf("%s: the source has no node for it", rule.Name())
-		}
-
-		// The first run grows the issue slice; the next ones reuse it.
-		f.run()
-
-		fixtures = append(fixtures, f)
 	}
 
 	return fixtures
@@ -159,6 +160,7 @@ import (
 
 const limit = 12
 
+// ErrEmpty is about a file without items.
 var ErrEmpty = errors.New("empty input")
 
 `)
@@ -217,6 +219,37 @@ func split%[1]d(s, sep string) (*Store%[1]d, map[string]int, bool) {
 	return &Store%[1]d{Name: head}, map[string]int{tail: limit}, found
 }
 
+func wait%[1]d(ctx context.Context, found <-chan string) error {
+	stop := context.AfterFunc(ctx, func() { println("stopped") })
+	defer stop()
+
+	select {
+	case item := <-found:
+		if item == "" {
+			return ErrEmpty
+		} else if len(item) > limit {
+			return errors.New("too long: " + item)
+		}
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+
+	return nil
+}
+
+func kind%[1]d(err error) string {
+	switch {
+	case err == nil:
+		return "none"
+	case errors.Is(err, ErrEmpty):
+		return "empty"
+	default:
+		return "other"
+	}
+}
+
+func upload%[1]d(name string) error { panic("not written yet") }
+
 `, i)
 	}
 
@@ -226,37 +259,51 @@ func split%[1]d(s, sep string) (*Store%[1]d, map[string]int, bool) {
 // A rule that finds nothing must not allocate: that is what it does on nearly every node.
 func TestRulesDoNotAllocateOnCleanCode(t *testing.T) {
 	for _, f := range ruleFixtures(t, cleanSource()) {
+		if len(f.visits) == 0 {
+			t.Errorf("%s: the clean source has no node for it", f.name)
+		}
+
 		if n := f.run(); n != 0 {
-			t.Errorf("%s reports %d issues on the clean source, such as %+v", f.rule.Name(), n, f.issues[0])
+			t.Errorf("%s reports %d issues on the clean source, such as %+v", f.name, n, f.issues[0])
 			continue
 		}
 
 		if allocs := testing.AllocsPerRun(10, func() { f.run() }); allocs != 0 {
-			t.Errorf("%s: %v allocations per run, want none", f.rule.Name(), allocs)
+			t.Errorf("%s: %v allocations per run, want none", f.name, allocs)
 		}
 	}
 }
 
-// BenchmarkRule measures each rule alone, on code it reports and on code it does not. The
-// second is what most code is: a rule must not allocate there.
+// BenchmarkRule measures each rule alone, on code it reports, that of its tests, and on code it does not.
+// The second is what most code is: a rule must not allocate there.
 func BenchmarkRule(b *testing.B) {
-	spec := benchmarkCorpusSpec{funcsPerFile: 40, lineLength: 96}
+	for _, f := range ruleFixtures(b, cleanSource()) {
+		f.measure(b, "clean")
+	}
 
-	for _, source := range []struct{ name, src string }{
-		{"clean", cleanSource()},
-		{"issues", benchmarkFileSource(spec, 0, 0)},
-	} {
-		for _, f := range ruleFixtures(b, source.src) {
-			b.Run(f.rule.Name()+"/"+source.name, func(b *testing.B) {
-				b.ReportAllocs()
+	for _, name := range rules.LintRules() {
+		src, err := os.ReadFile(filepath.Join(goldenRules, name, "flagged.go"))
+		if err != nil {
+			b.Fatal(err)
+		}
 
-				issues := 0
-				for b.Loop() {
-					issues = f.run()
-				}
-
-				b.ReportMetric(float64(issues), "issues/op")
-			})
+		for _, f := range ruleFixtures(b, string(src)) {
+			if f.name == name && len(f.visits) > 0 {
+				f.measure(b, "issues")
+			}
 		}
 	}
+}
+
+func (f *ruleFixture) measure(b *testing.B, source string) {
+	b.Run(f.name+"/"+source, func(b *testing.B) {
+		b.ReportAllocs()
+
+		issues := 0
+		for b.Loop() {
+			issues = f.run()
+		}
+
+		b.ReportMetric(float64(issues), "issues/op")
+	})
 }

@@ -16,7 +16,7 @@ func newCacheCmd() *cobra.Command {
 		Long:    "Show or remove the results that Serenity keeps, so that the next run only looks at what changed.",
 		GroupID: ownGroup,
 		Args:    cobra.NoArgs,
-		RunE:    func(cmd *cobra.Command, args []string) error { return cmd.Help() },
+		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 
 	cmd.AddCommand(newCacheDirCmd(), newCacheInfoCmd(), newCacheCleanCmd())
@@ -29,7 +29,7 @@ func newCacheDirCmd() *cobra.Command {
 		Use:   "dir",
 		Short: "Print the folder of the cache",
 		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, args []string) error { return cache.Dir(os.Stdout) },
+		RunE:  func(*cobra.Command, []string) error { return cache.Dir(os.Stdout) },
 	}
 }
 
@@ -40,7 +40,7 @@ func newCacheInfoCmd() *cobra.Command {
 		Use:   "info",
 		Short: "Show how large the cache is, and what it has",
 		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, args []string) error { return cache.Info(os.Stdout, format) },
+		RunE:  func(*cobra.Command, []string) error { return cache.Info(os.Stdout, format) },
 	}
 
 	cmd.Flags().StringVarP(&format, "format", "f", "pretty", formatUsage)
@@ -62,7 +62,7 @@ Only files that Serenity wrote are removed.`,
   serenity cache clean .                 # this folder
   serenity cache clean --project ../api  # another one
   serenity cache clean --dry-run         # change nothing`,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(_ *cobra.Command, args []string) error {
 			opts.Again = typed()
 
 			return cache.Clean(os.Stdout, args, opts)

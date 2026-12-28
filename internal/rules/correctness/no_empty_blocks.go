@@ -6,33 +6,15 @@ import (
 	"go/token"
 
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/rules/scope"
 )
 
-type NoEmptyBlocksRule struct {
-	Severity rules.Severity
-}
+// NoEmptyBlocks reports a block without statements or comments that seems to miss something.
+func NoEmptyBlocks(runner *rules.Runner, node ast.Node) {
+	block := node.(*ast.BlockStmt)
 
-func (r *NoEmptyBlocksRule) Name() string {
-	return "no-empty-blocks"
-}
-
-func (r *NoEmptyBlocksRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.BlockStmt)(nil)}
-}
-
-func (r *NoEmptyBlocksRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
-		return
-	}
-
-	spec := node.(*ast.BlockStmt)
-
-	if len(spec.List) == 0 && !isMeantEmpty(runner) && !holdsComment(runner, spec) {
-		runner.Report(spec.Pos(), rules.Issue{
-			ArgStr1:  rules.CurrentFunctionName(runner),
-			ID:       rules.NoEmptyBlocksID,
-			Severity: r.Severity,
-		})
+	if len(block.List) == 0 && !isMeantEmpty(runner) && !holdsComment(runner, block) {
+		runner.Report(block.Pos(), rules.Issue{ArgStr1: rules.CurrentFunctionName(runner)})
 	}
 }
 
@@ -47,9 +29,9 @@ func isMeantEmpty(runner *rules.Runner) bool {
 	case *ast.ForStmt:
 		return parent.Init != nil || parent.Cond != nil || parent.Post != nil
 	case *ast.RangeStmt:
-		r := typeReader{runner: runner}
+		types := scope.Types{Runner: runner}
 
-		return parent.Tok == token.ASSIGN || r.elem(r.typeOf(runner.Stack, parent.X)) == nil
+		return parent.Tok == token.ASSIGN || types.Elem(types.Of(runner.Stack, parent.X)) == nil
 	}
 
 	return false

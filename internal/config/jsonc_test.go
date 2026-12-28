@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/rules"
 )
 
 func TestBlankComments(t *testing.T) {
@@ -153,7 +154,7 @@ func TestReadRejectsOtherFormats(t *testing.T) {
 func TestCreateRoundTrips(t *testing.T) {
 	t.Parallel()
 
-	for _, preset := range []string{Recommended, Strict} {
+	for _, preset := range []string{rules.Recommended, rules.Strict} {
 		path := filepath.Join(t.TempDir(), "serenity.jsonc")
 		if err := Create(path, New(preset), false); err != nil {
 			t.Fatal(err)
@@ -169,7 +170,7 @@ func TestCreateRoundTrips(t *testing.T) {
 		}
 	}
 
-	if err := Create(filepath.Join(t.TempDir(), "serenity.toml"), New(Strict), false); err == nil {
+	if err := Create(filepath.Join(t.TempDir(), "serenity.toml"), New(rules.Strict), false); err == nil {
 		t.Fatal("wrote a config in a format that is not read")
 	}
 }
