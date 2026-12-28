@@ -13,26 +13,12 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type UseErrorStringFormatRule struct {
-	Severity rules.Severity
-}
-
-func (r *UseErrorStringFormatRule) Name() string {
-	return "use-error-string-format"
-}
-
-func (r *UseErrorStringFormatRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.ReturnStmt)(nil)}
-}
-
-func (r *UseErrorStringFormatRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
-		return
-	}
-
+// UseErrorStringFormat reports the message of a returned error that starts with a capital letter, or
+// ends with punctuation.
+func UseErrorStringFormat(runner *rules.Runner, node ast.Node) {
 	for _, res := range node.(*ast.ReturnStmt).Results {
 		if lit, msg, ok := errorMessageLiteral(res); ok {
-			r.check(runner, lit, msg)
+			checkErrorMessage(runner, lit, msg)
 		}
 	}
 }
@@ -41,7 +27,7 @@ func (r *UseErrorStringFormatRule) Run(runner *rules.Runner, node ast.Node) {
 // message, with its value.
 func errorMessageLiteral(res ast.Expr) (*ast.BasicLit, string, bool) {
 	call, ok := res.(*ast.CallExpr)
-	if !ok || len(call.Args) == 0 || !isErrorConstructor(call) {
+	if !ok || len(call.Args) == 0 || !rules.IsErrorConstructor(call) {
 		return nil, "", false
 	}
 
@@ -58,29 +44,29 @@ func errorMessageLiteral(res ast.Expr) (*ast.BasicLit, string, bool) {
 	return lit, msg, true
 }
 
-func (r *UseErrorStringFormatRule) check(runner *rules.Runner, lit *ast.BasicLit, msg string) {
-	capitalized := startsCapitalized(runner, msg)
-	punctuated := endsWithPunctuation(msg)
+func checkErrorMessage(runner *rules.Runner, lit *ast.BasicLit, msg string) {
+	capitalized, punctuated := startsCapitalized(runner, msg), endsWithPunctuation(msg)
 
-	if !capitalized && !punctuated {
+	const (
+		both = iota // what the options of the message of the rule are for
+		onlyCapital
+		onlyPunctuation
+	)
+
+	var problem uint32
+
+	switch {
+	case !capitalized && !punctuated:
 		return
+	case !punctuated:
+		problem = onlyCapital
+	case !capitalized:
+		problem = onlyPunctuation
+	default:
+		problem = both
 	}
 
-	var problems uint32
-	if capitalized {
-		problems |= rules.ErrorStringCapitalized
-	}
-	if punctuated {
-		problems |= rules.ErrorStringPunctuated
-	}
-
-	issue := rules.Issue{
-		ArgStr1:  rules.PackContext2(msg, rules.CurrentFunctionName(runner)),
-		ArgInt1:  problems,
-		ID:       rules.UseErrorStringFormatID,
-		Severity: r.Severity,
-	}
-
+	issue := rules.Issue{ArgStr1: rules.PackContext2(msg, rules.CurrentFunctionName(runner)), ArgInt1: problem}
 	runner.ReportFixable(lit.Pos(), issue, fixErrorLiteral(runner, lit, capitalized, punctuated))
 }
 

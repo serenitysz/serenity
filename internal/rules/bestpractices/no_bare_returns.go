@@ -7,35 +7,18 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type NoBareReturnsRule struct {
-	Severity rules.Severity
-	// Limit is the most lines of a function that can have bare returns, or 0 when none can.
-	Limit int
-}
+// NoBareReturns returns the check for returns without the values of the named results. Functions of up
+// to limit lines can have them.
+func NoBareReturns(limit int) rules.Check {
+	return func(runner *rules.Runner, node ast.Node) {
+		ret := node.(*ast.ReturnStmt)
+		if !runner.CurrentFunc.HasNamedResults || len(ret.Results) > 0 ||
+			limit > 0 && runner.Lines(currentFunc(runner)) <= limit {
+			return
+		}
 
-func (n *NoBareReturnsRule) Name() string {
-	return "no-bare-returns"
-}
-
-func (n *NoBareReturnsRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.ReturnStmt)(nil)}
-}
-
-func (n *NoBareReturnsRule) Run(runner *rules.Runner, node ast.Node) {
-	if !runner.CurrentFunc.HasNamedResults || runner.Stopped() {
-		return
+		runner.Report(ret.Pos(), rules.Issue{ArgStr1: rules.CurrentFunctionName(runner)})
 	}
-
-	ret := node.(*ast.ReturnStmt)
-	if len(ret.Results) > 0 || n.Limit > 0 && runner.Lines(currentFunc(runner)) <= n.Limit {
-		return
-	}
-
-	runner.Report(ret.Pos(), rules.Issue{
-		ID:       rules.NoBareReturnsID,
-		Severity: n.Severity,
-		ArgStr1:  rules.CurrentFunctionName(runner),
-	})
 }
 
 // currentFunc returns the declaration or the literal of the function that has the node being visited.

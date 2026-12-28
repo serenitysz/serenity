@@ -74,6 +74,32 @@ func (r *Runner) Text(from, to token.Pos) []byte {
 	return r.Src[r.Offset(from):r.Offset(to)]
 }
 
+// LineAbove returns the line above the one that starts, but for blanks, at pos. It is nil when that has
+// something before pos.
+func (r *Runner) LineAbove(pos token.Pos) []byte {
+	above, ok := bytes.CutSuffix(bytes.TrimRight(r.Text(r.File.FileStart, pos), " \t"), []byte("\n"))
+	if !ok {
+		return nil
+	}
+
+	return above[bytes.LastIndexByte(above, '\n')+1:]
+}
+
+// RestOfLine returns what is after pos in its line.
+func (r *Runner) RestOfLine(pos token.Pos) []byte {
+	rest, _, _ := bytes.Cut(r.Text(pos, r.File.FileEnd), []byte("\n"))
+	return bytes.TrimSuffix(rest, []byte("\r"))
+}
+
+// LineBreak returns the line break of the file.
+func (r *Runner) LineBreak() string {
+	if i := bytes.IndexByte(r.Src, '\n'); i > 0 && r.Src[i-1] == '\r' {
+		return "\r\n"
+	}
+
+	return "\n"
+}
+
 // Offset returns the offset of a position in the source.
 func (r *Runner) Offset(pos token.Pos) uint32 { return uint32(pos - r.File.FileStart) }
 

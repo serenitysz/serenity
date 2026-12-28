@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"math/rand/v2"
@@ -33,11 +34,14 @@ func TestReportLocatesLikeTheFileSet(t *testing.T) {
 		positions = append(positions, file.FileStart+token.Pos(offset))
 	}
 
+	report := func(pos token.Pos) {
+		runner.Run([]Rule{{Check: func(r *Runner, _ ast.Node) { r.Report(pos, Issue{}) }}}, file)
+	}
 	rng := rand.New(rand.NewPCG(1, 2))
 
 	for range 2000 {
 		pos := positions[rng.IntN(len(positions))]
-		runner.Report(pos, Issue{})
+		report(pos)
 
 		got, want := issues[len(issues)-1], fset.PositionFor(pos, false)
 		if got.Path != want.Filename || int(got.Line) != want.Line || int(got.Column) != want.Column {
@@ -45,7 +49,7 @@ func TestReportLocatesLikeTheFileSet(t *testing.T) {
 		}
 	}
 
-	runner.Report(token.NoPos, Issue{})
+	report(token.NoPos)
 
 	if got := issues[len(issues)-1]; got.Path != "" || got.Line != 0 {
 		t.Errorf("no position: got %s:%d", got.Path, got.Line)

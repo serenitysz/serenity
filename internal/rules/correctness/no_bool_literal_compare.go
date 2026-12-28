@@ -9,23 +9,8 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type NoBoolLiteralCompareRule struct {
-	Severity rules.Severity
-}
-
-func (r *NoBoolLiteralCompareRule) Name() string {
-	return "no-bool-literal-compare"
-}
-
-func (r *NoBoolLiteralCompareRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.BinaryExpr)(nil)}
-}
-
-func (r *NoBoolLiteralCompareRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
-		return
-	}
-
+// NoBoolLiteralCompare reports a comparison with true or false.
+func NoBoolLiteralCompare(runner *rules.Runner, node ast.Node) {
 	expr := node.(*ast.BinaryExpr)
 
 	if !comparesBoolLiteral(expr) {
@@ -41,11 +26,7 @@ func (r *NoBoolLiteralCompareRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	issue := rules.Issue{
-		ArgStr1:  rules.CurrentFunctionName(runner),
-		ID:       rules.NoBoolLiteralCompareID,
-		Severity: r.Severity,
-	}
+	issue := rules.Issue{ArgStr1: rules.CurrentFunctionName(runner)}
 
 	// Without type information only some operands are known to be bool. x == false on an
 	// interface value compiles, but !x does not, so those rewrites need --unsafe.

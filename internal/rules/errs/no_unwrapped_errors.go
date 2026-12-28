@@ -8,19 +8,7 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type NoUnwrappedErrorsRule struct {
-	Severity rules.Severity
-}
-
-func (r *NoUnwrappedErrorsRule) Name() string {
-	return "no-unwrapped-errors"
-}
-
-func (r *NoUnwrappedErrorsRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.ReturnStmt)(nil)}
-}
-
-// Run flags `return err` in a function whose only result is error. It needs no type
+// NoUnwrappedErrors flags `return err` in a function whose only result is error. It needs no type
 // information: such a return compiles only when err is assignable to error, so wrapping it in
 // fmt.Errorf always type-checks. An error that the function made or already wrapped needs none.
 //
@@ -28,7 +16,7 @@ func (r *NoUnwrappedErrorsRule) Targets() []ast.Node {
 // with == (io.EOF is the classic case) behaves differently. It is offered only where the
 // value is known not to be nil, directly inside `if err != nil { ... }`, since
 // fmt.Errorf("%w", nil) is not nil.
-func (r *NoUnwrappedErrorsRule) Run(runner *rules.Runner, node ast.Node) {
+func NoUnwrappedErrors(runner *rules.Runner, node ast.Node) {
 	if !runner.CurrentFunc.ReturnsOnlyError {
 		return
 	}
@@ -43,16 +31,11 @@ func (r *NoUnwrappedErrorsRule) Run(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	if runner.Stopped() || !returnsForeignError(runner.Stack, ident.Name) {
+	if !returnsForeignError(runner.Stack, ident.Name) {
 		return
 	}
 
-	issue := rules.Issue{
-		ArgStr1:  rules.PackContext2(ident.Name, rules.CurrentFunctionName(runner)),
-		ID:       rules.NoUnwrappedErrorsID,
-		Severity: r.Severity,
-	}
-
+	issue := rules.Issue{ArgStr1: rules.PackContext2(ident.Name, rules.CurrentFunctionName(runner))}
 	runner.ReportUnsafeFixable(ident.Pos(), issue, wrapError(runner, ret, ident))
 }
 

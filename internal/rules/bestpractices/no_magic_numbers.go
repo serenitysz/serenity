@@ -8,55 +8,29 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type NoMagicNumbersRule struct {
-	Severity rules.Severity
-	// Allow has the numbers that need no name, besides 0 and 1.
-	Allow []float64
-}
+// NoMagicNumbers returns the check for numbers without a name. Those in allow need none, and neither
+// do 0 and 1.
+func NoMagicNumbers(allow []any) rules.Check {
+	return func(runner *rules.Runner, node ast.Node) {
+		lit := node.(*ast.BasicLit)
 
-func (n *NoMagicNumbersRule) Name() string {
-	return "no-magic-numbers"
-}
-
-func (n *NoMagicNumbersRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.BasicLit)(nil)}
-}
-
-func (n *NoMagicNumbersRule) Run(runner *rules.Runner, node ast.Node) {
-	lit := node.(*ast.BasicLit)
-
-	if lit == nil || (lit.Kind != token.INT && lit.Kind != token.FLOAT) {
-		return
-	}
-
-	// A constant declaration is where a number gets its name.
-	if runner.ConstDepth > 0 {
-		return
-	}
-
-	if isZeroOrOne(lit) {
-		return
-	}
-
-	if call, ok := runner.Parent.(*ast.CallExpr); ok && isConventionalArgument(call) {
-		return
-	}
-
-	if len(n.Allow) > 0 {
-		if value, ok := rules.NumberValue(lit); ok && slices.Contains(n.Allow, value) {
+		// A constant declaration is where a number gets its name.
+		if lit.Kind != token.INT && lit.Kind != token.FLOAT || runner.ConstDepth > 0 || isZeroOrOne(lit) {
 			return
 		}
-	}
 
-	if runner.Stopped() {
-		return
-	}
+		if call, ok := runner.Parent.(*ast.CallExpr); ok && isConventionalArgument(call) {
+			return
+		}
 
-	runner.Report(lit.Pos(), rules.Issue{
-		ID:       rules.NoMagicNumbersID,
-		Severity: n.Severity,
-		ArgStr1:  rules.PackContext2(lit.Value, rules.CurrentFunctionName(runner)),
-	})
+		if len(allow) > 0 {
+			if value, ok := rules.NumberValue(lit); ok && slices.Contains(allow, any(value)) {
+				return
+			}
+		}
+
+		runner.Report(lit.Pos(), rules.Issue{ArgStr1: rules.PackContext2(lit.Value, rules.CurrentFunctionName(runner))})
+	}
 }
 
 // isZeroOrOne reports whether lit is 0 or 1 in any spelling, such as 1.0 or 0x00.

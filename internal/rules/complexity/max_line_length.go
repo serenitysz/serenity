@@ -3,85 +3,56 @@ package complexity
 import (
 	"bytes"
 	"go/ast"
-	"go/token"
 	"unicode/utf8"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type MaxLineLengthRule struct {
-	Limit    int
-	Severity rules.Severity
-}
+// MaxLineLength returns the check for lines with more characters than limit.
+//
+// It compares the offsets of consecutive lines, which the scanner recorded while parsing: a search for
+// the line feeds, even eight bytes at a time, takes twice as long. Characters are never more than
+// bytes, so only a line with too many bytes has its characters counted.
+func MaxLineLength(limit int) rules.Check {
+	return func(runner *rules.Runner, _ ast.Node) {
+		file := runner.TokenFile()
 
-func (c *MaxLineLengthRule) Name() string {
-	return "max-line-length"
-}
+		starts := file.Lines() // the file's own table, not a copy
+		start := starts[0]
 
-func (c *MaxLineLengthRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.File)(nil)}
-}
+		for _, next := range starts[1:] {
+			if next-start-1 > limit {
+				checkLine(runner, start, next, limit)
+			}
 
-// Run compares the offsets of consecutive lines, which the scanner recorded while parsing: a
-// search for the line feeds, even eight bytes at a time, takes twice as long. Characters are
-// never more than bytes, so only a line with too many bytes has its characters counted.
-func (c *MaxLineLengthRule) Run(runner *rules.Runner, _ ast.Node) {
-	if runner.Stopped() {
-		return
-	}
-
-	tokFile := runner.TokenFile()
-	if tokFile == nil {
-		return
-	}
-
-	starts := tokFile.Lines() // the file's own table, not a copy
-	if len(starts) == 0 {
-		return
-	}
-
-	start := starts[0]
-
-	for _, next := range starts[1:] {
-		if next-start-1 > c.Limit && !c.check(runner, tokFile, start, next) {
-			return
+			start = next
 		}
 
-		start = next
-	}
-
-	if end := tokFile.Size(); end-start > c.Limit {
-		c.check(runner, tokFile, start, end)
+		if end := file.Size(); end-start > limit {
+			checkLine(runner, start, end, limit)
+		}
 	}
 }
 
-// check reports the line at the offsets [start, end) of the source when it has too many
-// characters, not counting the ones that end it. It returns false when the run must stop.
-func (c *MaxLineLengthRule) check(runner *rules.Runner, tokFile *token.File, start, end int) bool {
-	if end > len(runner.Src) {
-		return true
-	}
-
+// checkLine reports the line at the offsets [start, end) of the source when it has too many
+// characters, not counting the ones that end it.
+func checkLine(runner *rules.Runner, start, end, limit int) {
 	line := bytes.TrimSuffix(runner.Src[start:end], []byte("\n"))
 	line = bytes.TrimSuffix(line, []byte("\r"))
 
 	length := utf8.RuneCount(line)
-	if length <= c.Limit {
-		return true
+	if length <= limit {
+		return
 	}
 
 	// Columns are in bytes. The issue covers what is over the limit.
-	over := c.Limit
+	over := limit
 	if length != len(line) {
-		over = runeOffset(line, c.Limit)
+		over = runeOffset(line, limit)
 	}
 
-	return runner.Report(tokFile.Pos(start+over), rules.Issue{
-		EndColumn: uint32(len(line) + 1),
-		ID:        rules.MaxLineLengthID,
-		Severity:  c.Severity,
-		ArgInt1:   uint32(c.Limit),
-		ArgInt2:   uint32(length),
+	runner.Report(runner.TokenFile().Pos(start+over), rules.Issue{
+		EndColumn: uint32(len(line) + 1), ArgInt1: uint32(limit), ArgInt2: uint32(length),
 	})
 }
 

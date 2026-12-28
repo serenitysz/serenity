@@ -1,6 +1,6 @@
 package check
 
-type CheckOptions struct {
+type Options struct {
 	Write       bool
 	Unsafe      bool
 	MaxFileSize int64

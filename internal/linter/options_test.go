@@ -127,14 +127,14 @@ func last() (n int) {
 }
 `
 
-	for max, want := range map[uint16][]uint32{0: {3, 6, 11, 19, 30}, 1: {6, 11, 19, 30}, 3: {19, 30}, 6: {19, 30}, 7: nil, 30: nil} {
+	for limit, want := range map[uint16][]uint32{0: {3, 6, 11, 19, 30}, 1: {6, 11, 19, 30}, 3: {19, 30}, 6: {19, 30}, 7: nil, 30: nil} {
 		set := rules.RuleConfig{}
-		if max > 0 {
-			set.Max = &max
+		if limit > 0 {
+			set.Max = &limit
 		}
 
 		if got, _ := found(t, "no-bare-returns", set, src); !slices.Equal(got, want) {
-			t.Errorf("max %d: got the lines %v, want %v", max, got, want)
+			t.Errorf("max %d: got the lines %v, want %v", limit, got, want)
 		}
 	}
 }
@@ -152,15 +152,90 @@ func TestNoMagicNumbers_Allow(t *testing.T) {
 	}
 
 	for _, tt := range []struct {
-		allow []float64
+		allow []any
 		want  []uint32
 	}{
 		{nil, []uint32{3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}},
-		{[]float64{24}, []uint32{9, 10, 11, 12}},
-		{[]float64{0.5, 25, 3}, []uint32{3, 4, 5, 6, 7, 8, 13}},
+		{[]any{24.0}, []uint32{9, 10, 11, 12}},
+		{[]any{0.5, 25.0, 3.0}, []uint32{3, 4, 5, 6, 7, 8, 13}},
 	} {
 		if got, _ := found(t, "no-magic-numbers", rules.RuleConfig{Allow: tt.allow}, src.String()); !slices.Equal(got, tt.want) {
 			t.Errorf("allow %v: got the lines %v, want %v", tt.allow, got, tt.want)
+		}
+	}
+}
+
+func TestNoUnusedParams_Allow(t *testing.T) {
+	const src = "package p\n\nfunc f(_n, ctx,\n\tmax_ int) {}\n"
+
+	for _, tt := range []struct {
+		allow []any
+		want  []uint32
+	}{
+		{nil, []uint32{3, 3, 4}},
+		{[]any{"^_"}, []uint32{3, 4}},
+		{[]any{"^ctx$", "_"}, nil},
+	} {
+		if got, _ := found(t, "no-unused-params", rules.RuleConfig{Allow: tt.allow}, src); !slices.Equal(got, tt.want) {
+			t.Errorf("allow %v: got the lines %v, want %v", tt.allow, got, tt.want)
+		}
+	}
+}
+
+// A name is allowed as it is, and not the ones that have it in them.
+func TestNoBuiltinShadowing_Allow(t *testing.T) {
+	const src = "package p\n\nfunc f(max, min int) {\n\tmaxes, len, copy := max, min, 0\n\t_, _, _ = maxes, len, copy\n}\n"
+
+	for _, tt := range []struct {
+		allow []any
+		want  []uint32
+	}{
+		{nil, []uint32{3, 3, 4, 4}},
+		{[]any{"max", "len"}, []uint32{3, 4}},
+		{[]any{"ma", "max|min", ".*"}, []uint32{3, 3, 4, 4}},
+	} {
+		if got, _ := found(t, "no-builtin-shadowing", rules.RuleConfig{Allow: tt.allow}, src); !slices.Equal(got, tt.want) {
+			t.Errorf("allow %v: got the lines %v, want %v", tt.allow, got, tt.want)
+		}
+	}
+}
+
+// With keepScope, an else that keeps its names, or those of its if, from the code after it can stay.
+func TestNoSuperfluousElse_KeepScope(t *testing.T) {
+	const src = `package p
+
+func f(a, b bool) int {
+	if a {
+		return 1
+	} else {
+		println(b)
+	}
+
+	if a {
+		return 1
+	} else {
+		n := 2
+		println(n)
+	}
+
+	if c := a && b; c {
+		return 1
+	} else {
+		println(b)
+	}
+
+	if a {
+		return 1
+	} else {
+		n := 2
+		return n
+	}
+}
+`
+
+	for keep, want := range map[bool][]uint32{false: {6, 12, 19, 25}, true: {6, 25}} {
+		if got, _ := found(t, "no-superfluous-else", rules.RuleConfig{KeepScope: &keep}, src); !slices.Equal(got, want) {
+			t.Errorf("keepScope %t: got the lines %v, want %v", keep, got, want)
 		}
 	}
 }

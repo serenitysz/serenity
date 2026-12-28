@@ -1,15 +1,19 @@
 package explain
 
 import (
+	"cmp"
 	"encoding/json"
+	"go/format"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
-	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/linter"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
@@ -36,10 +40,21 @@ func TestRunPretty(t *testing.T) {
   group    Best practices
   preset   recommended • warn • max 5
            strict • error • max 4
+           all • error • max 4
   fix      none
   max      The most parameters that a function can have.
   same as  revive argument-limit
   docs     ` + site + `rules/max-params
+
+wrong
+
+  func Draw(x, y, w, h int, color string, fill bool)
+
+right
+
+  type Rect struct{ X, Y, W, H int }
+
+  func Draw(r Rect, color string, fill bool)
 
 To set it, in linter.rules of serenity.json:
 
@@ -56,12 +71,21 @@ To ignore it, above the code or on its line:
 
   group    Imports
   preset   strict • error
+           all • error
   fix      safe • --write
            unsafe • --write --unsafe
   unsafe   outside the standard library, a package can have
            another name than its path
   same as  revive redundant-import-alias
   docs     ` + site + `rules/no-redundant-import-alias
+
+wrong
+
+  import http "net/http"
+
+right
+
+  import "net/http"
 
 To set it, in linter.rules of serenity.json:
 
@@ -136,8 +160,10 @@ func TestRunListsEveryRule(t *testing.T) {
 			t.Errorf("%s has the fixes %v, unsafe because %q", rule.Name, rule.Fixes, rule.Unsafe)
 		}
 
-		if rule.Setting != nil && !strings.HasSuffix(rule.Setting.Summary, ".") {
-			t.Errorf("%s does not describe its setting: %+v", rule.Name, rule.Setting)
+		for _, setting := range rule.Settings {
+			if !strings.HasSuffix(setting.Summary, ".") {
+				t.Errorf("%s does not describe its setting: %+v", rule.Name, setting)
+			}
 		}
 	}
 
@@ -149,23 +175,100 @@ func TestRunListsEveryRule(t *testing.T) {
 // What explain says to write in a config is right.
 func TestExamples(t *testing.T) {
 	for _, name := range rules.LintRules() {
-		id, err := check.FindRule(name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		r := newRule(rules.RuleNamed(name))
 
-		r := newRule(id)
-		path := filepath.Join(t.TempDir(), "serenity.json")
-
-		if err := os.WriteFile(path, []byte(`{"linter":{"preset":"none","rules":{`+r.example()+`}}}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		cfg, err := config.Read(path)
-		if err != nil || !cfg.Linter.Rules.On(name) {
-			t.Errorf("%s: %v", r.example(), err)
+		if !readRules(t, r.example()).Linter.Rules.On(name) {
+			t.Errorf("%s does not turn it on", r.example())
 		}
 	}
+}
+
+// readRules returns the config with only these rules.
+func readRules(t *testing.T, set string) *rules.Config {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "serenity.json")
+	if err := os.WriteFile(path, []byte(`{"linter":{"preset":"none","rules":{`+set+`}},"cache":{"use":false}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.Read(path)
+	if err != nil {
+		t.Fatalf("%s: %v", set, err)
+	}
+
+	return cfg
+}
+
+// The wrong code of each rule has an issue of it, and the right one none.
+func TestExamplesOfCode(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range rules.LintRules() {
+		r := newRule(rules.RuleNamed(name))
+		if r.Examples == nil {
+			t.Errorf("%s has no example", name)
+			continue
+		}
+
+		with := cmp.Or(string(r.Examples.With), "{}")
+
+		l := linter.New(readRules(t, strconv.Quote(name)+": "+with), linter.Options{})
+
+		for _, tt := range []struct {
+			code string
+			want bool
+		}{{r.Examples.Wrong, true}, {r.Examples.Right, false}} {
+			if !strings.HasPrefix(tt.code, "package ") && !strings.Contains(tt.code, "\npackage ") {
+				tt.code = "package example\n\n" + importsOf(tt.code) + tt.code
+			}
+
+			path := filepath.Join(t.TempDir(), "example.go")
+			if err := os.WriteFile(path, []byte(tt.code+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			has := false
+
+			err := l.Run([]string{path}, func() linter.Renderer {
+				return func(issues []rules.Issue, _ linter.Sources) func() error {
+					for _, issue := range issues {
+						if has = true; rules.GetRuleName(issue.ID) != name {
+							t.Errorf("%s: %s\n%s", name, rules.FormatMessage(issue), tt.code)
+						}
+					}
+
+					return func() error { return nil }
+				}
+			})
+			if err != nil || has != tt.want {
+				t.Errorf("%s: has an issue: %v (%v)\n%s", name, has, err, tt.code)
+			}
+
+			if formatted, err := format.Source([]byte(tt.code + "\n")); err != nil || string(formatted) != tt.code+"\n" {
+				t.Errorf("%s: not as gofmt has it (%v)\n%s", name, err, tt.code)
+			}
+
+			for line := range strings.Lines(code(tt.code)) {
+				if utf8.RuneCountInString(line) > 63 {
+					t.Errorf("%s: too long for a narrow terminal: %s", name, line)
+				}
+			}
+		}
+	}
+}
+
+// importsOf returns the imports that the code of an example leaves out.
+func importsOf(code string) string {
+	var b strings.Builder
+
+	for _, name := range []string{"context", "errors", "fmt", "os", "time"} {
+		if strings.Contains(code, name+".") {
+			b.WriteString("import " + strconv.Quote(name) + "\n\n")
+		}
+	}
+
+	return b.String()
 }
 
 func TestRunErrors(t *testing.T) {

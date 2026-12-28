@@ -280,7 +280,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 
 		for b.Loop() {
 			fixture.store.saved = nil
-			fixture.store.save(fixture.key, fixture.loadedInputs, perFile, nil)
+			fixture.store.save(fixture.key, sources{inputs: fixture.loadedInputs}, perFile)
 		}
 
 		reportBenchmarkMetrics(b, work)
@@ -503,7 +503,7 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 	}
 
 	key := filepath.Dir(loadedInputs[0].Path)
-	l.Cache.save(key, loadedInputs, issuesByFile(corpus.packageFiles[0], issues), nil)
+	l.Cache.save(key, sources{inputs: loadedInputs}, issuesByFile(corpus.packageFiles[0], issues))
 
 	if err := l.Cache.close(); err != nil {
 		b.Fatal(err)
@@ -566,7 +566,7 @@ func reportBenchmarkMetrics(b *testing.B, work benchmarkWork) {
 
 func newBenchmarkConfig(mode benchmarkRuleMode, cacheEnabled bool) *rules.Config {
 	path := filepath.Join(os.TempDir(), fmt.Sprintf("serenity-bench-%d.json", os.Getpid()))
-	if err := config.Create(path, config.New(config.Strict), false); err != nil {
+	if err := config.Create(path, config.New(rules.Strict), false); err != nil {
 		panic(err)
 	}
 	defer os.Remove(path)

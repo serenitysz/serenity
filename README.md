@@ -156,7 +156,7 @@ serenity config internal/api/handler.go
   </tr>
   <tr>
     <td><code>serenity init</code></td>
-    <td>Create <code>serenity.json</code>. <code>--preset</code> picks <code>recommended</code> (the default), <code>strict</code> or <code>none</code>, <code>-o</code> another file, <code>--force</code> overwrites it, and <code>-i</code> asks for each.</td>
+    <td>Create <code>serenity.json</code>. <code>--preset</code> picks <code>recommended</code> (the default), <code>strict</code>, <code>all</code> or <code>none</code>, <code>-o</code> another file, <code>--force</code> overwrites it, and <code>-i</code> asks for each.</td>
   </tr>
   <tr>
     <td><code>serenity migrate [linter]</code></td>
@@ -168,7 +168,7 @@ serenity config internal/api/handler.go
   </tr>
   <tr>
     <td><code>serenity explain [rule...]</code></td>
-    <td>Say what a rule does, how to set it and how to ignore it. It also takes the name of a rule of Revive or golangci-lint. Without a rule it lists all of them. Add <code>-f json</code> for scripts and agents.</td>
+    <td>Say what a rule does, with wrong and right code, how to set it and how to ignore it. It also takes the name of a rule of Revive or golangci-lint. Without a rule it lists all of them. Add <code>-f json</code> for scripts and agents.</td>
   </tr>
   <tr>
     <td><code>serenity schema</code></td>
@@ -323,7 +323,7 @@ serenity explain argument-limit
   </tr>
   <tr>
     <td><code>--preset name</code></td>
-    <td>Rules to add the migrated ones to: <code>none</code> (default), <code>recommended</code> or <code>strict</code>. What the other config turns off by its name stays off.</td>
+    <td>Rules to add the migrated ones to: <code>none</code> (default), <code>recommended</code>, <code>strict</code> or <code>all</code>. What the other config turns off by its name stays off.</td>
   </tr>
   <tr>
     <td><code>--similar</code></td>
@@ -639,7 +639,7 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   <tr>
     <td><code>linter.preset</code></td>
     <td><code>"recommended"</code></td>
-    <td>The rules to start from: <code>"recommended"</code>, <code>"strict"</code> or <code>"none"</code>.</td>
+    <td>The rules to start from: <code>"recommended"</code>, <code>"strict"</code>, <code>"all"</code> or <code>"none"</code>.</td>
   </tr>
   <tr>
     <td><code>linter.rules</code></td>
@@ -710,11 +710,10 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   A rule is a severity (<code>"error"</code>, <code>"warn"</code>,
   <code>"info"</code> or <code>"off"</code>), a number when it has a limit, or an
   object with <code>severity</code>, <a href="#autofix"><code>fix</code></a> and
-  the option of the rule: <code>max</code>, <code>pattern</code>,
-  <code>packages</code> or <code>allow</code>. What the object leaves out comes from
-  the preset or, when the preset does not have the rule, from the defaults: the
-  severity is <code>"warn"</code>, and the options are in the
-  <a href="#rules">list of rules</a>.
+  the options of the rule, such as <code>max</code> and <code>allow</code>. What the
+  object leaves out comes from the preset or, when the preset does not have the
+  rule, from the defaults: the severity is <code>"warn"</code>, and the options are in
+  the <a href="#rules">list of rules</a>.
 </p>
 
 <p>
@@ -796,7 +795,11 @@ config error: 3 problems in the config file
   </tr>
   <tr>
     <td><code>"strict"</code></td>
-    <td>Every rule as <code>"error"</code>, but <code>no-restricted-imports</code>, which needs a list of packages. <code>max-params</code> allows 4.</td>
+    <td>Those and the ones that find more bugs, simplify code and keep names as Go has them, all as <code>"error"</code>. <code>max-params</code> allows 4.</td>
+  </tr>
+  <tr>
+    <td><code>"all"</code></td>
+    <td>Those and the ones about comments, sizes and style, all as <code>"error"</code>. Only the rules that need to be told what to do, such as <code>no-restricted-imports</code>, are not here.</td>
   </tr>
   <tr>
     <td><code>"none"</code></td>
@@ -818,179 +821,66 @@ config error: 3 problems in the config file
 <p>
   The names are the same in the config, in the output and in suppression comments.
   <code>no-</code> forbids something, <code>use-</code> asks for it and
-  <code>max-</code> limits it.
+  <code>max-</code> limits it. <code>serenity explain &lt;rule&gt;</code> shows wrong and
+  right code for each one.
 </p>
 
-<table align="center">
-  <tr>
-    <th>Group</th>
-    <th>Rule</th>
-    <th>Recommended</th>
-    <th>Option</th>
-    <th>Fix</th>
-  </tr>
-  <tr>
-    <td>Errors</td>
-    <td><code>use-error-string-format</code></td>
-    <td>No</td>
-    <td></td>
-    <td>Safe</td>
-  </tr>
-  <tr>
-    <td>Errors</td>
-    <td><code>no-unwrapped-errors</code></td>
-    <td>No</td>
-    <td></td>
-    <td>Unsafe</td>
-  </tr>
-  <tr>
-    <td>Imports</td>
-    <td><code>no-dot-imports</code></td>
-    <td><code>error</code></td>
-    <td></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Imports</td>
-    <td><code>no-restricted-imports</code></td>
-    <td>No</td>
-    <td><code>packages</code></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Imports</td>
-    <td><code>no-redundant-import-alias</code></td>
-    <td>No</td>
-    <td></td>
-    <td>Safe; unsafe outside the standard library</td>
-  </tr>
-  <tr>
-    <td>Best practices</td>
-    <td><code>no-defer-in-loop</code></td>
-    <td><code>error</code></td>
-    <td></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Best practices</td>
-    <td><code>use-context-first</code></td>
-    <td><code>warn</code></td>
-    <td></td>
-    <td>Unsafe</td>
-  </tr>
-  <tr>
-    <td>Best practices</td>
-    <td><code>no-bare-returns</code></td>
-    <td><code>error</code></td>
-    <td><code>max</code></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Best practices</td>
-    <td><code>no-magic-numbers</code></td>
-    <td>No</td>
-    <td><code>allow</code></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Best practices</td>
-    <td><code>use-slice-capacity</code></td>
-    <td><code>warn</code></td>
-    <td></td>
-    <td>Safe; unsafe when it would make a nil slice non-nil</td>
-  </tr>
-  <tr>
-    <td>Best practices</td>
-    <td><code>max-params</code></td>
-    <td><code>warn</code></td>
-    <td><code>max: 5</code></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Best practices</td>
-    <td><code>no-empty-structs</code></td>
-    <td><code>warn</code></td>
-    <td></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Best practices</td>
-    <td><code>use-const</code></td>
-    <td><code>warn</code></td>
-    <td></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Best practices</td>
-    <td><code>use-getter-return</code></td>
-    <td>No</td>
-    <td></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Correctness</td>
-    <td><code>no-empty-blocks</code></td>
-    <td>No</td>
-    <td></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Correctness</td>
-    <td><code>no-ambiguous-returns</code></td>
-    <td>No</td>
-    <td><code>max: 1</code></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Correctness</td>
-    <td><code>no-bool-literal-compare</code></td>
-    <td>No</td>
-    <td></td>
-    <td>Safe; unsafe when the operand may not be a <code>bool</code></td>
-  </tr>
-  <tr>
-    <td>Complexity</td>
-    <td><code>max-func-lines</code></td>
-    <td>No</td>
-    <td><code>max: 40</code></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Complexity</td>
-    <td><code>max-line-length</code></td>
-    <td>No</td>
-    <td><code>max: 80</code></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Naming</td>
-    <td><code>max-receiver-name-length</code></td>
-    <td>No</td>
-    <td><code>max: 1</code></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Naming</td>
-    <td><code>use-exported-name-pattern</code></td>
-    <td>No</td>
-    <td><code>pattern</code></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Naming</td>
-    <td><code>use-import-alias-pattern</code></td>
-    <td>No</td>
-    <td><code>pattern</code></td>
-    <td>No</td>
-  </tr>
-  <tr>
-    <td>Style</td>
-    <td><code>use-inc-dec</code></td>
-    <td>No</td>
-    <td></td>
-    <td>Safe</td>
-  </tr>
+<!-- rules: go test ./internal/rules -update writes this table -->
+<table>
+  <tr><th align="left">Errors</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
+  <tr><td><code>use-error-string-format</code></td><td>Start error messages in lower case and end them without punctuation, to read well inside longer ones.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-unwrapped-errors</code></td><td>Wrap an error with fmt.Errorf and %w before returning it, so that its message can say where it came from.</td><td>strict</td><td></td><td>unsafe</td></tr>
+  <tr><td><code>use-error-last</code></td><td>Return an error after the other results, where callers look for it.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>use-errorf</code></td><td>Use fmt.Errorf, or the Errorf of a test, instead of formatting the message first.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><th align="left">Imports</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
+  <tr><td><code>no-dot-imports</code></td><td>Keep the package name at each call, so that readers can tell where a name comes from.</td><td>recommended (error)</td><td></td><td></td></tr>
+  <tr><td><code>no-restricted-imports</code></td><td>Block the imports that your team agreed not to use.</td><td>none</td><td><code>packages</code></td><td></td></tr>
+  <tr><td><code>no-redundant-import-alias</code></td><td>Remove an import alias that repeats the name of the package.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>no-blank-imports</code></td><td>Import a package only for its effects in package main or in a test, or say why in a comment.</td><td>strict</td><td></td><td></td></tr>
+  <tr><th align="left">Best practices</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
+  <tr><td><code>no-defer-in-loop</code></td><td>Do not defer inside a loop: the calls only run when the function returns, not after each turn.</td><td>recommended (error)</td><td></td><td></td></tr>
+  <tr><td><code>use-context-first</code></td><td>Put context.Context first among the parameters, as the standard library does.</td><td>recommended (warn)</td><td></td><td>unsafe</td></tr>
+  <tr><td><code>no-bare-returns</code></td><td>Write the values of each return, even when the results have names.</td><td>recommended (error)</td><td><code>max</code></td><td></td></tr>
+  <tr><td><code>no-magic-numbers</code></td><td>Give numbers a name that says what they mean.</td><td>all</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>use-slice-capacity</code></td><td>Create a slice with its final capacity when a loop appends one element per turn.</td><td>recommended (warn)</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>max-params</code></td><td>Group parameters in a struct when a function takes too many.</td><td>recommended (warn)</td><td><code>max: 5</code></td><td></td></tr>
+  <tr><td><code>no-empty-structs</code></td><td>Question named types that hold no data.</td><td>recommended (warn)</td><td></td><td></td></tr>
+  <tr><td><code>use-const</code></td><td>Declare a value as a constant when nothing changes it.</td><td>recommended (warn)</td><td></td><td></td></tr>
+  <tr><td><code>use-getter-return</code></td><td>Return something other than an error from a function named Get.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-unexported-returns</code></td><td>Return types that callers can name from exported functions.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-unused-params</code></td><td>Remove the parameters that a function does not use, or call them _ when its type asks for them.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
+  <tr><th align="left">Correctness</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
+  <tr><td><code>no-empty-blocks</code></td><td>Remove empty blocks, or write what they were meant to do.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-ambiguous-returns</code></td><td>Name results that share a type, so that callers can tell them apart.</td><td>strict</td><td><code>max: 1</code></td><td></td></tr>
+  <tr><td><code>no-bool-literal-compare</code></td><td>Drop comparisons with true and false.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>no-basic-context-keys</code></td><td>Give context keys a type of their own, so that no other package can use the same one.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-unreachable-code</code></td><td>Remove code that never runs, such as what comes after a return.</td><td>strict</td><td></td><td></td></tr>
+  <tr><th align="left">Complexity</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
+  <tr><td><code>max-func-lines</code></td><td>Split long functions into steps with clear names.</td><td>all</td><td><code>max: 40</code></td><td></td></tr>
+  <tr><td><code>max-line-length</code></td><td>Wrap long lines, so that they fit in reviews and split panes.</td><td>all</td><td><code>max: 80</code></td><td></td></tr>
+  <tr><th align="left">Naming</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
+  <tr><td><code>max-receiver-name-length</code></td><td>Use short receiver names, as is usual in Go.</td><td>strict</td><td><code>max: 1</code></td><td></td></tr>
+  <tr><td><code>use-exported-name-pattern</code></td><td>Use exported names that match a pattern.</td><td>all</td><td><code>pattern</code></td><td></td></tr>
+  <tr><td><code>use-import-alias-pattern</code></td><td>Use import aliases that match a pattern.</td><td>strict</td><td><code>pattern</code></td><td></td></tr>
+  <tr><td><code>no-builtin-shadowing</code></td><td>Keep the names of the language, such as len and error, for what they are.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>no-duration-unit-suffix</code></td><td>Leave units of time out of the name of a time.Duration, which is the same in all of them.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-generic-receiver-names</code></td><td>Name a receiver after its type, not this or self, and leave it out when the method does not use it.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-repeated-package-name</code></td><td>Leave the name of the package out of what it exports, since callers write it anyway.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>use-consistent-receiver-names</code></td><td>Give the receiver the same name in all the methods of a type.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>use-error-naming</code></td><td>Start the names of error variables with Err, or with err when only the package uses them.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>use-go-naming</code></td><td>Write names in camel case, as Go does, and not with underscores.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>use-initialisms</code></td><td>Write initialisms such as ID and URL in one case, as the standard library does.</td><td>strict</td><td><code>allow</code>, <code>words</code></td><td></td></tr>
+  <tr><th align="left">Comments</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
+  <tr><td><code>use-doc-comment-format</code></td><td>Start the comment on an exported name with that name, so that go doc and searches read well.</td><td>all</td><td><code>kinds</code></td><td></td></tr>
+  <tr><td><code>use-exported-comments</code></td><td>Say what each exported name is for in a comment.</td><td>all</td><td><code>kinds</code></td><td></td></tr>
+  <tr><td><code>use-package-comments</code></td><td>Say what a package is for in a comment on its package clause, in one of its files.</td><td>all</td><td></td><td>safe</td></tr>
+  <tr><th align="left">Style</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
+  <tr><td><code>use-inc-dec</code></td><td>Use ++ and -- to change a value by one.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-blank-range-value</code></td><td>Leave _ out of a range that does not use the value.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-redundant-var-declarations</code></td><td>Leave out the zero value of a variable, and a type that its value has already.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-superfluous-else</code></td><td>Drop an else after a block that always leaves, to keep the usual path at the left.</td><td>strict</td><td><code>keepScope</code></td><td>safe</td></tr>
 </table>
+<!-- /rules -->
 
 <h2 id="autofix">Autofix</h2>
 

@@ -44,17 +44,21 @@ go run .
 
 A new rule needs:
 
-1. An id, and an entry in the registry of `internal/rules/messages.go`: its name, its group, a
-   sentence that says what to do, its message, its fixes and its defaults. `serenity explain`, the
-   JSON Schema and the documentation take their texts from there.
+1. An id at the end of the list in `internal/rules/rules.go`, and an entry in the file of its group,
+   `internal/rules/registry_*.go`: its name, a sentence that says what to do, its message, its preset,
+   its fixes, its settings, and wrong and right code. `serenity explain`, the JSON Schema, the table of
+   the README and the documentation take what they say from there, and a test runs the rule on both
+   examples.
 2. The rule itself, in the folder of its group in `internal/rules/`, and a case in the `add`
    function of `internal/linter/map.go`.
 3. Test files in `internal/linter/testdata/rules/<name>/`, with a `// want` comment on each line that
    has an issue. `go test ./internal/linter -run Golden -update` writes the files with the fixes.
 4. A line in `.github/ci/corpus.json`, so that CI runs it on real code.
-5. `go test ./internal/config -update`, which writes `schema.json` again. Do it after any change to the
-   keys of the config or to their descriptions too: CI fails when the file is out of date.
-6. A row in the rules table of the README.
+5. `go test ./internal/config ./internal/rules -update`, which writes `schema.json` and the table of the
+   README again. Do it after any change to the keys of the config or to their descriptions too: CI
+   fails when one of them is out of date.
+6. When Revive or a linter of golangci-lint finds the same, its name in `Same` and its options in
+   `internal/cmds/migrate`.
 
 ## Diagnostics and performance in CI
 

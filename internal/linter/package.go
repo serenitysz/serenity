@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"iter"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -30,8 +31,17 @@ type pkg struct {
 	known bool
 	first *firstIssues
 
-	// others are the files, not of the run, that the issues depend on. Nil when they do not.
-	others *otherFiles
+	// others are the files, not of the run, that the issues depend on. Nil when they do not: see
+	// othersOf.
+	others        *otherFiles
+	readingOthers sync.Once
+	// searches has a *search for each name that a rule asked about.
+	searches sync.Map
+	// headers are those of its files, once a rule asks: see headersFor.
+	headers        []rules.Header
+	readingHeaders sync.Once
+	// goMinor is the version of Go that the issues depend on, or 0 when no rule asked for it.
+	goMinor atomic.Int32
 	// texts are what the files of its folder had, by path, when it is an old version: nil for one that
 	// was not there. The others are the same now.
 	texts map[string][]byte
@@ -153,8 +163,13 @@ func (l *Linter) declaring(p *pkg, own int, tree *ast.File) func(name string) it
 
 			p.files[own].depends = true
 
-			for i, f := range p.files {
-				if i == own || !l.read(p, i) || !mayDeclare(f.src, []byte(name)) {
+			for n := 0; ; n++ {
+				i := l.fileDeclaring(p, name, n)
+				if i < 0 {
+					return
+				}
+
+				if i == own {
 					continue
 				}
 
@@ -164,6 +179,85 @@ func (l *Linter) declaring(p *pkg, own int, tree *ast.File) func(name string) it
 			}
 		}
 	}
+}
+
+// search is what is known of where a package declares a name.
+type search struct {
+	mu    sync.Mutex
+	found []int // the files that may declare it
+	next  int   // the first one that nobody looked at
+}
+
+// fileDeclaring returns the index of a file that may declare a name, after n others, or -1.
+func (l *Linter) fileDeclaring(p *pkg, name string, n int) int {
+	known, _ := p.searches.LoadOrStore(name, &search{})
+	s := known.(*search)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for ; n >= len(s.found) && s.next < len(p.files); s.next++ {
+		if l.read(p, s.next) && mayDeclare(p.files[s.next].src, []byte(name)) {
+			s.found = append(s.found, s.next)
+		}
+	}
+
+	if n >= len(s.found) {
+		return -1
+	}
+
+	return s.found[n]
+}
+
+// headersFor yields to the rules for file own those of the files in its folder.
+func (l *Linter) headersFor(p *pkg, own int) iter.Seq[rules.Header] {
+	return func(yield func(rules.Header) bool) {
+		p.files[own].depends = true
+		p.readingHeaders.Do(func() { p.headers = l.readHeaders(p) })
+
+		for _, header := range p.headers {
+			if !yield(header) {
+				return
+			}
+		}
+
+		for _, other := range l.othersOf(p).inputs {
+			if file := parseHeader(other.Src); file != nil && !yield(rules.Header{File: file, Path: other.Path}) {
+				return
+			}
+		}
+	}
+}
+
+// readHeaders reads those of the files of the package.
+func (l *Linter) readHeaders(p *pkg) []rules.Header {
+	headers := make([]rules.Header, 0, len(p.files))
+
+	for i, f := range p.files {
+		if checked := l.read(p, i); checked || f.generated {
+			if file := parseHeader(f.src); file != nil {
+				headers = append(headers, rules.Header{File: file, Path: f.path, Checked: checked})
+			}
+		}
+	}
+
+	place := func(h rules.Header) int {
+		return slices.Index([]string{h.Name.Name + ".go", "doc.go"}, filepath.Base(h.Path))
+	}
+
+	slices.SortStableFunc(headers, func(a, b rules.Header) int { return place(b) - place(a) })
+
+	return headers
+}
+
+// parseHeader returns the syntax tree of a file up to its package clause, or nil when it has none.
+func parseHeader(src []byte) *ast.File {
+	file, err := parser.ParseFile(token.NewFileSet(), "", src, parser.PackageClauseOnly|parser.ParseComments)
+	if err != nil {
+		return nil
+	}
+
+	return file
 }
 
 // mayDeclare reports whether src may declare name at package level, or as a method. It looks at

@@ -79,7 +79,7 @@ func TestGitHubGetsEveryOutput(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "serenity.json"), magicConfig)
 	writeFile(t, filepath.Join(dir, "a_b.go"), manyIssues(25))
 
-	stdout, stderr, err := runCheck(t, dir, &CheckOptions{})
+	stdout, stderr, err := runCheck(t, dir, &Options{})
 	if err == nil || stdout != "" {
 		t.Errorf("got the error %v and on stdout:\n%s", err, stdout)
 	}
@@ -109,7 +109,7 @@ func TestGitHubGetsEveryOutput(t *testing.T) {
 	// Another check of the step adds to the summary.
 	writeFile(t, filepath.Join(dir, "a_b.go"), "package sample\n")
 
-	if _, stderr, err := runCheck(t, dir, &CheckOptions{}); err != nil || stderr != "" {
+	if _, stderr, err := runCheck(t, dir, &Options{}); err != nil || stderr != "" {
 		t.Errorf("without issues, got %v and\n%s", err, stderr)
 	}
 
@@ -136,7 +136,7 @@ func TestGitHubGetsWhatIsAskedFor(t *testing.T) {
 		t.Setenv(formatEnv, tt.env)
 		t.Setenv("AI_AGENT", tt.agent)
 
-		stdout, stderr, _ := runCheck(t, root, &CheckOptions{Formats: tt.formats})
+		stdout, stderr, _ := runCheck(t, root, &Options{Formats: tt.formats})
 		if got := strings.Count(stdout, "\n"); got != tt.stdout {
 			t.Errorf("%s: got %d issues on stdout, want %d:\n%s", tt.name, got, tt.stdout, stdout)
 		}
@@ -160,7 +160,7 @@ func TestGitHubKeepsTheLimitOfTheProject(t *testing.T) {
 
 	want := "3 issues found (3 warnings)"
 
-	_, stderr, err := runCheck(t, root, &CheckOptions{})
+	_, stderr, err := runCheck(t, root, &Options{})
 	if got := strings.Count(stderr, "Hint:"); got != 3 || err == nil || err.Error() != want {
 		t.Errorf("got %d issues and the error %v:\n%s", got, err, stderr)
 	}

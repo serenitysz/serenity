@@ -85,7 +85,7 @@ func TestLinkVariablesWithUnknownValues(t *testing.T) {
 			dir := t.TempDir()
 			writeFile(t, filepath.Join(dir, "a.go"), magicSource)
 
-			stdout, _, err := runCheck(t, dir, &CheckOptions{Formats: []string{"json"}}, ".")
+			stdout, _, err := runCheck(t, dir, &Options{Formats: []string{"json"}}, ".")
 			if exception.ExitCode(err) != exception.ExitUsage || !strings.Contains(exception.Hint(err), c.hint) {
 				t.Fatalf("got %v, hint %q", err, exception.Hint(err))
 			}
@@ -118,7 +118,7 @@ func TestLinksInOutput(t *testing.T) {
 		t.Helper()
 		t.Setenv(render.HyperlinksEnv, hyperlinks)
 
-		stdout, stderr, err := runCheck(t, dir, &CheckOptions{Formats: formats}, ".")
+		stdout, stderr, err := runCheck(t, dir, &Options{Formats: formats}, ".")
 		if exception.ExitCode(err) != exception.ExitIssues {
 			t.Fatal(err)
 		}

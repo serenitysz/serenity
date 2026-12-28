@@ -17,7 +17,7 @@ func checkArgs(t *testing.T, dir string, args ...string) (stdout, stderr string,
 	t.Helper()
 	chdir(t, dir)
 
-	opts := &CheckOptions{}
+	opts := &Options{}
 	cmd := &cobra.Command{}
 	cmd.Flags().BoolVar(&opts.Changed, "changed", false, "")
 	cmd.Flags().StringVar(&opts.Since, "since", "", "")

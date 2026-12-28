@@ -6,30 +6,11 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type NoDotImportsRule struct {
-	Severity rules.Severity
-}
+// NoDotImports reports an import of all the names of a package into the file.
+func NoDotImports(runner *rules.Runner, node ast.Node) {
+	spec := node.(*ast.ImportSpec)
 
-func (r *NoDotImportsRule) Name() string {
-	return "no-dot-imports"
-}
-
-func (r *NoDotImportsRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.ImportSpec)(nil)}
-}
-
-func (r *NoDotImportsRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
-		return
-	}
-
-	importSpec := node.(*ast.ImportSpec)
-
-	if importSpec.Name != nil && importSpec.Name.Name == "." {
-		runner.Report(importSpec.Name.NamePos, rules.Issue{
-			ArgStr1:  rules.ImportPath(importSpec),
-			ID:       rules.NoDotImportsID,
-			Severity: r.Severity,
-		})
+	if spec.Name != nil && spec.Name.Name == "." {
+		runner.Report(spec.Name.NamePos, rules.Issue{ArgStr1: rules.ImportPath(spec)})
 	}
 }

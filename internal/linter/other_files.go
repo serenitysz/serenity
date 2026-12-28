@@ -26,7 +26,12 @@ type folder struct {
 	entries []os.DirEntry
 }
 
-// readOtherFiles reads the files in the folder of p that are not in it.
+// othersOf returns the files in the folder of p that are not in it, which it reads once.
+func (l *Linter) othersOf(p *pkg) *otherFiles {
+	p.readingOthers.Do(func() { p.others = l.readOtherFiles(p) })
+	return p.others
+}
+
 func (l *Linter) readOtherFiles(p *pkg) *otherFiles {
 	in := folder{filepath.Dir(p.files[0].path), p.job.entries}
 

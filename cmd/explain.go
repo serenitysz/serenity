@@ -21,7 +21,7 @@ Without a rule it lists all of them. One of Revive or golangci-lint stands for t
   serenity explain max-params
   serenity explain argument-limit  # the name in Revive
   serenity explain -f json         # for scripts and agents`,
-		RunE: func(cmd *cobra.Command, args []string) error { return explain.Run(os.Stdout, args, format) },
+		RunE: func(_ *cobra.Command, args []string) error { return explain.Run(os.Stdout, args, format) },
 	}
 
 	cmd.Flags().StringVarP(&format, "format", "f", "pretty", formatUsage)

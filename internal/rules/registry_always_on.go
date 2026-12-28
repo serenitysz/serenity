@@ -1,0 +1,22 @@
+package rules
+
+var alwaysOn = []RuleMetadata{
+	{
+		ID:      UnusedSuppressionID,
+		Name:    "unused-suppression",
+		Summary: "Delete a comment that ignores a rule without issues there.",
+		Message: "suppression for rule %1 does not match any issue",
+	},
+	{
+		ID:      InvalidSuppressionID,
+		Name:    "invalid-suppression",
+		Summary: "Fix a comment that Serenity cannot follow: it ignores nothing, or has no reason.",
+		Message: "%a",
+	},
+	{
+		ID:      ParseErrorID,
+		Name:    "parse-error",
+		Summary: "Fix the syntax of the file: no rule can check it before.",
+		Message: "%a; the file was not linted",
+	},
+}

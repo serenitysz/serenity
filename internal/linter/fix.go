@@ -98,7 +98,7 @@ func (l *Linter) fixPass(p *pkg, changed []int) error {
 		p.files[i] = parsed[k].file
 	}
 
-	each(func(k int) { l.lintTree(p, changed[k], parsed[k].fset, parsed[k].tree) })
+	each(func(k int) { l.lintTree(p, changed[k], parsed[k]) })
 
 	l.settle(p)
 	l.markOld(p)
@@ -170,9 +170,10 @@ func (l *Linter) fixes(issue rules.Issue) bool {
 
 // parsedFile is a file ready to be linted.
 type parsedFile struct {
-	file *file
-	fset *token.FileSet
-	tree *ast.File
+	file   *file
+	active *ActiveRules
+	fset   *token.FileSet
+	tree   *ast.File
 }
 
 // fixFile applies the fixes of file i, all those that do not touch each other, and parses the
@@ -203,7 +204,7 @@ func (l *Linter) fixFile(p *pkg, i int) (parsedFile, error) {
 	next := &file{path: path, index: f.index, src: src, fix: fix}
 	next.reading.Do(func() {}) // src is what it would read
 
-	return parsedFile{file: next, fset: fset, tree: tree}, nil
+	return parsedFile{next, l.rulesFor(path), fset, tree}, nil
 }
 
 // Format returns what a change leaves of a file as gofmt has it, if the file was so before.

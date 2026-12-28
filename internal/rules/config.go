@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -15,9 +16,11 @@ import (
 //
 //   - json is the key, and doc says what it is for.
 //   - enum lists the values that a string can have.
-//   - check is glob, regexp or import, for strings that must be one.
+//   - check is glob, regexp or import, for strings that must be one, or number for a list of these.
 //   - min is the lowest value of a number.
 //   - required is on the keys that an object does nothing without.
+//
+// The tags of a list are about each of its items.
 type Config struct {
 	Schema string       `json:"$schema,omitempty" doc:"The JSON Schema of this file, for editors."`
 	Linter LinterConfig `json:"linter" doc:"The rules that run, and where."`
@@ -34,7 +37,7 @@ type Config struct {
 // LinterConfig says which rules run. Once a config is read, Rules has those of the preset too.
 type LinterConfig struct {
 	Off       Off        `json:"use,omitempty" doc:"Set it to false to check nothing."`
-	Preset    string     `json:"preset,omitempty" enum:"recommended,strict,none" doc:"The rules to start from. \"recommended\" has those that most projects want, \"strict\" has every one but no-restricted-imports as an error, and \"none\" is empty."`
+	Preset    string     `json:"preset,omitempty" enum:"recommended,strict,all,none" doc:"The rules to start from. \"recommended\" has those that most projects want. \"strict\" adds those that find bugs, code that can be simpler and unusual names, all as errors. \"all\" also has the ones about limits, comments and style, and \"none\" is empty."`
 	Rules     RuleSet    `json:"rules,omitempty" doc:"Rules on top of the preset, by name. Each one is a severity, a number for its limit, or an object."`
 	Overrides []Override `json:"overrides,omitempty" doc:"Other rules for some files. All that match a file apply, in order."`
 }
@@ -86,17 +89,31 @@ type Off bool
 // MarshalJSON writes the only value that the key can have.
 func (Off) MarshalJSON() ([]byte, error) { return []byte("false"), nil }
 
-// RuleConfig is the settings of a rule. Every rule takes the first three, and RuleMetadata.Takes
-// says which of the others, which RuleMetadata.Option describes. Without Fix, each fix is what the
-// rule says. A rule that has no fix takes it too, and it changes nothing.
+// RuleConfig is the settings of a rule. Every rule takes those with a doc, and RuleMetadata.Settings
+// says which of the others, and what they are for. Without Fix, each fix is what the rule says. A rule
+// that has no fix takes it too, and it changes nothing.
 type RuleConfig struct {
-	Off      Off       `json:"use,omitempty" doc:"Set it to false to turn the rule off and keep its settings."`
-	Severity string    `json:"severity,omitempty" enum:"error,warn,info,off" doc:"How serious an issue is. \"off\" turns the rule off."`
-	Fix      string    `json:"fix,omitempty" enum:"none,safe,unsafe" doc:"What applies the fixes of the rule: \"safe\" means --write, \"unsafe\" means --write --unsafe, and \"none\" means nothing."`
-	Max      *uint16   `json:"max,omitempty" min:"1"`
-	Pattern  string    `json:"pattern,omitempty" check:"regexp"`
-	Packages Imports   `json:"packages,omitempty" check:"import"`
-	Allow    []float64 `json:"allow,omitempty"`
+	Off       Off      `json:"use,omitempty" doc:"Set it to false to turn the rule off and keep its settings."`
+	Severity  string   `json:"severity,omitempty" enum:"error,warn,info,off" doc:"How serious an issue is. \"off\" turns the rule off."`
+	Max       *uint16  `json:"max,omitempty" min:"1"`
+	Pattern   string   `json:"pattern,omitempty" check:"regexp"`
+	Packages  Imports  `json:"packages,omitempty" check:"import"`
+	Allow     []any    `json:"allow,omitempty"` // numbers, as float64, or strings
+	Words     []string `json:"words,omitempty"`
+	Kinds     []string `json:"kinds,omitempty"`
+	KeepScope *bool    `json:"keepScope,omitempty"`
+	Fix       string   `json:"fix,omitempty" enum:"none,safe,unsafe" doc:"What applies the fixes of the rule: \"safe\" means --write, \"unsafe\" means --write --unsafe, and \"none\" means nothing."`
+}
+
+// Strings returns the strings of a list that can also have numbers.
+func Strings(list []any) (all []string) {
+	for _, value := range list {
+		if s, ok := value.(string); ok {
+			all = append(all, s)
+		}
+	}
+
+	return all
 }
 
 // Imports has import paths, each with a message or "". One that ends in Below stands for a package
@@ -133,11 +150,12 @@ const SeverityOff = "off"
 
 // MarshalJSON writes a rule as a config has it: one with nothing but a severity is a string.
 func (r RuleConfig) MarshalJSON() ([]byte, error) {
-	if !bool(r.Off) && r.Severity != "" && r.Settings() == "" {
+	type object RuleConfig
+
+	more := object(r)
+	if more.Severity = ""; r.Severity != "" && reflect.ValueOf(more).IsZero() {
 		return []byte(`"` + r.Severity + `"`), nil
 	}
-
-	type object RuleConfig
 
 	return json.Marshal(object(r))
 }
@@ -146,24 +164,31 @@ func (r RuleConfig) MarshalJSON() ([]byte, error) {
 func (r RuleConfig) Settings() string {
 	var all []string
 
-	if r.Max != nil {
-		all = append(all, fmt.Sprintf("max %d", *r.Max))
-	}
+	for field, value := range reflect.ValueOf(r).Fields() {
+		key, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if key == "use" || key == "severity" || value.IsZero() {
+			continue
+		}
 
-	if r.Pattern != "" {
-		all = append(all, "pattern "+r.Pattern)
-	}
+		switch v := value.Interface().(type) {
+		case *bool:
+			key += fmt.Sprintf(" %t", *v)
+		case *uint16:
+			key += fmt.Sprintf(" %d", *v)
+		case Imports:
+			key += " " + strings.Join(slices.Sorted(maps.Keys(v)), ", ")
+		case string:
+			key += " " + v
+		default: // a list
+			var items []string
+			for _, item := range value.Seq2() {
+				items = append(items, fmt.Sprint(item))
+			}
 
-	if len(r.Packages) > 0 {
-		all = append(all, "packages "+strings.Join(slices.Sorted(maps.Keys(r.Packages)), ", "))
-	}
+			key += " " + strings.Join(items, ", ")
+		}
 
-	if len(r.Allow) > 0 {
-		all = append(all, "allow "+strings.ReplaceAll(strings.Trim(fmt.Sprint(r.Allow), "[]"), " ", ", "))
-	}
-
-	if r.Fix != "" {
-		all = append(all, "fix "+r.Fix)
+		all = append(all, key)
 	}
 
 	return strings.Join(all, " • ")
@@ -210,17 +235,26 @@ func (s RuleSet) With(over RuleSet) RuleSet {
 		rule.Fix = cmp.Or(set.Fix, rule.Fix)
 		rule.Max = cmp.Or(set.Max, rule.Max)
 		rule.Pattern = cmp.Or(set.Pattern, rule.Pattern)
+		rule.Allow = orList(set.Allow, rule.Allow)
+		rule.Words = orList(set.Words, rule.Words)
+		rule.Kinds = orList(set.Kinds, rule.Kinds)
+		rule.KeepScope = cmp.Or(set.KeepScope, rule.KeepScope)
 
 		if set.Packages != nil {
 			rule.Packages = set.Packages
-		}
-
-		if set.Allow != nil {
-			rule.Allow = set.Allow
 		}
 
 		merged[name] = rule
 	}
 
 	return merged
+}
+
+// orList returns the first of two lists that is one: an empty list is.
+func orList[T any](a, b []T) []T {
+	if a != nil {
+		return a
+	}
+
+	return b
 }

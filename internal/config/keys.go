@@ -12,15 +12,30 @@ import (
 )
 
 // fieldByKey returns the field of the struct type t that a key sets. When t has the settings of a
-// rule, it must be one that the rule takes.
+// rule, it must be one that the rule takes, and has the tags that the rule gives it.
 func fieldByKey(t reflect.Type, rule *rules.RuleMetadata, key string) (reflect.StructField, bool) {
 	for field := range t.Fields() {
-		if keyOf(field) == key {
-			return field, key != "-" && (rule == nil || rule.Takes(key))
+		if keyOf(field) != key || !takes(rule, field) {
+			continue
 		}
+
+		if rule != nil {
+			if setting := rule.Setting(key); setting != nil {
+				field.Tag = setting.Values + " " + field.Tag
+			}
+		}
+
+		return field, true
 	}
 
 	return reflect.StructField{}, false
+}
+
+// takes reports whether a config can have a field. Without a doc, it is one of the settings of only some
+// rules.
+func takes(rule *rules.RuleMetadata, field reflect.StructField) bool {
+	key := keyOf(field)
+	return key != "-" && (rule == nil || field.Tag.Get("doc") != "" || rule.Setting(key) != nil)
 }
 
 func keyOf(field reflect.StructField) string {
@@ -67,8 +82,8 @@ func (d *decoder) unknownKey(offset int, key string, t reflect.Type, rule *rules
 	var here []string
 
 	for field := range t.Fields() {
-		if name := keyOf(field); name != "-" && (rule == nil || rule.Takes(name)) {
-			here = append(here, name)
+		if takes(rule, field) {
+			here = append(here, keyOf(field))
 		}
 	}
 

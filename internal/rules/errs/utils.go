@@ -10,18 +10,6 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-func isErrorConstructor(call *ast.CallExpr) bool {
-	switch fun := call.Fun.(type) {
-	case *ast.SelectorExpr:
-		if pkg, ok := fun.X.(*ast.Ident); ok {
-			return (pkg.Name == "errors" && fun.Sel.Name == "New") ||
-				(pkg.Name == "fmt" && fun.Sel.Name == "Errorf")
-		}
-	}
-
-	return false
-}
-
 // reference is how a file can refer to a package.
 type reference struct {
 	// name qualifies what the package has, or is "" when a dot import makes that unnecessary.
@@ -60,7 +48,7 @@ func referTo(runner *rules.Runner, path, name string) reference {
 // can take it, or in a declaration of its own after the existing ones.
 func addImport(runner *rules.Runner, path string) *rules.Edit {
 	after := runner.File.Name.End()
-	blank := newline(runner)
+	blank := runner.LineBreak()
 
 	for _, decl := range runner.File.Decls {
 		gen, ok := decl.(*ast.GenDecl)
@@ -100,11 +88,11 @@ func joinImports(runner *rules.Runner, gen *ast.GenDecl, path string) *rules.Edi
 
 	if !gen.Lparen.IsValid() {
 		if pathOf(0) > path {
-			return runner.Replace(first.Pos(), first.Pos(), "("+newline(runner)+spec+newline(runner)+"\t").
+			return runner.Replace(first.Pos(), first.Pos(), "("+runner.LineBreak()+spec+runner.LineBreak()+"\t").
 				Then(addLines(runner, first.End(), ")"))
 		}
 
-		return runner.Replace(first.Pos(), first.Pos(), "("+newline(runner)+"\t").
+		return runner.Replace(first.Pos(), first.Pos(), "("+runner.LineBreak()+"\t").
 			Then(addLines(runner, first.End(), spec, ")"))
 	}
 
@@ -120,11 +108,41 @@ func joinImports(runner *rules.Runner, gen *ast.GenDecl, path string) *rules.Edi
 	return addLines(runner, gen.Specs[at-1].End(), spec)
 }
 
+// removeImport returns the edit that takes the import of path away, or nil when it shares its line with
+// something else, or a comment is about it.
+func removeImport(runner *rules.Runner, path string) *rules.Edit {
+	for _, decl := range runner.File.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.IMPORT {
+			break
+		}
+
+		for _, spec := range gen.Specs {
+			if rules.ImportPath(spec.(*ast.ImportSpec)) != path {
+				continue
+			}
+
+			from, to := spec.Pos(), spec.End()
+			if len(gen.Specs) == 1 {
+				from, to = gen.Pos(), gen.End()
+			}
+
+			above, rest := runner.LineAbove(from), runner.RestOfLine(to)
+			if above == nil || rules.HasComment(above) || bytes.HasSuffix(above, []byte("*/")) || len(rest) > 0 {
+				return nil
+			}
+
+			return runner.Replace(from, to+token.Pos(len(runner.LineBreak())), "")
+		}
+	}
+
+	return nil
+}
+
 // addLines returns the edit that adds lines after the one that pos is in, or right at pos when
 // more than a comment follows in that line.
 func addLines(runner *rules.Runner, pos token.Pos, lines ...string) *rules.Edit {
-	rest, _, _ := bytes.Cut(runner.Text(pos, runner.File.FileEnd), []byte("\n"))
-	rest = bytes.TrimSuffix(rest, []byte("\r"))
+	rest := runner.RestOfLine(pos)
 
 	if code := bytes.TrimSpace(rest); len(code) > 0 && !bytes.HasPrefix(code, []byte("//")) {
 		text := ""
@@ -142,16 +160,7 @@ func addLines(runner *rules.Runner, pos token.Pos, lines ...string) *rules.Edit 
 
 	end := pos + token.Pos(len(rest))
 
-	return runner.Replace(end, end, newline(runner)+strings.Join(lines, newline(runner)))
-}
-
-// newline returns the line break of the runner's file.
-func newline(runner *rules.Runner) string {
-	if i := bytes.IndexByte(runner.Src, '\n'); i > 0 && runner.Src[i-1] == '\r' {
-		return "\r\n"
-	}
-
-	return "\n"
+	return runner.Replace(end, end, runner.LineBreak()+strings.Join(lines, runner.LineBreak()))
 }
 
 // lookupImport reports how the file can refer to path without changing anything: the spec

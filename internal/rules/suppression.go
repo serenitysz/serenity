@@ -193,9 +193,9 @@ func (s *Suppression) issue(id uint16, arg string) Issue {
 var lintRules = sync.OnceValue(func() map[string]uint16 {
 	ids := make(map[string]uint16, len(registry))
 
-	for id := range uint16(len(registry)) {
-		if rule := &registry[id]; rule.Name != "" && rule.Group != AlwaysOn {
-			ids[rule.Name] = id
+	for _, rule := range AllRules() {
+		if rule.Group != AlwaysOn {
+			ids[rule.Name] = rule.ID
 		}
 	}
 

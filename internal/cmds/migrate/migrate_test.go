@@ -124,9 +124,37 @@ func TestReviveRules(t *testing.T) {
 		{"imports-blocklist", ``, "", ""},
 		{"increment-decrement", ``, `{"use-inc-dec":"warn"}`, ""},
 		{"redundant-import-alias", ``, `{"no-redundant-import-alias":"warn"}`, ""},
-		{"receiver-naming", ``, "", ""},
-		{"receiver-naming", `arguments = [{ maxLength = 2 }]`, `{"max-receiver-name-length":{"severity":"warn","max":2}}`, "it also wants one receiver name per type, which no rule here does"},
-		{"exported", ``, "", ""},
+		{"receiver-naming", ``, `{"no-generic-receiver-names":"warn","use-consistent-receiver-names":"warn"}`, ""},
+		{"receiver-naming", `arguments = [{ maxLength = 2 }]`, `{"max-receiver-name-length":{"severity":"warn","max":2},"no-generic-receiver-names":"warn","use-consistent-receiver-names":"warn"}`, ""},
+		{"exported", ``, `{"no-repeated-package-name":"warn","use-doc-comment-format":"warn","use-exported-comments":"warn"}`, ""},
+		{"exported", `arguments = ["sayRepetitiveInsteadOfStutters"]`, `{"no-repeated-package-name":"warn","use-doc-comment-format":"warn","use-exported-comments":"warn"}`, ""},
+		{
+			"exported", `arguments = ["checkPrivateReceivers", "check-public-interface", "disableStutteringCheck", "disableChecksOnConstants"]`,
+			`{"use-doc-comment-format":{"severity":"warn","kinds":["types","functions","methods","variables","interface-methods","unexported-type-methods"]},` +
+				`"use-exported-comments":{"severity":"warn","kinds":["types","functions","methods","variables","interface-methods","unexported-type-methods"]}}`, "",
+		},
+		{
+			"exported", `arguments = ["disable-checks-on-types", "disableChecksOnFunctions", "disableChecksOnMethods", "disableChecksOnConstants", "disableChecksOnVariables"]`,
+			`{"no-repeated-package-name":"warn"}`, "",
+		},
+		{
+			"exported", `arguments = ["disableStutteringCheck", "disableChecksOnTypes", "disableChecksOnFunctions", "disableChecksOnMethods", "disableChecksOnConstants", "disableChecksOnVariables"]`,
+			"", "",
+		},
+		{"unused-parameter", ``, `{"no-unused-params":"warn"}`, ""},
+		{"unused-parameter", `arguments = [{ allow-regex = "^_" }]`, `{"no-unused-params":{"severity":"warn","allow":["^_"]}}`, ""},
+		{"var-naming", ``, `{"use-go-naming":"warn","use-initialisms":"warn"}`, ""},
+		{"var-naming", `arguments = [["ID"], ["GRPC"]]`, `{"use-go-naming":"warn","use-initialisms":{"severity":"warn","allow":["ID"],"words":["GRPC"]}}`, ""},
+		{
+			"var-naming", `arguments = [[], [], [{ upperCaseConst = true, skipPackageNameChecks = true }]]`,
+			`{"use-go-naming":{"severity":"warn","allow":["^_?[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$"]},"use-initialisms":"warn"}`,
+			"only constants can be in upper case there, and any name here",
+		},
+		{"var-naming", `arguments = [["ID"], [], [{ skip-initialism-name-checks = true }]]`, `{"use-go-naming":"warn"}`, ""},
+		{"superfluous-else", ``, `{"no-superfluous-else":"warn"}`, ""},
+		{"indent-error-flow", `arguments = ["preserve-scope"]`, `{"no-superfluous-else":{"severity":"warn","keepScope":true}}`, ""},
+		{"string-of-int", ``, "", "it needs the types of the code, which Serenity does not look at; go vet finds the same"},
+		{"redundant-var-decl", ``, "", "it needs the types of the code, which Serenity does not look at"},
 	} {
 		t.Run(tt.name+" "+tt.args, func(t *testing.T) {
 			content := "[rule." + tt.name + "]\n" + tt.args + "\n"
@@ -155,42 +183,69 @@ func TestReviveRules(t *testing.T) {
 	}
 }
 
+// A rule for a problem that Go does not have any more is not one to keep Revive for.
+func TestReviveRulesOfOldGo(t *testing.T) {
+	r := migrated(t, "[rule.dot-imports]\n[rule.range-val-address]\n[rule.range-val-in-closure]\n", Options{Path: "revive.toml"})
+
+	if len(r.Unmatched) > 0 || strings.Count(inline(t, r.Differences), "since Go 1.22 each turn of a loop has its own variables") != 2 {
+		t.Errorf("got the unmatched %v and the differences %v", r.Unmatched, r.Differences)
+	}
+}
+
+// Two rules there can be the same one here.
+func TestReviveRulesTogether(t *testing.T) {
+	for args, want := range map[string]string{
+		``:                              `{"no-superfluous-else":"warn"}`,
+		`arguments = ["preserveScope"]`: `{"no-superfluous-else":{"severity":"warn","keepScope":true}}`,
+	} {
+		r := migrated(t, "[rule.superfluous-else]\n"+args+"\n[rule.indent-error-flow]\narguments = [\"preserveScope\"]\n", Options{Path: "revive.toml"})
+
+		if got := inline(t, r.Config.Linter.Rules); got != want {
+			t.Errorf("%s: got %s", args, got)
+		}
+	}
+}
+
 // Every rule of another linter that explain names is one that migrate knows.
 func TestEveryEquivalentIsMigrated(t *testing.T) {
 	const all = `version: "2"
 linters:
   default: none
-  enable: [depguard, funlen, gocritic, gomodguard, gomodguard_v2, lll, mnd, nakedret, prealloc, revive, staticcheck, wrapcheck]
+  enable: [depguard, errname, funlen, gocritic, gomodguard, gomodguard_v2, govet, lll, mnd, nakedret, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck]
   settings:
     depguard: { rules: { main: { deny: [{ pkg: log$, desc: use log/slog }] } } }
-    gocritic: { enabled-checks: [deferInLoop, unnamedResult] }
+    gocritic: { enabled-checks: [builtinShadow, builtinShadowDecl, deferInLoop, unnamedResult] }
     gomodguard: { blocked: { modules: [{ github.com/pkg/errors: { recommendations: [errors] } }] } }
     gomodguard_v2: { blocked: [{ module: github.com/a/b, reason: old }] }
     revive:
       enable-all-rules: true
       rules: [{ name: imports-blocklist, arguments: [fmt] }, { name: receiver-naming, arguments: [{ max-length: 1 }] }]
+    staticcheck: { checks: [all] }
 `
 
 	r := migrated(t, all, Options{Path: ".golangci.yml", Similar: true})
 
-	got := map[string]string{}
+	got := map[string]bool{}
 	for _, match := range r.Rules {
-		got[match.From] = match.Rule
+		got[match.From+": "+match.Rule] = true
 	}
 
-	want := map[string]string{}
+	want := map[string]bool{}
 
 	for _, name := range rules.LintRules() {
 		for _, from := range slices.Concat(rules.RuleNamed(name).Same, rules.RuleNamed(name).Similar) {
-			want[from] = name
+			want[from+": "+name] = true
 		}
 	}
 
 	if !maps.Equal(got, want) {
-		t.Errorf("got %v\nwant %v", got, want)
+		t.Errorf("got  %v\nwant %v", slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
 	}
 
-	if want := []string{"gocritic", "revive", "staticcheck"}; !slices.Equal(r.Unmatched[:2], want[:2]) || !slices.Contains(r.Unmatched, "staticcheck") {
+	if want := []string{
+		"gocritic", "govet", "revive", "revive inefficient-map-lookup", "revive redundant-var-decl", "revive string-of-int",
+		"revive time-equal", "revive unclosed-http-body", "revive unhandled-error", "staticcheck",
+	}; !slices.Equal(r.Unmatched, want) {
 		t.Errorf("unmatched: %v", r.Unmatched)
 	}
 }
@@ -229,7 +284,7 @@ func TestFindsTheConfig(t *testing.T) {
 		"bad preset":    {nil, Options{Linter: "revive", Preset: "stict"}, "", `unknown preset "stict"`, "did you mean strict?"},
 		"bad TOML":      {map[string]string{"revive.toml": "[rule.dot-imports]\nx = \n"}, Options{}, "", "revive.toml:2:", ""},
 		"bad YAML":      {map[string]string{".golangci.yml": "version: \"2\"\nlinters: [\n"}, Options{}, "", ".golangci.yml:", ""},
-		"no rule":       {map[string]string{"revive.toml": "[rule.exported]\n"}, Options{}, "", "no rule here does what revive.toml has on", "serenity init creates a config"},
+		"no rule":       {map[string]string{"revive.toml": "[rule.unhandled-error]\n"}, Options{}, "", "no rule here does what revive.toml has on", "serenity init creates a config"},
 		"only similar":  {map[string]string{".golangci.yml": "version: \"2\"\nlinters: { default: none, enable: [wrapcheck] }\n"}, Options{}, "", "no rule here does what .golangci.yml has on", "add --similar to turn on no-unwrapped-errors, which is close to wrapcheck"},
 		"there":         {map[string]string{"revive.toml": reviveTOML, "serenity.json": "{}"}, Options{}, "", "serenity.json already exists", "add --force to overwrite it"},
 		"force":         {map[string]string{"revive.toml": reviveTOML, "serenity.json": "{}"}, Options{Force: true}, "revive revive.toml serenity.json", "", ""},
@@ -346,13 +401,13 @@ func TestGolangciRules(t *testing.T) {
 		},
 		"staticcheck": {
 			`enable: [staticcheck]`,
-			`{"no-bool-literal-compare":"error","no-dot-imports":"error","use-error-string-format":"error"}`,
+			`{"no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-dot-imports":"error","no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-redundant-var-declarations":"error","use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-errorf":"error"}`,
 			`{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-dot-imports":"off"}}`, nil,
 		},
 		"staticcheck, checks": {
 			`enable: [staticcheck, lll]
   settings: { staticcheck: { checks: [all, "-ST*", "ST1005", "-S1002"] } }`,
-			`{"max-line-length":{"severity":"error","max":120},"use-error-string-format":"error"}`, ``, nil,
+			`{"max-line-length":{"severity":"error","max":120},"no-basic-context-keys":"error","no-blank-range-value":"error","no-redundant-var-declarations":"error","use-error-string-format":"error","use-errorf":"error"}`, ``, nil,
 		},
 		"staticcheck, only negatives": {
 			`enable: [staticcheck, lll]
@@ -362,12 +417,19 @@ func TestGolangciRules(t *testing.T) {
 		"staticcheck, a category": {
 			`enable: [staticcheck]
   settings: { staticcheck: { checks: ["S*"] } }`,
-			`{"no-bool-literal-compare":"error"}`, `{"files":["*_test.go"],"rules":{` + tests + `}}`, nil,
+			`{"no-blank-range-value":"error","no-bool-literal-compare":"error","use-errorf":"error"}`, `{"files":["*_test.go"],"rules":{` + tests + `}}`, nil,
 		},
 		"staticcheck, a prefix": {
 			`enable: [staticcheck]
   settings: { staticcheck: { checks: ["ST1*", "-ST1001"], dot-import-whitelist: [fmt] } }`,
-			`{"use-error-string-format":"error"}`, ``, nil,
+			`{"no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-redundant-var-declarations":"error","use-consistent-receiver-names":"error","use-doc-comment-format":"error",` +
+				`"use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-go-naming":"error",` +
+				`"use-initialisms":{"severity":"error","allow":["IDS","LHS","RHS"],"words":["GID","SIP","RTP","AMQP","DB","TS"]},"use-package-comments":"error"}`, ``, nil,
+		},
+		"staticcheck, its own initialisms": {
+			`enable: [staticcheck]
+  settings: { staticcheck: { checks: [ST1003, ST1020], initialisms: [ID, GRPC, ACL, API, ASCII, CPU, CSS, DNS, EOF, GUID, HTML, HTTP, HTTPS, IDS, JSON, LHS, QPS, RAM, RHS, RPC, SLA, SMTP, SQL, SSH, TCP, TLS, TTL, UDP, UI, UID, UUID, URI, UTF8, VM, XML, XMPP, XSRF, XSS] } }`,
+			`{"use-doc-comment-format":{"severity":"error","kinds":["functions","methods"]},"use-go-naming":"error","use-initialisms":{"severity":"error","allow":["IP","URL"],"words":["GRPC"]}}`, ``, nil,
 		},
 		"stylecheck is staticcheck": {
 			`enable: [stylecheck]
@@ -378,7 +440,37 @@ func TestGolangciRules(t *testing.T) {
 		"gocritic": {
 			`enable: [gocritic]
   settings: { gocritic: { enabled-tags: [experimental] } }`,
-			`{"no-defer-in-loop":"error"}`, ``, nil,
+			`{"no-builtin-shadowing":"error","no-defer-in-loop":"error"}`, ``, nil,
+		},
+		"govet": {
+			`enable: [govet]`, `{"no-unreachable-code":"error"}`, ``, nil,
+		},
+		"govet, disabled": {
+			`enable: [govet, lll]
+  settings: { govet: { disable: [unreachable] } }`,
+			`{"max-line-length":{"severity":"error","max":120}}`, ``, nil,
+		},
+		"govet, only some": {
+			`enable: [govet, lll]
+  settings: { govet: { disable-all: true, enable: [printf] } }`,
+			`{"max-line-length":{"severity":"error","max":120}}`, ``, nil,
+		},
+		"govet, by its name": {
+			`enable: [govet]
+  settings: { govet: { disable-all: true, enable: [unreachable] } }`,
+			`{"no-unreachable-code":"error"}`, ``, nil,
+		},
+		"predeclared and errname": {
+			`enable: [predeclared, errname]
+  settings: { predeclared: { ignore: [max, min], qualified-name: true } }`,
+			`{"no-builtin-shadowing":{"severity":"error","allow":["max","min"]},"use-error-naming":"error"}`, ``,
+			[]string{"it also looks at the names of error types", "it also looks at methods and fields"},
+		},
+		"comments left out": {
+			`enable: [revive, staticcheck]
+  settings: { revive: { rules: [{ name: exported }, { name: package-comments }] }, staticcheck: { checks: [ST1000, ST1006, ST1021] } }
+  exclusions: { presets: [comments, legacy] }`,
+			`{"no-generic-receiver-names":"error","no-repeated-package-name":"error"}`, ``, nil,
 		},
 		"gomodguard": {
 			`enable: [gomodguard]
@@ -423,7 +515,7 @@ func TestGolangciRules(t *testing.T) {
 		},
 		"revive without settings": {
 			`enable: [revive]`,
-			`{"no-dot-imports":"error","no-empty-blocks":"error","use-context-first":"error","use-error-string-format":"error","use-inc-dec":"error"}`, ``,
+			`{"no-basic-context-keys":"error","no-blank-imports":"error","no-blank-range-value":"error","no-builtin-shadowing":"error","no-dot-imports":"error","no-duration-unit-suffix":"error","no-empty-blocks":"error","no-generic-receiver-names":"error","no-redundant-var-declarations":"error","no-repeated-package-name":"error","no-superfluous-else":"error","no-unexported-returns":"error","no-unreachable-code":"error","no-unused-params":"error","use-consistent-receiver-names":"error","use-context-first":"error","use-doc-comment-format":"error","use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-errorf":"error","use-exported-comments":"error","use-go-naming":"error","use-inc-dec":"error","use-initialisms":"error","use-package-comments":"error"}`, ``,
 			[]string{"here it also finds a capital letter at the start"},
 		},
 		"revive with only a severity": {
@@ -514,14 +606,14 @@ func TestGolangciConfig(t *testing.T) {
 	}{
 		"standard": {
 			"version: \"2\"\n", "",
-			`{"preset":"none","rules":{"no-bool-literal-compare":"error","no-dot-imports":"error","use-error-string-format":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-dot-imports":"off"}}]}`,
+			`{"preset":"none","rules":{"no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-dot-imports":"error","no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-redundant-var-declarations":"error","no-unreachable-code":"error","use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-errorf":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-dot-imports":"off"}}]}`,
 		},
 		"a number as the version": {
 			"version: 2\nlinters: { default: none, enable: [nakedret] }\n", "",
 			`{"preset":"none","rules":{"no-bare-returns":{"severity":"error","max":31}}}`,
 		},
 		"disabled": {
-			"version: \"2\"\nlinters: { enable: [nakedret, lll], disable: [staticcheck, lll] }\n", "",
+			"version: \"2\"\nlinters: { enable: [nakedret, lll], disable: [govet, staticcheck, lll] }\n", "",
 			`{"preset":"none","rules":{"no-bare-returns":{"severity":"error","max":31}}}`,
 		},
 		"disabled, with a preset": {
@@ -550,19 +642,31 @@ func TestGolangciConfig(t *testing.T) {
 		},
 		"version 1": {
 			"linters: { enable: [gomnd, stylecheck] }\nlinters-settings: { gomnd: { ignored-numbers: [\"5\"] }, stylecheck: { checks: [ST1005] } }\n", "",
-			`{"preset":"none","rules":{"no-bool-literal-compare":"error","no-magic-numbers":{"severity":"error","allow":[5]},"use-error-string-format":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-magic-numbers":"off"}}]} {"exclude":["third_party/"]}`,
+			`{"preset":"none","rules":{"no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-magic-numbers":{"severity":"error","allow":[5]},"no-unreachable-code":"error","use-error-string-format":"error","use-errorf":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-magic-numbers":"off"}}]} {"exclude":["third_party/"]}`,
 		},
 		"version 1, its exclusions": {
 			"run: { skip-files: [\"x\\\\.go\"] }\nlinters: { disable-all: true, enable: [lll, nakedret] }\nissues: { exclude-dirs-use-default: false, exclude-dirs: [mocks], exclude-files: [\".*\\\\.pb\\\\.go$\"], exclude-rules: [{ path: _test\\.go, linters: [lll] }], exclude-generated: disable }\nseverity: { default-severity: warning }\n", "",
 			`{"preset":"none","rules":{"max-line-length":{"severity":"warn","max":120},"no-bare-returns":{"severity":"warn","max":31}},"overrides":[{"files":["*_test.go"],"rules":{"max-line-length":"off"}}]} {"exclude":["x.go","*.pb.go","mocks/"],"generated":"lint"}`,
 		},
 		"version 1, a text": {
-			"linters: { disable-all: true, enable: [stylecheck, revive] }\nissues: { exclude: [\"^ST1005: \", \"exported\", \"defer: x\"] }\nlinters-settings: { revive: { rules: [{ name: defer }] } }\nrun: { skip-dirs-use-default: false }\n", "",
+			"linters: { disable-all: true, enable: [stylecheck, revive] }\nissues: { exclude: [\"^ST1005: \", \"exported\", \"defer: x\"] }\nlinters-settings: { revive: { rules: [{ name: defer }] }, stylecheck: { checks: [ST1001, ST1005] } }\nrun: { skip-dirs-use-default: false }\n", "",
 			`{"preset":"none","rules":{"no-defer-in-loop":"error","no-dot-imports":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-dot-imports":"off"}}]}`,
 		},
 		"version 1, all": {
-			"linters: { enable-all: true, fast: true, disable: [gomnd, lll, funlen, depguard] }\nrun: { skip-dirs-use-default: false }\n", "",
-			`{"preset":"none","rules":{"no-bare-returns":{"severity":"error","max":31}}}`,
+			"linters: { enable-all: true, fast: true, disable: [gomnd, lll, funlen, depguard] }\nlinters-settings: { predeclared: { ignore: \"new, len\", q: true } }\nrun: { skip-dirs-use-default: false }\n", "",
+			`{"preset":"none","rules":{"no-bare-returns":{"severity":"error","max":31},"no-builtin-shadowing":{"severity":"error","allow":["new","len"]}}}`,
+		},
+		"version 1, comments": {
+			"linters: { disable-all: true, enable: [revive, stylecheck] }\nlinters-settings: { revive: { rules: [{ name: exported }, { name: package-comments }] }, stylecheck: { checks: [ST1000, ST1016, ST1020] } }\nrun: { skip-dirs-use-default: false }\n", "all",
+			`{"preset":"all","rules":{"no-repeated-package-name":"error","use-consistent-receiver-names":"error","use-doc-comment-format":"off","use-exported-comments":"off","use-package-comments":"off"}}`,
+		},
+		"version 1, some comments": {
+			"linters: { disable-all: true, enable: [revive] }\nlinters-settings: { revive: { rules: [{ name: exported }, { name: package-comments }] } }\nissues: { include: [EXC0012, EXC0015] }\nrun: { skip-dirs-use-default: false }\n", "",
+			`{"preset":"none","rules":{"no-repeated-package-name":"error","use-exported-comments":"error","use-package-comments":"error"}}`,
+		},
+		"version 1, all comments": {
+			"linters: { disable-all: true, enable: [stylecheck] }\nlinters-settings: { stylecheck: { checks: [ST1000, ST1020] } }\nissues: { exclude-use-default: false }\nrun: { skip-dirs-use-default: false }\n", "",
+			`{"preset":"none","rules":{"use-doc-comment-format":{"severity":"error","kinds":["functions","methods"]},"use-package-comments":"error"}}`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -602,7 +706,7 @@ disabled = true
 disabled = true
 `, Options{Path: "revive.toml", Preset: "recommended"}, "a.go", "b.pb.go", "gen/a.go", "x.go", "y/x.go", "y/y_test.go")
 
-	if got, want := inline(t, r.Config.Linter.Rules), `{"no-dot-imports":"off","no-empty-blocks":"warn","use-context-first":"error","use-inc-dec":"error"}`; got != want {
+	if got, want := inline(t, r.Config.Linter.Rules), `{"no-basic-context-keys":"error","no-blank-imports":"error","no-builtin-shadowing":"error","no-dot-imports":"off","no-duration-unit-suffix":"error","no-empty-blocks":"warn","no-generic-receiver-names":"error","no-redundant-var-declarations":"error","no-repeated-package-name":"error","no-superfluous-else":"error","no-unexported-returns":"error","no-unreachable-code":"error","no-unused-params":"error","use-consistent-receiver-names":"error","use-context-first":"error","use-doc-comment-format":"error","use-error-last":"error","use-error-naming":"error","use-errorf":"error","use-exported-comments":"error","use-go-naming":"error","use-inc-dec":"error","use-initialisms":"error","use-package-comments":"error"}`; got != want {
 		t.Errorf("got the rules %s", got)
 	}
 
@@ -614,7 +718,7 @@ disabled = true
 		t.Errorf("got the files and the issues %s", got)
 	}
 
-	if slices.Contains(r.Unmatched, "revive range") || !slices.Contains(r.Unmatched, "revive exported") || len(r.Differences) > 0 {
+	if len(r.Unmatched)+len(r.Differences) > 0 {
 		t.Errorf("got the unmatched %v and the differences %v", r.Unmatched, r.Differences)
 	}
 }
@@ -626,7 +730,8 @@ linters:
   enable: [bodyclose, depguard, nakedret, revive, wrapcheck]
   settings:
     depguard: { rules: { main: { deny: [{ pkg: log, desc: use log/slog }, { pkg: os }] } } }
-    revive: { rules: [{ name: argument-limit, arguments: [4] }, { name: exported }] }
+    revive: { rules: [{ name: argument-limit, arguments: [4] }, { name: exported, arguments: [checkPublicInterface] }, { name: string-of-int }] }
+    staticcheck: { checks: [S1002, ST1001, ST1005] }
   exclusions:
     paths: [mocks/, examples$]
     rules: [{ path: _test\.go, linters: [depguard] }]
@@ -640,18 +745,26 @@ linters:
 		opts          Options
 		want          string
 	}{
-		"everything": {".golangci.yml", all, Options{Again: "serenity migrate"}, `done  created serenity.json from .golangci.yml, with 6 rules
+		"everything": {".golangci.yml", all, Options{Again: "serenity migrate"}, `done  created serenity.json from .golangci.yml, with 10 rules
 
   nakedret               no-bare-returns • max 31
   depguard               no-restricted-imports • 2 packages • not in *_test.go
   staticcheck S1002      no-bool-literal-compare • not in *_test.go
   staticcheck ST1001     no-dot-imports • not in *_test.go
   staticcheck ST1005     use-error-string-format
+  govet unreachable      no-unreachable-code
   revive argument-limit  max-params • max 4
+  revive exported        no-repeated-package-name
+                         use-doc-comment-format • 6 kinds
+                         use-exported-comments • 6 kinds
   exclusions             files.exclude • 1 pattern
 
-warn  1 difference
-  exclusions  these match no file, left out: examples$
+warn  2 differences
+  revive string-of-int  it needs the types of the code,
+                        which Serenity does not look at; go
+                        vet finds the same
+  exclusions            these match no file, left out:
+                        examples$
 
 info  only similar here: wrapcheck
 info  no match here, keep them in golangci-lint:
@@ -736,7 +849,7 @@ info  no match here, keep them in golangci-lint:
 
   check    serenity check ./...
 `},
-		"all": {".golangci.yml", "version: \"2\"\nlinters: { default: all, disable: [depguard, funlen, gomodguard, gomodguard_v2, lll, mnd, prealloc, revive, staticcheck, wrapcheck, gocritic] }\n", Options{}, `done  created serenity.json from .golangci.yml, with 1 rule
+		"all": {".golangci.yml", "version: \"2\"\nlinters: { default: all, disable: [depguard, errname, funlen, gomodguard, gomodguard_v2, govet, lll, mnd, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck, gocritic] }\n", Options{}, `done  created serenity.json from .golangci.yml, with 1 rule
 
   nakedret  no-bare-returns • max 31
 

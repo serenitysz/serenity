@@ -1,0 +1,6 @@
+{
+  "linter": {
+    "preset": "none",
+    "rules": { "use-package-comments": "warn" }
+  }
+}

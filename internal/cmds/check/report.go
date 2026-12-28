@@ -24,7 +24,7 @@ type report struct {
 	blob         string
 	failOn       rules.FailOn
 	writeMode    bool
-	again        string // see CheckOptions.Again
+	again        string // see Options.Again
 	limitReached bool
 	suppressed   int // see suppressedTotal
 	fixPasses    int // how many times it fixed the package that took the most
@@ -136,8 +136,8 @@ func ciBase(cwd string) (base string, isWorkspace bool) {
 
 	// os.Getwd may resolve symlinks that GITHUB_WORKSPACE keeps: on macOS, /var is a link
 	// to /private/var. Compare with the resolved workspace, whose form cwd then shares.
-	if real, err := filepath.EvalSymlinks(ws); err == nil && real != ws && within(cwd, real) {
-		return real, true
+	if target, err := filepath.EvalSymlinks(ws); err == nil && target != ws && within(cwd, target) {
+		return target, true
 	}
 
 	return cwd, false

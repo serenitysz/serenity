@@ -2,10 +2,12 @@
 package explain
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
-	"strconv"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/cmds/document"
@@ -16,7 +18,7 @@ import (
 )
 
 // schemaVersion changes when a field of the JSON document is renamed or removed.
-const schemaVersion = 1
+const schemaVersion = 2
 
 type answer struct {
 	Version  int    `json:"version"`
@@ -36,10 +38,12 @@ type rule struct {
 	Presets map[string]settings `json:"presets"`
 	// Default is what the rule has when a config only turns it on.
 	Default *settings `json:"default,omitempty"`
-	Setting *setting  `json:"setting,omitempty"`
-	Fixes   []string  `json:"fixes"`
+	// Settings are those that only some rules have.
+	Settings []setting `json:"settings,omitempty"`
+	Fixes    []string  `json:"fixes"`
 	// Unsafe is why some fixes are unsafe.
-	Unsafe string `json:"unsafe,omitempty"`
+	Unsafe   string    `json:"unsafe,omitempty"`
+	Examples *examples `json:"examples,omitempty"`
 	// SameAs has the rules of other linters that find the same, and SimilarTo those that are only close.
 	SameAs    []string `json:"sameAs,omitempty"`
 	SimilarTo []string `json:"similarTo,omitempty"`
@@ -49,10 +53,19 @@ type rule struct {
 // settings is a rules.RuleConfig whose JSON is an object, even with only a severity.
 type settings rules.RuleConfig
 
-// setting is the one that only this rule has.
 type setting struct {
 	Key     string `json:"key"`
 	Summary string `json:"summary"`
+	// Example is a value for one without a default.
+	Example json.RawMessage `json:"example,omitempty"`
+}
+
+// examples are code with an issue and code without one.
+type examples struct {
+	// With has the settings that they are for, when these are not the defaults.
+	With  json.RawMessage `json:"with,omitempty"`
+	Wrong string          `json:"wrong"`
+	Right string          `json:"right"`
 }
 
 // Run writes what the rules named do, and how to set and ignore them, or a list of all without any. A
@@ -62,23 +75,27 @@ func Run(w io.Writer, names []string, format string) error {
 		doc := &answer{Version: schemaVersion, Serenity: version.Version, all: len(names) == 0}
 
 		for _, name := range names {
-			if rule, _ := rules.Replacing(name); rule != nil {
-				name = rule.Name
+			same, similar := rules.Replacing(name)
+			found := append(same, similar...)
+
+			if len(found) == 0 {
+				id, err := check.FindRule(name)
+				if err != nil {
+					return nil, err
+				}
+
+				rule, _ := rules.GetMetadata(id)
+				found = append(found, rule)
 			}
 
-			id, err := check.FindRule(name)
-			if err != nil {
-				return nil, err
+			for _, rule := range found {
+				doc.Rules = append(doc.Rules, newRule(rule))
 			}
-
-			doc.Rules = append(doc.Rules, newRule(id))
 		}
 
 		if doc.all {
-			for id := range uint16(rules.RuleIDLimit()) {
-				if _, ok := rules.GetMetadata(id); ok {
-					doc.Rules = append(doc.Rules, newRule(id))
-				}
+			for _, rule := range rules.AllRules() {
+				doc.Rules = append(doc.Rules, newRule(rule))
 			}
 		}
 
@@ -86,10 +103,9 @@ func Run(w io.Writer, names []string, format string) error {
 	})
 }
 
-func newRule(id uint16) rule {
-	meta, _ := rules.GetMetadata(id)
+func newRule(meta *rules.RuleMetadata) rule {
 	r := rule{
-		ID: id, Name: meta.Name, Group: meta.Group, Summary: meta.Summary, Docs: version.RuleDocsURL(meta.Name),
+		ID: meta.ID, Name: meta.Name, Group: meta.Group, Summary: meta.Summary, Docs: version.RuleDocsURL(meta.Name),
 		Presets: map[string]settings{}, Fixes: []string{}, Unsafe: meta.Unsafe,
 		SameAs: meta.Same, SimilarTo: meta.Similar,
 	}
@@ -99,14 +115,18 @@ func newRule(id uint16) rule {
 		r.Default = &on
 	}
 
-	for _, preset := range []string{config.Recommended, config.Strict} {
-		if set, ok := config.PresetRules(preset)[meta.Name]; ok {
+	for preset, all := range presets() {
+		if set, ok := all[meta.Name]; ok {
 			r.Presets[preset] = settings(set)
 		}
 	}
 
-	if meta.Setting != "" {
-		r.Setting = &setting{meta.Setting, meta.Option}
+	for _, s := range meta.Settings {
+		r.Settings = append(r.Settings, setting{s.Key, s.Summary, json.RawMessage(s.Example)})
+	}
+
+	if meta.Wrong != "" {
+		r.Examples = &examples{json.RawMessage(meta.With), strings.TrimSpace(meta.Wrong), strings.TrimSpace(meta.Right)}
 	}
 
 	if meta.Fixes&rules.IssueFixableFlag != 0 {
@@ -153,7 +173,7 @@ func (d *answer) list(s render.Screen) {
 
 		preset := ""
 
-		for _, name := range []string{config.Strict, config.Recommended} {
+		for _, name := range slices.Backward(rules.Presets()) {
 			if _, ok := r.Presets[name]; ok {
 				preset = name
 			}
@@ -179,7 +199,7 @@ func (r *rule) print(s render.Screen) {
 
 	label := "preset"
 
-	for _, preset := range []string{config.Recommended, config.Strict} {
+	for _, preset := range rules.Presets() {
 		if set, ok := r.Presets[preset]; ok {
 			s.Detail(label, preset, "", " • "+describe(set))
 
@@ -193,8 +213,8 @@ func (r *rule) print(s render.Screen) {
 
 	r.printFixes(s)
 
-	if r.Setting != nil {
-		s.Text(r.Setting.Key, r.Setting.Summary)
+	for _, setting := range r.Settings {
+		s.Text(setting.Key, setting.Summary)
 	}
 
 	if len(r.SameAs) > 0 {
@@ -206,9 +226,29 @@ func (r *rule) print(s render.Screen) {
 	}
 
 	s.Detail("docs", "docs/rules/"+r.Name, r.Docs, "")
+
+	with := ""
+	if len(r.Examples.With) > 0 {
+		with = " with " + string(r.Examples.With)
+	}
+
+	fmt.Fprintf(s, "\n%s%s\n\n%s\n", s.Paint("wrong", render.Red), s.Paint(with, render.Gray), code(r.Examples.Wrong))
+	fmt.Fprintf(s, "\n%s\n\n%s\n", s.Paint("right", render.Green), code(r.Examples.Right))
 	fmt.Fprintf(s, "\nTo set it, in linter.rules of serenity.json:\n\n  %s\n", s.Paint(r.example(), render.Bold))
 	fmt.Fprintf(s, "\nTo ignore it, above the code or on its line:\n\n  %s\n",
 		s.Paint("// @serenity-ignore "+r.Name+": the reason", render.Bold))
+}
+
+// code returns the text of an example as a terminal shows it.
+func code(text string) string {
+	lines := strings.Split(strings.ReplaceAll(text, "\t", "    "), "\n")
+	for i, line := range lines {
+		if line != "" {
+			lines[i] = "  " + line
+		}
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 func (r *rule) printFixes(s render.Screen) {
@@ -250,18 +290,35 @@ func describe(set settings) string {
 
 // example returns what turns the rule on in a config.
 func (r *rule) example() string {
-	if r.Setting == nil {
+	if r.Settings == nil {
 		return fmt.Sprintf("%q: %q", r.Name, r.Default.Severity)
 	}
 
-	value := map[string]string{"max": "30", "allow": "[10, 100]", "packages": `{ "log": "use log/slog" }`}[r.Setting.Key]
+	data, _ := json.Marshal(r.Default) // it has nothing that JSON does not
 
-	switch {
-	case r.Default.Max != nil:
-		value = strconv.Itoa(int(*r.Default.Max))
-	case r.Default.Pattern != "":
-		value = strconv.Quote(r.Default.Pattern)
+	defaults := map[string]json.RawMessage{}
+	_ = json.Unmarshal(data, &defaults)
+
+	example := fmt.Sprintf("%q: { \"severity\": %q", r.Name, r.Default.Severity)
+
+	for _, setting := range r.Settings {
+		value := setting.Example
+		if set, ok := defaults[setting.Key]; ok {
+			value = set
+		}
+
+		example += fmt.Sprintf(", %q: %s", setting.Key, value)
 	}
 
-	return fmt.Sprintf(`%q: { "severity": %q, %q: %s }`, r.Name, r.Default.Severity, r.Setting.Key, value)
+	return example + " }"
 }
+
+// presets has the rules of each preset.
+var presets = sync.OnceValue(func() map[string]rules.RuleSet {
+	all := map[string]rules.RuleSet{}
+	for _, preset := range rules.Presets() {
+		all[preset] = config.PresetRules(preset)
+	}
+
+	return all
+})

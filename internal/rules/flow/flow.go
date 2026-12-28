@@ -1,0 +1,214 @@
+// Package flow tells which statements never let the ones after them run.
+package flow
+
+import (
+	"go/ast"
+	"go/token"
+
+	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/rules/scope"
+)
+
+// End is how a statement keeps the ones after it from running.
+type End uint32
+
+const (
+	None End = iota // it does not
+	Return
+	Break
+	Continue
+	Goto
+	// Panic is a call of panic, and Exit one of another function that never returns, such as os.Exit. The
+	// compiler does not know that it does not.
+	Panic
+	Exit
+	// All is a statement, such as an if with an else, whose every way ends. With AllExit, one of them
+	// ends as Exit does.
+	All
+	AllExit
+)
+
+// Known reports whether the compiler sees the end too. It asks for a return after the others.
+func (e End) Known() bool { return e != Exit && e != AllExit }
+
+// Of returns how stmt, which is in the node being visited, ends.
+func Of(runner *rules.Runner, stmt ast.Stmt) End { return of(runner, stmt, "") }
+
+// OfList returns how a list of statements ends.
+func OfList(runner *rules.Runner, list []ast.Stmt) End {
+	if len(list) == 0 {
+		return None
+	}
+
+	return of(runner, list[len(list)-1], "")
+}
+
+// List returns the statements of a block or of a clause, and nil for another node.
+func List(node ast.Node) []ast.Stmt {
+	switch n := node.(type) {
+	case *ast.BlockStmt:
+		return n.List
+	case *ast.CaseClause:
+		return n.Body
+	case *ast.CommClause:
+		return n.Body
+	}
+
+	return nil
+}
+
+func of(runner *rules.Runner, stmt ast.Stmt, label string) End {
+	switch s := stmt.(type) {
+	case *ast.ReturnStmt:
+		return Return
+	case *ast.BranchStmt:
+		return branches[s.Tok]
+	case *ast.ExprStmt:
+		return ofCall(runner, s.X)
+	case *ast.BlockStmt:
+		return OfList(runner, s.List)
+	case *ast.LabeledStmt:
+		return of(runner, s.Stmt, s.Label.Name)
+	case *ast.IfStmt:
+		if s.Else != nil {
+			return both(OfList(runner, s.Body.List), of(runner, s.Else, ""))
+		}
+	case *ast.ForStmt:
+		if s.Cond == nil && !breaks(s.Body, label, true) {
+			return All
+		}
+	case *ast.SwitchStmt:
+		return ofClauses(runner, s.Body, label, false)
+	case *ast.TypeSwitchStmt:
+		return ofClauses(runner, s.Body, label, false)
+	case *ast.SelectStmt:
+		return ofClauses(runner, s.Body, label, true)
+	}
+
+	return None
+}
+
+var branches = map[token.Token]End{token.BREAK: Break, token.CONTINUE: Continue, token.GOTO: Goto}
+
+func ofCall(runner *rules.Runner, expr ast.Expr) End {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok {
+		return None
+	}
+
+	switch fn := call.Fun.(type) {
+	case *ast.Ident:
+		if fn.Name == "panic" {
+			return Panic
+		}
+	case *ast.SelectorExpr:
+		if exits(runner, fn) {
+			return Exit
+		}
+	}
+
+	return None
+}
+
+// exits reports whether fn is a function of the standard library that never returns, or a method that
+// ends a test.
+func exits(runner *rules.Runner, fn *ast.SelectorExpr) bool {
+	switch name := fn.Sel.Name; name {
+	case "Exit":
+		return scope.Is(runner, fn, "os", name)
+	case "Goexit":
+		return scope.Is(runner, fn, "runtime", name)
+	case "Fatalln", "Panic", "Panicf", "Panicln":
+		return scope.Is(runner, fn, "log", name)
+	case "Fatal", "Fatalf":
+		return scope.Is(runner, fn, "log", name) || scope.IsTesting(runner, fn.X)
+	case "FailNow":
+		return scope.IsTesting(runner, fn.X)
+	}
+
+	return false
+}
+
+// Called returns the name of the function that a statement with the end Panic or Exit calls. The call can
+// be the last one of a block.
+func Called(stmt ast.Stmt) string {
+	for {
+		switch s := stmt.(type) {
+		case *ast.ExprStmt:
+			return rules.ExprName(s.X.(*ast.CallExpr).Fun)
+		case *ast.LabeledStmt:
+			stmt = s.Stmt
+		default:
+			list := List(s)
+			stmt = list[len(list)-1]
+		}
+	}
+}
+
+// both returns the end of a statement with two ways.
+func both(a, b End) End {
+	switch {
+	case a == None || b == None:
+		return None
+	case !a.Known() || !b.Known():
+		return AllExit
+	}
+
+	return All
+}
+
+// ofClauses returns how a switch or a select with a label, or "", ends. It is complete when one of its
+// clauses always runs, as in a switch with a default.
+func ofClauses(runner *rules.Runner, body *ast.BlockStmt, label string, complete bool) End {
+	end := All
+
+	for _, clause := range body.List {
+		list := List(clause)
+
+		if c, ok := clause.(*ast.CaseClause); ok && c.List == nil {
+			complete = true
+		}
+
+		// One that falls through ends as the next one does.
+		if n := len(list); n > 0 && isFallthrough(list[n-1]) && !breaks(clause, label, true) {
+			continue
+		}
+
+		if end = both(end, OfList(runner, list)); end == None || breaks(clause, label, true) {
+			return None
+		}
+	}
+
+	if !complete {
+		return None
+	}
+
+	return end
+}
+
+func isFallthrough(stmt ast.Stmt) bool {
+	branch, ok := stmt.(*ast.BranchStmt)
+	return ok && branch.Tok == token.FALLTHROUGH
+}
+
+// breaks reports whether a break in node, a part of a loop, a switch or a select, ends it: one with its
+// label or, when direct is set, one without any.
+func breaks(node ast.Node, label string, direct bool) (found bool) {
+	ast.Inspect(node, func(n ast.Node) bool {
+		switch s := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.BranchStmt:
+			found = found || s.Tok == token.BREAK && (s.Label == nil && direct || s.Label != nil && s.Label.Name == label)
+		case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+			if direct {
+				found = found || breaks(n, label, false)
+				return false
+			}
+		}
+
+		return !found
+	})
+
+	return found
+}

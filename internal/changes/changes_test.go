@@ -296,14 +296,14 @@ func TestFind_Links(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	real, err := filepath.EvalSymlinks(below)
+	resolved, err := filepath.EvalSymlinks(below)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, target := range []string{below, filepath.Join(below, "b.go")} {
 		_, err := Find([]string{r.Dir + "/a.go", target}, "HEAD")
-		if want := "name " + real + " instead"; exception.Hint(err) != want {
+		if want := "name " + resolved + " instead"; exception.Hint(err) != want {
 			t.Errorf("%s: got %v, with the hint %q; want %q", target, err, exception.Hint(err), want)
 		}
 

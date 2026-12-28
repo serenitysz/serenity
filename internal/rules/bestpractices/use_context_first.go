@@ -4,32 +4,18 @@ import (
 	"go/ast"
 
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/rules/scope"
 )
 
-type UseContextFirstRule struct {
-	Severity rules.Severity
-}
-
-func (c *UseContextFirstRule) Name() string {
-	return "use-context-first"
-}
-
-func (c *UseContextFirstRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.FuncDecl)(nil)}
-}
-
-func (c *UseContextFirstRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
-		return
-	}
-
+// UseContextFirst reports each context.Context that comes after other parameters.
+func UseContextFirst(runner *rules.Runner, node ast.Node) {
 	fn := node.(*ast.FuncDecl)
 
-	if fn.Type.Params == nil || len(fn.Type.Params.List) <= 1 {
+	params := fn.Type.Params.List
+	if len(params) <= 1 {
 		return
 	}
 
-	params := fn.Type.Params.List
 	first := 0
 
 	// Only one context can come first: others may follow it, as in (ctx, parent context.Context).
@@ -38,21 +24,21 @@ func (c *UseContextFirstRule) Run(runner *rules.Runner, node ast.Node) {
 	}
 
 	// A test helper takes its *testing.T first, then the context.
-	if first == 0 && isTestType(params[0].Type) {
+	if first == 0 && scope.IsTestType(params[0].Type) {
 		first = 1
 	}
 
 	for i := first + 1; i < len(params); i++ {
 		if isContextType(params[i].Type) {
-			c.report(runner, fn, i)
+			reportContexts(runner, fn, i)
 			return
 		}
 	}
 }
 
-// report reports every context parameter from the first misplaced one on. The issues do not
-// pass through a slice: most functions have none.
-func (c *UseContextFirstRule) report(runner *rules.Runner, fn *ast.FuncDecl, first int) {
+// reportContexts reports every context parameter from the first misplaced one on. The issues do
+// not pass through a slice: most functions have none.
+func reportContexts(runner *rules.Runner, fn *ast.FuncDecl, first int) {
 	params := fn.Type.Params.List
 
 	var fix *rules.Edit
@@ -70,18 +56,14 @@ func (c *UseContextFirstRule) report(runner *rules.Runner, fn *ast.FuncDecl, fir
 			continue
 		}
 
-		paramName := ""
+		// One without a name goes by its place.
+		issue := rules.Issue{ArgStr1: rules.PackContext2("", fn.Name.Name), ArgInt1: uint32(i + 1)}
 		if len(p.Names) > 0 {
-			paramName = p.Names[0].Name
+			issue = rules.Issue{ArgStr1: rules.PackContext2(p.Names[0].Name, fn.Name.Name)}
 		}
 
 		// All of them have the same fix, which is applied once.
-		runner.ReportUnsafeFixable(p.Pos(), rules.Issue{
-			ArgStr1:  rules.PackContext2(paramName, fn.Name.Name),
-			ArgInt1:  uint32(i + 1),
-			ID:       rules.UseContextFirstID,
-			Severity: c.Severity,
-		}, fix)
+		runner.ReportUnsafeFixable(p.Pos(), issue, fix)
 	}
 }
 
@@ -92,7 +74,7 @@ func reorderContextParams(runner *rules.Runner, params []*ast.Field) *rules.Edit
 	reordered := make([]*ast.Field, 0, len(params))
 
 	rest := params
-	if isTestType(params[0].Type) {
+	if scope.IsTestType(params[0].Type) {
 		reordered, rest = append(reordered, params[0]), params[1:]
 	}
 
@@ -118,22 +100,6 @@ func reorderContextParams(runner *rules.Runner, params []*ast.Field) *rules.Edit
 	return runner.Replace(start, end, string(text))
 }
 
-// isTestType reports *testing.T and its like, and testing.TB.
-func isTestType(expr ast.Expr) bool {
-	if star, ok := expr.(*ast.StarExpr); ok {
-		expr = star.X
-	}
-
-	sel, ok := expr.(*ast.SelectorExpr)
-	if !ok {
-		return false
-	}
-
-	pkg, ok := sel.X.(*ast.Ident)
-
-	return ok && pkg.Name == "testing"
-}
-
 func isContextType(expr ast.Expr) bool {
 	switch t := expr.(type) {
 	case *ast.SelectorExpr:
@@ -154,7 +120,7 @@ func isContextType(expr ast.Expr) bool {
 // anySuppressed reports whether a suppression covers one of the context parameters in params.
 func anySuppressed(runner *rules.Runner, params []*ast.Field) bool {
 	for _, p := range params {
-		if isContextType(p.Type) && runner.Suppressed(rules.UseContextFirstID, p.Pos()) {
+		if isContextType(p.Type) && runner.Suppressed(p.Pos()) {
 			return true
 		}
 	}

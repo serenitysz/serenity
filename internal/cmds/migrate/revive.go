@@ -124,6 +124,14 @@ func (p *plan) revive(cfg *reviveConfig, severity string) {
 			continue
 		}
 
+		if why := missing(name); why != "" {
+			p.note(from, "%s", why)
+
+			if why == sinceGo22 {
+				continue
+			}
+		}
+
 		it := newItem(from, severityOf(rule.Severity, cfg.Severity, severity))
 		for _, text := range rule.Exclude {
 			it.except = append(it.except, p.reviveFilter(text))
@@ -137,18 +145,45 @@ func (p *plan) revive(cfg *reviveConfig, severity string) {
 		if from == "revive imports-blocklist" {
 			p.blocklist(it, rule.Arguments)
 		} else {
-			some := p.reviveRule(&it, name, rule.Arguments)
-			p.add(it, some)
+			p.add(it, func(it *item) bool { return p.reviveRule(it, name, rule.Arguments) })
 		}
 	}
 }
 
+const (
+	needsTypes = "it needs the types of the code, which Serenity does not look at"
+	sinceGo22  = "since Go 1.22 each turn of a loop has its own variables, so it finds nothing"
+)
+
+// missing says why no rule here does what one of Revive does, or returns "" when one does or may come.
+func missing(name string) string {
+	switch name {
+	case "inefficient-map-lookup", "redundant-var-decl":
+		return needsTypes
+	case "string-of-int":
+		return needsTypes + "; go vet finds the same"
+	case "time-equal":
+		return needsTypes + "; staticcheck finds the same (QF1009)"
+	case "unclosed-http-body":
+		return needsTypes + "; bodyclose finds the same"
+	case "unhandled-error":
+		return needsTypes + "; errcheck finds the same"
+	case "range-val-address", "range-val-in-closure":
+		return sinceGo22
+	default:
+		return ""
+	}
+}
+
 // on returns the rules that a config of Revive turns on without naming them. Of all rules, those with
-// an equivalent here are enough.
+// an equivalent here are enough, and those that can say why they have none.
 func on(cfg *reviveConfig) []string {
 	switch {
 	case cfg.EnableAllRules:
-		return slices.Concat(reviveDefaults(), equivalents(revive+" "))
+		return slices.Concat(reviveDefaults(), equivalents(revive+" "), []string{
+			"inefficient-map-lookup", "range-val-address", "range-val-in-closure", "redundant-var-decl",
+			"string-of-int", "time-equal", "unclosed-http-body", "unhandled-error",
+		})
 	case cfg.EnableDefaultRules:
 		return reviveDefaults()
 	default:
@@ -159,15 +194,17 @@ func on(cfg *reviveConfig) []string {
 // equivalents returns the rules of other linters whose equivalent is known, by what their names
 // start with.
 func equivalents(prefix string) (names []string) {
-	for _, name := range rules.LintRules() {
-		for _, other := range slices.Concat(rules.RuleNamed(name).Same, rules.RuleNamed(name).Similar) {
+	for _, rule := range rules.AllRules() {
+		for _, other := range slices.Concat(rule.Same, rule.Similar) {
 			if rest, ok := strings.CutPrefix(other, prefix); ok {
 				names = append(names, rest)
 			}
 		}
 	}
 
-	return names
+	slices.Sort(names)
+
+	return slices.Compact(names)
 }
 
 // reviveFilter returns the files that an exclude of a rule is about: ~ starts a regular expression,
@@ -195,6 +232,8 @@ func (p *plan) reviveFilter(text string) *filter {
 
 // reviveRule sets what a rule of Revive has with some arguments. It returns false when they leave
 // nothing that a rule here does.
+//
+// @serenity-ignore max-func-lines: it has one case per rule
 func (p *plan) reviveRule(it *item, name string, args []any) bool {
 	set, options := &it.set, optionsOf(args)
 
@@ -223,12 +262,22 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 			p.note(it.from, "the numbers in the calls of its ignore-funcs count here")
 		}
 	case "receiver-naming":
-		if options["maxlength"] == nil {
-			return false
+		if it.rule == "max-receiver-name-length" {
+			set.Max = limit(whole(options["maxlength"], 0))
+			return options["maxlength"] != nil
 		}
-
-		set.Max = limit(whole(options["maxlength"], 0))
-		p.note(it.from, "it also wants one receiver name per type, which no rule here does")
+	case "exported":
+		return documented(it, args)
+	case "var-naming":
+		return p.varNaming(it, args)
+	case "unused-parameter":
+		if allow := text(options["allowregex"]); allow != "" {
+			set.Allow = []any{allow}
+		}
+	case "superfluous-else", "indent-error-flow":
+		if slices.Contains(flags(args), "preservescope") {
+			set.KeepScope = new(true)
+		}
 	case "defer":
 		all, _ := argument(args, 0).([]any)
 		if all = slices.Concat(all, args[min(1, len(args)):]); len(args) > 0 && !slices.Contains(all, any("loop")) {
@@ -249,6 +298,91 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 	}
 
 	return true
+}
+
+// documented sets the kinds of names that the rules about comments look at. The options of exported add
+// some kinds or leave them out, and one is about another rule here.
+func documented(it *item, args []any) bool {
+	given := flags(args)
+
+	if it.rule == "no-repeated-package-name" {
+		return !slices.Contains(given, "disablestutteringcheck")
+	}
+
+	is := map[string]bool{
+		"interface-methods":       slices.Contains(given, "checkpublicinterface"),
+		"unexported-type-methods": slices.Contains(given, "checkprivatereceivers"),
+	}
+	for _, kind := range usualKinds {
+		is[kind] = !slices.Contains(given, "disablecheckson"+kind)
+	}
+
+	it.set.Kinds = kinds(func(kind string) bool { return is[kind] })
+
+	return it.set.Kinds == nil || len(it.set.Kinds) > 0
+}
+
+// varNaming sets what a config of Revive says of names: the initialisms that can be in any case, more of
+// them, and a map.
+func (p *plan) varNaming(it *item, args []any) bool {
+	const third = 2 // the first two are lists
+
+	list, _ := argument(args, third).([]any)
+	options := optionsOf(list)
+	is := func(option string) bool { return fmt.Sprint(options[option]) == "true" }
+
+	if it.rule == "use-go-naming" {
+		if is("uppercaseconst") {
+			it.set.Allow = []any{"^_?[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$"}
+			p.note(it.from, "only constants can be in upper case there, and any name here")
+		}
+
+		return true
+	}
+
+	allow, _ := argument(args, 0).([]any)
+	words, _ := argument(args, 1).([]any)
+	it.set.Allow, it.set.Words = unlessEmpty(allow), unlessEmpty(rules.Strings(words))
+
+	return !is("skipinitialismnamechecks")
+}
+
+// unlessEmpty returns nil for a list without anything, as two settings are the same with either.
+func unlessEmpty[T any](list []T) []T {
+	if len(list) == 0 {
+		return nil
+	}
+
+	return list
+}
+
+// flags returns the options of a rule that are only names, without dashes and in lower case.
+func flags(args []any) (all []string) {
+	for _, arg := range args {
+		all = append(all, strings.ToLower(strings.ReplaceAll(text(arg), "-", "")))
+	}
+
+	return all
+}
+
+// usualKinds are the kinds of names that the rules about comments look at, unless a config says so.
+var usualKinds = []string{"types", "functions", "methods", "constants", "variables"}
+
+// kinds returns those that has is true for, or nil when they are the usual ones.
+func kinds(has func(kind string) bool) []string {
+	all := []string{}
+
+	for _, kind := range slices.Concat(usualKinds, []string{"interface-methods", "unexported-type-methods"}) {
+		if has(kind) {
+			all = append(all, kind)
+		}
+	}
+
+	if slices.Equal(all, usualKinds) {
+		return nil
+	}
+
+	return all
 }
 
 func (p *plan) functionLength(it *item, lines, statements int) bool {
@@ -373,7 +507,9 @@ func whole(value any, without int) int {
 
 // numbers returns the numbers among some values but 0 and 1, which are always fine here. A string can
 // have several literals.
-func numbers(values ...any) (all []float64) {
+func numbers(values ...any) []any {
+	var all []float64
+
 	for _, value := range values {
 		if value == nil {
 			continue
@@ -389,5 +525,10 @@ func numbers(values ...any) (all []float64) {
 
 	slices.Sort(all)
 
-	return slices.Compact(all)
+	var list []any
+	for _, n := range slices.Compact(all) {
+		list = append(list, n)
+	}
+
+	return list
 }

@@ -7,56 +7,40 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type NoRestrictedImportsRule struct {
-	Severity rules.Severity
-	// packages has the messages of those that are blocked, and trees those of the ones blocked with
-	// all that is below them.
-	packages, trees map[string]string
-}
-
-func NewNoRestrictedImportsRule(severity rules.Severity, blocked rules.Imports) *NoRestrictedImportsRule {
-	rule := &NoRestrictedImportsRule{Severity: severity, packages: map[string]string{}, trees: map[string]string{}}
+// NoRestrictedImports returns the check for the imports in blocked, which has a message or "" for each.
+func NoRestrictedImports(blocked rules.Imports) rules.Check {
+	// trees has the messages of the packages that are blocked with all that is below them.
+	packages, trees := map[string]string{}, map[string]string{}
 
 	for path, message := range blocked {
 		message = strings.Join(strings.Fields(message), " ") // an issue has one line
 
 		if tree, ok := strings.CutSuffix(path, rules.Below); ok {
-			rule.trees[tree] = message
+			trees[tree] = message
 		} else {
-			rule.packages[path] = message
+			packages[path] = message
 		}
 	}
 
-	return rule
-}
+	return func(runner *rules.Runner, node ast.Node) {
+		spec := node.(*ast.ImportSpec)
+		path := rules.ImportPath(spec)
 
-func (r *NoRestrictedImportsRule) Name() string {
-	return "no-restricted-imports"
-}
+		message, found := packages[path]
 
-func (r *NoRestrictedImportsRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.ImportSpec)(nil)}
-}
+		for end := len(path); !found && end > 0; end = strings.LastIndexByte(path[:end], '/') {
+			message, found = trees[path[:end]]
+		}
 
-func (r *NoRestrictedImportsRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
-		return
-	}
+		if !found {
+			return
+		}
 
-	spec := node.(*ast.ImportSpec)
-	path := rules.ImportPath(spec)
+		issue := rules.Issue{ArgStr1: rules.PackContext2(path, message)}
+		if message != "" {
+			issue.ArgInt1 = 1 // the part of the message of the rule that has it
+		}
 
-	message, blocked := r.packages[path]
-
-	for end := len(path); !blocked && end > 0; end = strings.LastIndexByte(path[:end], '/') {
-		message, blocked = r.trees[path[:end]]
-	}
-
-	if blocked {
-		runner.Report(spec.Path.ValuePos, rules.Issue{
-			ArgStr1:  rules.PackContext2(path, message),
-			ID:       rules.NoRestrictedImportsID,
-			Severity: r.Severity,
-		})
+		runner.Report(spec.Path.ValuePos, issue)
 	}
 }

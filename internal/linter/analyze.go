@@ -33,15 +33,15 @@ func (l *Linter) lintFile(p *pkg, i int) {
 	}
 
 	// A set of its own: a shared one takes a lock, and a search, for every position.
-	fset := token.NewFileSet()
+	fset, active := token.NewFileSet(), l.rulesFor(f.path)
 
-	tree, err := l.parseFile(fset, f.path, f.src)
+	tree, err := l.parseFile(fset, f.path, f.src, active.comments)
 	if err != nil {
 		f.fail(p, err)
 		return
 	}
 
-	l.lintTree(p, i, fset, tree)
+	l.lintTree(p, i, parsedFile{f, active, fset, tree})
 }
 
 func (f *file) fail(p *pkg, err error) {
@@ -51,8 +51,8 @@ func (f *file) fail(p *pkg, err error) {
 }
 
 // lintTree runs the rules on the syntax tree of file i, without keeping any of it.
-func (l *Linter) lintTree(p *pkg, i int, fset *token.FileSet, tree *ast.File) {
-	f := p.files[i]
+func (l *Linter) lintTree(p *pkg, i int, parsed parsedFile) {
+	f, active, fset, tree := parsed.file, parsed.active, parsed.fset, parsed.tree
 	mem := scratches.Get().(*scratch)
 	mem.issues = mem.issues[:0]
 
@@ -60,16 +60,16 @@ func (l *Linter) lintTree(p *pkg, i int, fset *token.FileSet, tree *ast.File) {
 	f.suppressions = rules.ParseSuppressions(tree, fset, f.src)
 	f.fixesNothing = l.lintGenerated && ast.IsGenerated(tree)
 
-	active := l.rulesFor(f.path)
 	runner := rules.Runner{
 		File:         tree,
 		Src:          f.src,
 		Declaring:    l.declaring(p, i, tree),
+		Headers:      l.headersFor(p, i),
+		GoMinor:      l.goFor(p),
 		Fset:         fset,
 		Issues:       &mem.issues,
 		Stack:        mem.stack[:0],
 		Suppressions: f.suppressions,
-		FixFlags:     active.fixFlags,
 	}
 
 	var waiting []packageCandidate

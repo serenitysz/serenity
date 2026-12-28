@@ -86,7 +86,7 @@ func (r *report) create(stdout io.Writer) (*rules.Config, error) {
 
 // newReport reads the config of the other linter and says what it comes to here.
 func newReport(opts *Options) (*report, error) {
-	if presets := []string{"none", config.Recommended, config.Strict}; !slices.Contains(presets, opts.Preset) {
+	if presets := append(rules.Presets(), config.NoPreset); !slices.Contains(presets, opts.Preset) {
 		return nil, exception.WithHint(
 			exception.CommandError("unknown preset %q", opts.Preset), suggest.Hint(opts.Preset, presets...),
 		)
@@ -160,7 +160,7 @@ func (r *report) locate() (inUse bool, err error) {
 		r.root = filepath.Dir(r.Output)
 	}
 
-	if !o.Comments || o.Force || o.Similar || o.Preset != "none" {
+	if !o.Comments || o.Force || o.Similar || o.Preset != config.NoPreset {
 		return false, nil
 	}
 

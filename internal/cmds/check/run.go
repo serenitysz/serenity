@@ -22,9 +22,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func Run(cmd *cobra.Command, args []string, opts *CheckOptions) error {
+func Run(cmd *cobra.Command, args []string, opts *Options) error {
 	if opts == nil {
-		opts = &CheckOptions{}
+		opts = &Options{}
 	}
 
 	specs, err := resolveOutputs(opts.Formats)
@@ -56,7 +56,7 @@ func Run(cmd *cobra.Command, args []string, opts *CheckOptions) error {
 	return err
 }
 
-func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) error {
+func run(cmd *cobra.Command, args []string, opts *Options, outs []*output) error {
 	if err := validateOptions(cmd, opts); err != nil {
 		return err
 	}
@@ -114,7 +114,7 @@ func run(cmd *cobra.Command, args []string, opts *CheckOptions, outs []*output) 
 	return rep.finish(outs)
 }
 
-func validateOptions(cmd *cobra.Command, opts *CheckOptions) error {
+func validateOptions(cmd *cobra.Command, opts *Options) error {
 	since := cmd.Flags().Changed("since")
 
 	switch {
@@ -163,7 +163,7 @@ func resolveFailOn(flag string, cfg *rules.Config) (rules.FailOn, error) {
 // resolveOptions returns the options of a run over targets. The limits of the flags come before those
 // of the config.
 func resolveOptions(
-	cmd *cobra.Command, opts *CheckOptions, cfg *rules.Config, targets []string,
+	cmd *cobra.Command, opts *Options, cfg *rules.Config, targets []string,
 ) (linter.Options, error) {
 	maxIssues, err := cmd.Flags().GetInt("max-issues")
 	if err != nil {
@@ -187,7 +187,7 @@ func resolveOptions(
 }
 
 // findChanges returns the changes that the run is about, nil when it is about all the code.
-func findChanges(opts *CheckOptions, cfg *rules.Config, targets []string) (*changes.Set, error) {
+func findChanges(opts *Options, cfg *rules.Config, targets []string) (*changes.Set, error) {
 	switch {
 	case len(targets) == 0:
 		return nil, nil

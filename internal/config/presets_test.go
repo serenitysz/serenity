@@ -60,7 +60,7 @@ func TestPresets(t *testing.T) {
 
 	strict := read(t, `{"linter":{"preset":"strict"}}`).Linter.Rules
 	for _, name := range rules.LintRules() {
-		if on := name != "no-restricted-imports"; strict.On(name) != on || on && strict[name].Severity != "error" {
+		if on := rules.RuleNamed(name).In("strict"); strict.On(name) != on || on && strict[name].Severity != "error" {
 			t.Errorf("strict has %s as %+v", name, strict[name])
 		}
 	}

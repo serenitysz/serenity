@@ -17,7 +17,7 @@ func (s *store) save(name, value string, ctx context.Context, retries int) error
 
 func pointer(id int, ctx *context.Context) {} // want `parameter "ctx" in function "pointer" has type context.Context and must be the first parameter`
 
-func unnamed(int, context.Context) {} // want `context.Context is parameter #2 in function "unnamed"; move it to the first position`
+func unnamed(int, context.Context) {} // want `parameter #2 in function "unnamed" has type context.Context and must be the first parameter`
 
 func both(id int, ctx, parent context.Context) {} // want `parameter "ctx" in function "both" has type context.Context and must be the first parameter`
 

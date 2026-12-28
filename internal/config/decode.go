@@ -122,12 +122,21 @@ func (d *decoder) value(v reflect.Value, tag reflect.StructTag) {
 		d.text(v, tag)
 	case kind == reflect.Bool && first == 'f':
 		d.skip()
-		v.SetBool(true) // a rules.Off
+		v.SetBool(v.Type() == reflect.TypeFor[rules.Off]())
 	case kind == reflect.Bool && first == 't':
 		d.skip()
-		d.report(start, "", "%s can only be false: what the config has is on, so delete this key", d.name())
+
+		if v.Type() == reflect.TypeFor[rules.Off]() {
+			d.report(start, "", "%s can only be false: what the config has is on, so delete this key", d.name())
+		}
+
+		v.SetBool(true)
 	case v.CanInt() || v.CanUint():
 		d.integer(v, tag)
+	case kind == reflect.Interface: // an item of a list that has numbers or strings, as the rule says
+		item := reflect.New(itemType(tag)).Elem()
+		d.value(item, tag)
+		v.Set(item)
 	case v.CanFloat():
 		d.skip()
 
@@ -141,6 +150,15 @@ func (d *decoder) value(v reflect.Value, tag reflect.StructTag) {
 		d.skip()
 		d.wrongType(start, "", expected(v.Type(), tag))
 	}
+}
+
+// itemType returns the type of the items of a list with this tag, when that of its field is any.
+func itemType(tag reflect.StructTag) reflect.Type {
+	if tag.Get("check") == "number" {
+		return reflect.TypeFor[float64]()
+	}
+
+	return reflect.TypeFor[string]()
 }
 
 // wrongType reports the value from start to pos, which is not one of those wanted.
@@ -261,7 +279,7 @@ func (d *decoder) rule(start int, rule *rules.RuleMetadata) rules.RuleConfig {
 
 	if len(set.Packages) > 0 {
 		d.packages = true
-	} else if rule.Takes("packages") && !bool(set.Off) && d.idle == nil && len(d.problems) == known {
+	} else if rule.Setting("packages") != nil && !bool(set.Off) && d.idle == nil && len(d.problems) == known {
 		idle := d.problem(start, "", "%s checks nothing without %q", d.name(), "packages")
 		d.idle = &idle
 	}
@@ -396,7 +414,11 @@ func lowest(tag reflect.StructTag) uint64 {
 func expected(t reflect.Type, tag reflect.StructTag) string {
 	switch t.Kind() {
 	case reflect.Bool:
-		return "false"
+		if t == reflect.TypeFor[rules.Off]() {
+			return "false"
+		}
+
+		return "true or false"
 	case reflect.String:
 		if tag.Get("enum") != "" {
 			return oneOf(quoted(tag))
@@ -404,10 +426,10 @@ func expected(t reflect.Type, tag reflect.StructTag) string {
 
 		return "a string"
 	case reflect.Slice:
-		switch t.Elem().Kind() {
-		case reflect.Struct:
+		switch {
+		case t.Elem().Kind() == reflect.Struct:
 			return "a list of objects"
-		case reflect.Float64:
+		case t.Elem().Kind() == reflect.Interface && itemType(tag).Kind() == reflect.Float64:
 			return "a list of numbers"
 		default:
 			return "a list of strings"

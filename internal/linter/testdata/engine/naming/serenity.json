@@ -1,0 +1,9 @@
+{
+  "linter": {
+    "preset": "none",
+    "rules": {
+      "use-go-naming": { "allow": ["^[A-Z][A-Z_]+$"] },
+      "use-initialisms": { "allow": ["Id"], "words": ["grpc"] }
+    }
+  }
+}

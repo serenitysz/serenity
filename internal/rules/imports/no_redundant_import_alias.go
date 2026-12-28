@@ -9,23 +9,8 @@ import (
 
 //go:generate go run gen_std.go
 
-type NoRedundantImportAliasRule struct {
-	Severity rules.Severity
-}
-
-func (r *NoRedundantImportAliasRule) Name() string {
-	return "no-redundant-import-alias"
-}
-
-func (r *NoRedundantImportAliasRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.ImportSpec)(nil)}
-}
-
-func (r *NoRedundantImportAliasRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
-		return
-	}
-
+// NoRedundantImportAlias reports an import whose alias is the last name of its path.
+func NoRedundantImportAlias(runner *rules.Runner, node ast.Node) {
 	spec := node.(*ast.ImportSpec)
 
 	if spec.Name == nil {
@@ -45,12 +30,7 @@ func (r *NoRedundantImportAliasRule) Run(runner *rules.Runner, node ast.Node) {
 
 	if spec.Name.Name == defaultName {
 		pos := spec.Name.Pos()
-		issue := rules.Issue{
-			ArgStr1:  rules.PackContext2(spec.Name.Name, path),
-			ID:       rules.NoRedundantImportAliasID,
-			Severity: r.Severity,
-		}
-
+		issue := rules.Issue{ArgStr1: rules.PackContext2(spec.Name.Name, path)}
 		fix := runner.Replace(pos, spec.Path.Pos(), "")
 
 		// The alias repeats the path, but a package may declare another name: removing

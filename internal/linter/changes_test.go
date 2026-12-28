@@ -40,7 +40,9 @@ func newIssues(r gittest.Repository, workers int, opts Options, targets ...strin
 
 	cfg := config.Default()
 	cfg.Root = r.Dir
-	cfg.Linter.Rules = config.PresetRules(config.Strict).With(rules.RuleSet{"max-func-lines": {Max: new(uint16(8))}})
+	cfg.Linter.Rules = config.PresetRules(rules.All).With(rules.RuleSet{
+		"max-func-lines": {Max: new(uint16(8))}, "use-exported-comments": {Off: true}, "use-package-comments": {Off: true},
+	})
 	opts.Changes = set
 
 	l := New(cfg, opts)

@@ -286,7 +286,6 @@ func TestFixSetting(t *testing.T) {
 
 	configs := singleRuleConfigs(t)
 	safe, unsafe := Options{Write: true}, Options{Write: true, Unsafe: true}
-	withFix := 0
 
 	for _, dir := range subdirs(t, goldenRules) {
 		name := filepath.Base(dir)
@@ -295,8 +294,8 @@ func TestFixSetting(t *testing.T) {
 		plain, _ := lintSources(t, src, cfg, Options{})
 		_, fixed := lintSources(t, src, cfg, unsafe)
 
-		if slices.ContainsFunc(plain, rules.Issue.IsFixable) {
-			withFix++
+		if fixes := slices.ContainsFunc(plain, rules.Issue.IsFixable); fixes != (rules.RuleNamed(name).Fixes != 0) {
+			t.Errorf("%s has issues with a fix: %v, and the registry says otherwise", name, fixes)
 		}
 
 		for _, tt := range []struct {
@@ -336,9 +335,6 @@ func TestFixSetting(t *testing.T) {
 		}
 	}
 
-	if withFix != 7 {
-		t.Errorf("%d rules have a fix, want 7", withFix)
-	}
 }
 
 func TestWrite_LeavesAFileThatChangedMeanwhile(t *testing.T) {
@@ -415,7 +411,7 @@ func TestApplyFixes_StopsWhenItDoesNotSettle(t *testing.T) {
 	}
 
 	l := New(fixConfig(), Options{Write: true})
-	l.ActiveRules = &ActiveRules{File: []rules.Rule{flipFlop{"flip-flop"}}}
+	l.ActiveRules = &ActiveRules{File: []rules.Rule{{Check: flipFlop, ID: rules.UseIncDecID}}}
 
 	issues, err := l.ProcessPath(path)
 	if err != nil || l.FixPasses() != maxFixPasses {
@@ -434,13 +430,8 @@ func TestApplyFixes_StopsWhenItDoesNotSettle(t *testing.T) {
 	}
 }
 
-type flipFlop struct{ name string }
-
-func (f flipFlop) Name() string      { return f.name }
-func (flipFlop) Targets() []ast.Node { return []ast.Node{(*ast.File)(nil)} }
-
-func (flipFlop) Run(runner *rules.Runner, node ast.Node) {
+func flipFlop(runner *rules.Runner, node ast.Node) {
 	name := node.(*ast.File).Name
 	other := map[string]string{"p": "q", "q": "p"}[name.Name]
-	runner.ReportFixable(name.Pos(), rules.Issue{ID: rules.UseIncDecID}, runner.Replace(name.Pos(), name.End(), other))
+	runner.ReportFixable(name.Pos(), rules.Issue{}, runner.Replace(name.Pos(), name.End(), other))
 }

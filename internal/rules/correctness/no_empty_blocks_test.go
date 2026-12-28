@@ -9,6 +9,8 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
+var noEmptyBlocks = []rules.Rule{{Check: NoEmptyBlocks}}
+
 // parseBlock returns a runner over src and the last block in it.
 func parseBlock(tb testing.TB, src string) (*rules.Runner, *ast.BlockStmt) {
 	tb.Helper()
@@ -62,7 +64,7 @@ func TestNoEmptyBlocks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			runner, block := parseBlock(t, tt.src)
-			(&NoEmptyBlocksRule{}).Run(runner, block)
+			runner.Run(noEmptyBlocks, block)
 
 			if got := len(*runner.Issues); got != tt.want {
 				t.Fatalf("got %d issues, want %d", got, tt.want)
@@ -89,7 +91,7 @@ func TestNoEmptyBlocks_PositionsOutsideTheSource(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			*runner.Issues = nil
-			(&NoEmptyBlocksRule{}).Run(runner, block)
+			runner.Run(noEmptyBlocks, block)
 
 			if got := len(*runner.Issues); got != 1 {
 				t.Fatalf("got %d issues, want 1", got)
@@ -99,7 +101,7 @@ func TestNoEmptyBlocks_PositionsOutsideTheSource(t *testing.T) {
 
 	t.Run("no source", func(t *testing.T) {
 		*runner.Issues, runner.Src = nil, nil
-		(&NoEmptyBlocksRule{}).Run(runner, parsed)
+		runner.Run(noEmptyBlocks, parsed)
 
 		if got := len(*runner.Issues); got != 1 {
 			t.Fatalf("got %d issues, want 1", got)
@@ -117,13 +119,12 @@ func BenchmarkNoEmptyBlocks(b *testing.B) {
 			runner, block := parseBlock(b, src)
 			issues := make([]rules.Issue, 0, 1)
 			runner.Issues = &issues
-			rule := &NoEmptyBlocksRule{}
 
 			b.ReportAllocs()
 
 			for b.Loop() {
 				issues = issues[:0]
-				rule.Run(runner, block)
+				runner.Run(noEmptyBlocks, block)
 			}
 		})
 	}

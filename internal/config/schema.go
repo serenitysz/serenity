@@ -78,7 +78,7 @@ func definitions() properties {
 		rule := rules.RuleNamed(name)
 		value := schema{"description": rule.Summary + "\n" + version.RuleDocsURL(name)}
 
-		if rule.Option == "" {
+		if len(rule.Settings) == 0 {
 			value["$ref"] = "#/definitions/rule"
 		} else {
 			value["anyOf"] = ruleForms(rule)
@@ -120,7 +120,9 @@ func objectSchema(v reflect.Value, rule *rules.RuleMetadata) schema {
 
 	for field := range v.Type().Fields() {
 		key := keyOf(field)
-		if key == "-" || rule != nil && !rule.Takes(key) {
+
+		field, ok := fieldByKey(v.Type(), rule, key)
+		if !ok {
 			continue
 		}
 
@@ -130,7 +132,7 @@ func objectSchema(v reflect.Value, rule *rules.RuleMetadata) schema {
 		case rule != nil && (key == "severity" || key == "fix"):
 			value = schema{"$ref": "#/definitions/" + key}
 		case value["description"] == nil:
-			value["description"] = rule.Option
+			value["description"] = rule.Setting(key).Summary
 		}
 
 		keys = append(keys, property{key, value})
@@ -156,18 +158,11 @@ func valueSchema(v reflect.Value, tag reflect.StructTag) schema {
 	case reflect.Struct:
 		value = objectSchema(v, nil)
 	case reflect.Map:
-		if v.Type() == reflect.TypeFor[rules.Imports]() {
-			value["anyOf"] = []schema{
-				{"type": "array", "items": schema{"type": "string", "minLength": 1}},
-				{"type": "object", "additionalProperties": schema{"type": "string"}},
-			}
-
-			break
-		}
-
 		value["$ref"] = "#/definitions/rules"
 
-		if required {
+		if v.Type() == reflect.TypeFor[rules.Imports]() {
+			value = importsSchema()
+		} else if required {
 			value["minProperties"] = 1
 		}
 	case reflect.Slice:
@@ -180,7 +175,13 @@ func valueSchema(v reflect.Value, tag reflect.StructTag) schema {
 			value["minItems"] = 1
 		}
 	case reflect.Bool:
-		value["const"] = false
+		if v.Type() == reflect.TypeFor[rules.Off]() {
+			value["const"] = false
+		} else {
+			value["type"] = "boolean"
+		}
+	case reflect.Interface:
+		return valueSchema(reflect.Zero(itemType(tag)), tag)
 	case reflect.String:
 		value = stringSchema(v.String(), tag)
 	case reflect.Float64:
@@ -205,6 +206,15 @@ func valueSchema(v reflect.Value, tag reflect.StructTag) schema {
 	}
 
 	return value
+}
+
+// importsSchema returns the schema of the packages that are not allowed: a list, or an object with what to
+// say about each one.
+func importsSchema() schema {
+	return schema{"anyOf": []schema{
+		{"type": "array", "items": schema{"type": "string", "minLength": 1}},
+		{"type": "object", "additionalProperties": schema{"type": "string"}},
+	}}
 }
 
 func stringSchema(def string, tag reflect.StructTag) schema {

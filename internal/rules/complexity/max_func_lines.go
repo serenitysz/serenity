@@ -6,40 +6,16 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-type MaxFuncLinesRule struct {
-	Limit    int
-	Severity rules.Severity
-}
+// MaxFuncLines returns the check for functions with more lines than limit.
+func MaxFuncLines(limit int) rules.Check {
+	return func(runner *rules.Runner, node ast.Node) {
+		fn := node.(*ast.FuncDecl)
+		if fn.Body == nil {
+			return
+		}
 
-func (c *MaxFuncLinesRule) Name() string {
-	return "max-func-lines"
-}
-
-func (c *MaxFuncLinesRule) Targets() []ast.Node {
-	return []ast.Node{(*ast.FuncDecl)(nil)}
-}
-
-func (c *MaxFuncLinesRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.Stopped() {
-		return
+		if lines := runner.Lines(fn); lines > limit {
+			runner.Report(fn.Pos(), rules.Issue{ArgStr1: fn.Name.Name, ArgInt1: uint32(limit), ArgInt2: uint32(lines)})
+		}
 	}
-
-	fn := node.(*ast.FuncDecl)
-
-	if fn.Body == nil {
-		return
-	}
-
-	linesCount := runner.Lines(fn)
-	if linesCount <= c.Limit {
-		return
-	}
-
-	runner.Report(fn.Pos(), rules.Issue{
-		ArgStr1:  fn.Name.Name,
-		ArgInt1:  uint32(c.Limit),
-		ArgInt2:  uint32(linesCount),
-		ID:       rules.MaxFuncLinesID,
-		Severity: c.Severity,
-	})
 }

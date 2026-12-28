@@ -65,14 +65,17 @@ func TestSchemaAgreesWithRead(t *testing.T) {
 	}
 
 	for _, name := range rules.LintRules() {
+		takes := func(key string) bool { return rules.RuleNamed(name).Setting(key) != nil }
+		numbers := takes("allow") && rules.RuleNamed(name).Setting("allow").Values.Get("check") == "number"
+
 		for value, want := range map[string]bool{
 			`"error"`: true, `"off"`: true, `{}`: true, `{"use":false,"severity":"off","fix":"safe"}`: true,
-			`3`: rules.RuleNamed(name).Takes("max"), `{"max":3}`: rules.RuleNamed(name).Takes("max"),
-			`{"pattern":"a"}`:                                rules.RuleNamed(name).Takes("pattern"),
-			`{"packages":["log"]}`:                           rules.RuleNamed(name).Takes("packages"),
-			`{"packages":{"log/...":"use log/slog","b":""}}`: rules.RuleNamed(name).Takes("packages"),
-			`{"allow":[2,0.5]}`:                              rules.RuleNamed(name).Takes("allow"),
-			`{"packages":"log"}`:                             false, `{"packages":[1]}`: false, `{"packages":{"log":1}}`: false, `{"allow":2}`: false, `{"allow":["2"]}`: false, `{"allow":[-2]}`: false,
+			`3`: takes("max"), `{"max":3}`: takes("max"), `{"pattern":"a"}`: takes("pattern"), `{"packages":["log"]}`: takes("packages"),
+			`{"packages":{"log/...":"use log/slog","b":""}}`: takes("packages"),
+			`{"allow":[]}`: takes("allow"), `{"allow":[2,0.5]}`: numbers, `{"allow":["a"]}`: takes("allow") && !numbers,
+			`{"keepScope":true}`: takes("keepScope"), `{"keepScope":false}`: takes("keepScope"),
+			`{"packages":"log"}`: false, `{"packages":[1]}`: false, `{"packages":{"log":1}}`: false,
+			`{"allow":2}`: false, `{"allow":[2,"a"]}`: false, `{"allow":[-2]}`: false, `{"allow":[{}]}`: false, `{"keepScope":1}`: false,
 			`"loud"`: false, `true`: false, `0`: false, `{"use":true}`: false, `{"max":0}`: false, `{"pattern":""}`: false,
 		} {
 			for _, src := range []string{
@@ -128,6 +131,7 @@ func (v validator) accepts(schema map[string]any, value any) bool {
 		case "type":
 			ok = map[any]bool{
 				"object": isObject, "array": isList, "string": isText, "integer": isNumber && number == float64(int64(number)), "number": isNumber,
+				"boolean": value == true || value == false,
 			}[want]
 		case "enum":
 			ok = slices.Contains(want.([]any), value)
