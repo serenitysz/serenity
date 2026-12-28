@@ -27,7 +27,7 @@ type Lines map[string]int
 func decode(path string, data []byte, cfg *rules.Config, lines Lines) []exception.Problem {
 	blankComments(data)
 
-	d := decoder{path: path, data: data, lines: lines}
+	d := decoder{path: path, data: data, lines: lines, idle: map[string]exception.Problem{}, chosen: map[string]bool{}}
 
 	if !json.Valid(data) {
 		var (
@@ -49,12 +49,15 @@ func decode(path string, data []byte, cfg *rules.Config, lines Lines) []exceptio
 	d.space()
 	d.value(reflect.ValueOf(cfg).Elem(), "")
 
-	if d.idle != nil && !d.packages {
-		d.problems = append(d.problems, *d.idle)
-		slices.SortStableFunc(d.problems, func(a, b exception.Problem) int {
-			return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
-		})
+	for rule, problem := range d.idle {
+		if !d.chosen[rule] {
+			d.problems = append(d.problems, problem)
+		}
 	}
+
+	slices.SortStableFunc(d.problems, func(a, b exception.Problem) int {
+		return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
+	})
 
 	return d.problems
 }
@@ -68,10 +71,10 @@ type decoder struct {
 	lines    Lines
 	problems []exception.Problem
 
-	// idle is the problem of the first rule that is on without the packages it needs. It is none
-	// when some part of the config has them, since the parts add up.
-	idle     *exception.Problem
-	packages bool
+	// idle has a problem for each rule that is on without the setting that it needs. It is none when the
+	// rule is among those chosen: some part of the config has the setting, and the parts add up.
+	idle   map[string]exception.Problem
+	chosen map[string]bool
 }
 
 // problem returns one at an offset, about the value being read. suggestion is what to write
@@ -277,15 +280,21 @@ func (d *decoder) rule(start int, rule *rules.RuleMetadata) rules.RuleConfig {
 		set.Severity, set.Off = "", true
 	}
 
-	if len(set.Packages) > 0 {
-		d.packages = true
-	} else if rule.Setting("packages") != nil && !bool(set.Off) && d.idle == nil && len(d.problems) == known {
-		idle := d.problem(start, "", "%s checks nothing without %q", d.name(), "packages")
-		d.idle = &idle
+	if needs := rule.Needs(); needs != "" {
+		field, _ := fieldByKey(v.Type(), rule, needs)
+
+		if _, idle := d.idle[rule.Name]; !isEmpty(v.FieldByIndex(field.Index)) {
+			d.chosen[rule.Name] = true
+		} else if !idle && !bool(set.Off) && len(d.problems) == known {
+			d.idle[rule.Name] = d.problem(start, "", "%s does nothing without %q", d.name(), needs)
+		}
 	}
 
 	return set
 }
+
+// isEmpty reports whether a setting is not there, or has nothing in it.
+func isEmpty(v reflect.Value) bool { return v.IsZero() || v.Kind() != reflect.Pointer && v.Len() == 0 }
 
 // imports reads a list of import paths, or an object that has a message for each.
 func (d *decoder) imports(tag reflect.StructTag) rules.Imports {

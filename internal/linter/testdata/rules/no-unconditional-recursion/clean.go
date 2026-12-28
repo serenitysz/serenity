@@ -81,3 +81,6 @@ func name() string { return "" }
 func shadowed(shadowed func()) { shadowed() }
 
 func outside()
+
+// This one is not done yet: it has no receiver.
+func () later() { shape.later() }

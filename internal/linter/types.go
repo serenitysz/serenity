@@ -27,9 +27,13 @@ type ActiveRules struct {
 	GoStmt         []rules.Rule
 	CallExpr       []rules.Rule
 	FuncLit        []rules.Rule
+	BranchStmt     []rules.Rule
 	IfStmt         []rules.Rule
+	ForStmt        []rules.Rule
 	RangeStmt      []rules.Rule
 	SwitchStmt     []rules.Rule
+	TypeSwitchStmt []rules.Rule
+	SelectStmt     []rules.Rule
 	CaseClause     []rules.Rule
 	CommClause     []rules.Rule
 	StructType     []rules.Rule
@@ -40,6 +44,9 @@ type ActiveRules struct {
 	// Unused has those about the parameters and the receivers that a function with a body does not use:
 	// an *ast.Ident whose parent is the function. They run after its body.
 	Unused []rules.Rule
+	// FuncEnd and FileEnd have those that look at a function declaration and at the file again, after all that
+	// is in them.
+	FuncEnd, FileEnd []rules.Rule
 
 	// comments is set when one of them needs the comments of a file.
 	comments bool

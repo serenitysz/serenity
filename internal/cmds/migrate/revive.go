@@ -8,6 +8,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
@@ -21,14 +22,30 @@ const (
 
 // What Revive does when a config does not say.
 const (
-	reviveMaxParams     = 8
-	reviveMaxStatements = 50
+	reviveMaxCognitive  = 7
+	reviveMaxCyclomatic = 10
 	reviveMaxFuncLines  = 75
 	reviveMaxLineLength = 80
+	reviveMaxNesting    = 5
+	reviveMaxParams     = 8
+	reviveMaxResults    = 3
+	reviveMaxStatements = 50
+	reviveMaxStrings    = 2
+	reviveMaxStructs    = 5
 	reviveConfidence    = 0.8
 	// capitalConfidence is how sure Revive is that an error message should not start with a capital.
 	capitalConfidence = 0.6
 )
+
+// reviveLimits has the rules whose only argument is a limit.
+var reviveLimits = map[string]int{
+	"argument-limit":        reviveMaxParams,
+	"cognitive-complexity":  reviveMaxCognitive,
+	"cyclomatic":            reviveMaxCyclomatic,
+	"function-result-limit": reviveMaxResults,
+	"max-control-nesting":   reviveMaxNesting,
+	"max-public-structs":    reviveMaxStructs,
+}
 
 // endLines are the lines of a function that other linters do not count: the first and the last one.
 const endLines = 2
@@ -126,6 +143,10 @@ func (p *plan) revive(cfg *reviveConfig, severity string) {
 			continue
 		}
 
+		if idle(name, rule.Arguments) {
+			continue
+		}
+
 		if why := missing(name); why != "" {
 			p.note(from, "%s", why)
 
@@ -175,7 +196,21 @@ func (p *plan) identicalBranches(set map[string]reviveRule) {
 const (
 	needsTypes = "it needs the types of the code, which Serenity does not look at"
 	sinceGo22  = "since Go 1.22 each turn of a loop has its own variables, so it finds nothing"
+	// countsDefault is about cyclomatic complexity.
+	countsDefault = "a default counts there, and not here"
 )
+
+// idle reports whether a rule of Revive checks nothing, since only its arguments give it a limit.
+func idle(name string, args []any) bool {
+	switch name {
+	case "comments-density":
+		return whole(argument(args, 0), 0) == 0
+	case "file-length-limit":
+		return whole(optionsOf(args)["max"], 0) == 0
+	default:
+		return false
+	}
+}
 
 // missing says why no rule here does what one of Revive does, or returns "" when one does or may come.
 func missing(name string) string {
@@ -259,9 +294,26 @@ func (p *plan) reviveFilter(text string) *filter {
 func (p *plan) reviveRule(it *item, name string, args []any) bool {
 	set, options := &it.set, optionsOf(args)
 
+	if usual, is := reviveLimits[name]; is {
+		set.Max = limit(whole(argument(args, 0), usual))
+	}
+
 	switch name {
-	case "argument-limit":
-		set.Max = limit(whole(argument(args, 0), reviveMaxParams))
+	case "cognitive-complexity":
+		p.note(it.from, "the numbers here are those of gocognit, which are often higher")
+	case "cyclomatic":
+		p.note(it.from, countsDefault)
+	case "file-length-limit":
+		set.Max = limit(whole(options["max"], 0))
+
+		for _, lines := range []string{"comments", "blank-lines"} {
+			if options["skip"+strings.ReplaceAll(lines, "-", "")] == true {
+				set.Skip = append(set.Skip, lines)
+			}
+		}
+	case "comments-density":
+		set.Min = limit(whole(argument(args, 0), 0))
+		p.note(it.from, "it compares comments with statements there, and with lines here")
 	case "function-length":
 		statements := whole(argument(args, 0), reviveMaxStatements)
 		return p.functionLength(it, whole(argument(args, 1), reviveMaxFuncLines), statements)
@@ -277,11 +329,14 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 			p.note(it.from, "its other functions are not looked at here")
 		}
 	case "add-constant":
-		set.Allow = numbers(options["allowints"], options["allowfloats"])
-		p.note(it.from, "it also finds repeated strings, which no rule here does")
+		if it.rule == "no-repeated-strings" {
+			p.repeatedStrings(it, options)
+		} else {
+			set.Allow = numbers(options["allowints"], options["allowfloats"])
 
-		if options["ignorefuncs"] != nil {
-			p.note(it.from, "the numbers in the calls of its ignore-funcs count here")
+			if options["ignorefuncs"] != nil {
+				p.note(it.from, "the numbers in the calls of its ignore-funcs count here")
+			}
 		}
 	case "receiver-naming":
 		if it.rule == "max-receiver-name-length" {
@@ -459,18 +514,40 @@ func kinds(has func(kind string) bool) []string {
 	return all
 }
 
+// functionLength sets the limit of the lines of a function or that of its statements, as the rule asks. It
+// returns false without a limit.
 func (p *plan) functionLength(it *item, lines, statements int) bool {
-	if lines <= 0 {
-		return false
+	if it.rule == "max-func-lines" {
+		it.set.Max = limit(lines + endLines)
+		return lines > 0
 	}
+
+	it.set.Max = limit(statements)
 
 	if statements > 0 {
-		p.note(it.from, "its limit of %d statements has no equivalent", statements)
+		p.note(it.from, "the statements of every function literal count here")
 	}
 
-	it.set.Max = limit(lines + endLines)
+	return statements > 0
+}
 
-	return true
+// repeatedStrings sets what add-constant says of strings. Its numbers are texts too, and its lists have
+// literals and patterns.
+func (p *plan) repeatedStrings(it *item, options map[string]any) {
+	most, err := strconv.Atoi(text(options["maxlitcount"]))
+	if err != nil {
+		most = reviveMaxStrings
+	}
+
+	it.set.Max, it.set.AllowIn = limit(most), split(text(options["ignorefuncs"]))
+
+	for _, literal := range split(text(options["allowstrs"])) {
+		if value, err := strconv.Unquote(literal); err == nil && value != "" { // that one is always fine here
+			it.set.Allow = append(it.set.Allow, value)
+		}
+	}
+
+	p.note(it.from, "strings of tests, logs and formats do not count here")
 }
 
 func (p *plan) aliasPattern(it *item, args []any, options map[string]any) bool {
@@ -568,6 +645,17 @@ func argument(args []any, i int) any {
 func text(value any) string {
 	s, _ := value.(string)
 	return s
+}
+
+// split returns the parts of a text that has commas between them.
+func split(text string) (parts []string) {
+	for part := range strings.SplitSeq(text, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
+		}
+	}
+
+	return parts
 }
 
 // whole returns a value that is a number, or the one to use without it.

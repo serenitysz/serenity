@@ -96,9 +96,12 @@ type RuleConfig struct {
 	Off       Off      `json:"use,omitempty" doc:"Set it to false to turn the rule off and keep its settings."`
 	Severity  string   `json:"severity,omitempty" enum:"error,warn,info,off" doc:"How serious an issue is. \"off\" turns the rule off."`
 	Max       *uint16  `json:"max,omitempty" min:"1"`
+	Min       *uint16  `json:"min,omitempty" min:"1"`
 	Pattern   string   `json:"pattern,omitempty" check:"regexp"`
 	Packages  Imports  `json:"packages,omitempty" check:"import"`
 	Allow     []any    `json:"allow,omitempty"` // numbers, as float64, or strings
+	AllowIn   []string `json:"allowIn,omitempty" check:"regexp"`
+	Skip      []string `json:"skip,omitempty"`
 	Words     []string `json:"words,omitempty"`
 	Kinds     []string `json:"kinds,omitempty"`
 	KeepScope *bool    `json:"keepScope,omitempty"`
@@ -234,8 +237,11 @@ func (s RuleSet) With(over RuleSet) RuleSet {
 		rule.Severity = cmp.Or(set.Severity, rule.Severity, "warn")
 		rule.Fix = cmp.Or(set.Fix, rule.Fix)
 		rule.Max = cmp.Or(set.Max, rule.Max)
+		rule.Min = cmp.Or(set.Min, rule.Min)
 		rule.Pattern = cmp.Or(set.Pattern, rule.Pattern)
 		rule.Allow = orList(set.Allow, rule.Allow)
+		rule.AllowIn = orList(set.AllowIn, rule.AllowIn)
+		rule.Skip = orList(set.Skip, rule.Skip)
 		rule.Words = orList(set.Words, rule.Words)
 		rule.Kinds = orList(set.Kinds, rule.Kinds)
 		rule.KeepScope = cmp.Or(set.KeepScope, rule.KeepScope)

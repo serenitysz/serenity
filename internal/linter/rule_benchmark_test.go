@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"iter"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,6 +19,8 @@ import (
 
 // ruleVisit is one call the walk makes to a rule: the node and the state around it.
 type ruleVisit struct {
+	order      int          // its place among those of all the lists
+	rule       []rules.Rule // the one to run, in a fixture
 	node       ast.Node
 	parent     ast.Node
 	stack      []ast.Node
@@ -30,13 +33,16 @@ type ruleVisit struct {
 // ActiveRules that each is in.
 func recordingRules() (visits map[string]*[]ruleVisit, active *ActiveRules) {
 	visits, active = map[string]*[]ruleVisit{}, &ActiveRules{}
+	order := 0
 
 	for list, add := range ruleLists(active) {
 		recorded := &[]ruleVisit{}
 		visits[list] = recorded
 
 		add(rules.Rule{Check: func(runner *rules.Runner, node ast.Node) {
+			order++
 			*recorded = append(*recorded, ruleVisit{
+				order:      order,
 				node:       node,
 				parent:     runner.Parent,
 				stack:      slices.Clone(runner.Stack),
@@ -69,11 +75,12 @@ func ruleLists(active *ActiveRules) iter.Seq2[string, func(rules.Rule)] {
 // ruleFixture replays the walk over one file for a single rule, so a measurement holds that
 // rule and nothing of the walk.
 type ruleFixture struct {
-	name   string
-	rule   []rules.Rule
-	runner rules.Runner
-	visits []ruleVisit
-	issues []rules.Issue
+	name string
+	// missing is a list of nodes that the rule is in and that the file has none of, or "".
+	missing string
+	runner  rules.Runner
+	visits  []ruleVisit
+	issues  []rules.Issue
 }
 
 func (f *ruleFixture) run() int {
@@ -85,7 +92,7 @@ func (f *ruleFixture) run() int {
 		f.runner.Parent, f.runner.Stack, f.runner.CurrentFunc = v.parent, v.stack, v.fn
 		f.runner.LoopDepth, f.runner.ConstDepth = v.loopDepth, v.constDepth
 
-		f.runner.Run(f.rule, v.node)
+		f.runner.Run(v.rule, v.node)
 	}
 
 	return len(f.issues)
@@ -117,7 +124,7 @@ func ruleFixtures(tb testing.TB, src string) []*ruleFixture {
 
 	runner.ConstCandidates, _ = fileCandidates(&runner)
 
-	var fixtures []*ruleFixture
+	byRule := map[uint16]*ruleFixture{}
 
 	for field, value := range reflect.ValueOf(l.ActiveRules).Elem().Fields() {
 		if !field.IsExported() {
@@ -125,24 +132,38 @@ func ruleFixtures(tb testing.TB, src string) []*ruleFixture {
 		}
 
 		for _, rule := range value.Interface().([]rules.Rule) {
-			f := &ruleFixture{
-				name: rules.GetRuleName(rule.ID), rule: []rules.Rule{rule}, runner: runner, visits: *visits[field.Name],
+			f := byRule[rule.ID]
+			if f == nil {
+				f = &ruleFixture{name: rules.GetRuleName(rule.ID), runner: runner}
+				f.runner.Issues, byRule[rule.ID] = &f.issues, f
 			}
-			f.runner.Issues = &f.issues
 
-			// The first run grows the issue slice; the next ones reuse it.
-			f.run()
+			if len(*visits[field.Name]) == 0 {
+				f.missing = field.Name
+			}
 
-			fixtures = append(fixtures, f)
+			for _, visit := range *visits[field.Name] {
+				visit.rule = []rules.Rule{rule}
+				f.visits = append(f.visits, visit)
+			}
 		}
+	}
+
+	fixtures := slices.SortedFunc(maps.Values(byRule), func(a, b *ruleFixture) int { return strings.Compare(a.name, b.name) })
+
+	for _, f := range fixtures {
+		slices.SortStableFunc(f.visits, func(a, b ruleVisit) int { return a.order - b.order })
+
+		// The first run grows the lists of the runner; the next ones reuse them.
+		f.run()
 	}
 
 	return fixtures
 }
 
-// cleanSource is code no rule reports. It has what the rules look at, such as several
-// results, slices built in loops and wrapped errors, so they do their work and find nothing.
-func cleanSource() string {
+// cleanSource is code no rule reports, with the same types and functions that many times. It has what the rules
+// look at, such as several results, slices built in loops and wrapped errors, so they do their work and find nothing.
+func cleanSource(copies int) string {
 	var src strings.Builder
 
 	src.WriteString(`// Package clean has nothing to report.
@@ -165,7 +186,6 @@ var ErrEmpty = errors.New("empty input")
 
 `)
 
-	const copies = 40
 	for i := range copies {
 		fmt.Fprintf(&src, `// Store%[1]d keeps items.
 type Store%[1]d struct {
@@ -233,10 +253,9 @@ func wait%[1]d(ctx context.Context, found <-chan string) error {
 			return errors.New("too long: " + item)
 		}
 	case <-ctx.Done():
-		return ctx.Err()
 	}
 
-	return nil
+	return ctx.Err()
 }
 
 func kind%[1]d(err error) string {
@@ -254,6 +273,21 @@ func kind%[1]d(err error) string {
 	}
 }
 
+// text%[1]d writes a value for a log.
+func text%[1]d(value any) string {
+	text := "none"
+
+	switch v := value.(type) {
+	case nil:
+	case string:
+		text = v
+	default:
+		text = fmt.Sprint(v)
+	}
+
+	return text
+}
+
 func upload%[1]d(name string) error { panic("not written yet") }
 
 `, i)
@@ -264,9 +298,9 @@ func upload%[1]d(name string) error { panic("not written yet") }
 
 // A rule that finds nothing must not allocate: that is what it does on nearly every node.
 func TestRulesDoNotAllocateOnCleanCode(t *testing.T) {
-	for _, f := range ruleFixtures(t, cleanSource()) {
-		if len(f.visits) == 0 {
-			t.Errorf("%s: the clean source has no node for it", f.name)
+	for _, f := range ruleFixtures(t, cleanSource(1)) { // more would be over the limits for a file
+		if f.missing != "" {
+			t.Errorf("%s: the clean source has no %s for it", f.name, f.missing)
 		}
 
 		if n := f.run(); n != 0 {
@@ -283,7 +317,7 @@ func TestRulesDoNotAllocateOnCleanCode(t *testing.T) {
 // BenchmarkRule measures each rule alone, on code it reports, that of its tests, and on code it does not.
 // The second is what most code is: a rule must not allocate there.
 func BenchmarkRule(b *testing.B) {
-	for _, f := range ruleFixtures(b, cleanSource()) {
+	for _, f := range ruleFixtures(b, cleanSource(40)) {
 		f.measure(b, "clean")
 	}
 

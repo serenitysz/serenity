@@ -66,9 +66,14 @@ func TestReadReportsProblems(t *testing.T) {
 		"malformed glob":     {override(`"files":["gen/[a-"],"rules":{"use-const":"off"}`), `linter.overrides[0].files[0]: glob "gen/[a-" is malformed`, ""},
 		"regexp":             {inRules(`"use-exported-name-pattern":{"pattern":"^[A"}`), `pattern is not a valid regular expression`, ""},
 		"empty pattern":      {inRules(`"use-exported-name-pattern":{"pattern":""}`), `pattern is empty, which every name matches`, ""},
-		"missing option":     {inRules(`"use-const":"warn","no-restricted-imports":"warn"`), `linter.rules.no-restricted-imports checks nothing without "packages"`, ""},
-		"no packages":        {inRules(`"no-restricted-imports":{"packages":[]}`), `checks nothing without "packages"`, ""},
-		"empty packages":     {inRules(`"no-restricted-imports":{"packages":{}}`), `checks nothing without "packages"`, ""},
+		"missing option":     {inRules(`"use-const":"warn","no-restricted-imports":"warn"`), `linter.rules.no-restricted-imports does nothing without "packages"`, ""},
+		"no packages":        {inRules(`"no-restricted-imports":{"packages":[]}`), `does nothing without "packages"`, ""},
+		"empty packages":     {inRules(`"no-restricted-imports":{"packages":{}}`), `does nothing without "packages"`, ""},
+		"no minimum":         {inRules(`"min-comment-density":"warn","no-restricted-imports":{"packages":["log"]}`), `linter.rules.min-comment-density does nothing without "min"`, ""},
+		"minimum":            {inRules(`"min-comment-density":{"min":0}`), `min must be a whole number from 1 to 65535, not 0`, ""},
+		"skip":               {inRules(`"max-file-lines":{"skip":["comment"]}`), `unknown value "comment" for linter.rules.max-file-lines.skip[0]; did you mean "comments"?`, "comments"},
+		"allowed string":     {inRules(`"no-repeated-strings":{"allow":[1]}`), `allow[0] must be a string, not 1`, ""},
+		"allowed in":         {inRules(`"no-repeated-strings":{"allowIn":["*Error"]}`), `allowIn[0] is not a valid regular expression`, ""},
 		"packages":           {inRules(`"no-restricted-imports":{"packages":"log"}`), `packages must be a list of strings or an object with a message for each, not "log"`, ""},
 		"package":            {inRules(`"no-restricted-imports":{"packages":["log",1]}`), `packages[1] must be a string, not 1`, ""},
 		"message":            {inRules(`"no-restricted-imports":{"packages":{"log":1}}`), `packages.log must be a string, not 1`, ""},
@@ -173,9 +178,9 @@ func TestEveryRuleHasSettings(t *testing.T) {
 			`"error"`, `"off"`, `{}`, `{"use":false}`,
 			`{"severity":"info","fix":"none"}`, `{"severity":"off","fix":"safe"}`, `{"fix":"unsafe"}`,
 		} {
-			// The packages in the override keep no-restricted-imports from being idle.
+			// The settings in the override keep the rules that need one from being idle.
 			src := `{"linter":{"rules":{"` + name + `":` + value + `},"overrides":[{"files":["a"],"rules":{
-				"no-restricted-imports":{"packages":["log"]}}}]}}`
+				"no-restricted-imports":{"packages":["log"]},"min-comment-density":{"min":1}}}]}}`
 
 			if problems := decode("a", []byte(src), base(), nil); len(problems) != 0 {
 				t.Errorf("%s: %v", src, problems)

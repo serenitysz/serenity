@@ -92,14 +92,13 @@ func TestReviveRules(t *testing.T) {
 		{"argument-limit", `arguments = [4]`, `{"max-params":{"severity":"warn","max":4}}`, ""},
 		{"argument-limit", `arguments = [0]`, `{"max-params":{"severity":"warn","max":1}}`, ""},
 		{"argument-limit", `arguments = [4]` + "\n" + `severity = "error"`, `{"max-params":{"severity":"error","max":4}}`, ""},
-		{"function-length", ``, `{"max-func-lines":{"severity":"warn","max":77}}`, "its limit of 50 statements has no equivalent"},
-		{"function-length", `arguments = [0, 40]`, `{"max-func-lines":{"severity":"warn","max":42}}`, ""},
-		{"function-length", `arguments = [30, 0]`, "", ""},
 		{"line-length-limit", ``, `{"max-line-length":{"severity":"warn","max":80}}`, "a tab counts as 4 characters there, and as 1 here"},
 		{"line-length-limit", `arguments = [{ max = 100, excludes = ["^//"] }]`, `{"max-line-length":{"severity":"warn","max":100}}`, "its excludes have no equivalent"},
-		{"add-constant", ``, `{"no-magic-numbers":"warn"}`, "it also finds repeated strings, which no rule here does"},
-		{"add-constant", `arguments = [{ allowInts = "0,1,10,0x10,2", allow-floats = "0.0,1.5" }]`, `{"no-magic-numbers":{"severity":"warn","allow":[1.5,2,10,16]}}`, "it also finds repeated strings"},
-		{"add-constant", `arguments = [{ ignoreFuncs = "os.Exit" }]`, `{"no-magic-numbers":"warn"}`, "the numbers in the calls of its ignore-funcs count here"},
+		{
+			"add-constant", `arguments = [{ allowInts = "0,1,10,0x10,2", allow-floats = "0.0,1.5" }]`,
+			`{"no-magic-numbers":{"severity":"warn","allow":[1.5,2,10,16]},"no-repeated-strings":{"severity":"warn","max":2}}`,
+			"strings of tests, logs and formats do not count here",
+		},
 		{"bare-return", ``, `{"no-bare-returns":"warn"}`, ""},
 		{"bool-literal-in-expr", ``, `{"no-bool-literal-compare":"warn"}`, ""},
 		{"confusing-results", ``, `{"no-ambiguous-returns":"warn"}`, ""},
@@ -247,15 +246,15 @@ func TestEveryEquivalentIsMigrated(t *testing.T) {
 	const all = `version: "2"
 linters:
   default: none
-  enable: [depguard, errname, forcetypeassert, funlen, gocritic, gomodguard, gomodguard_v2, govet, lll, mnd, nakedret, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck]
+  enable: [cyclop, depguard, errname, forcetypeassert, funlen, gocognit, goconst, gocritic, gocyclo, gomodguard, gomodguard_v2, govet, lll, mnd, nakedret, nestif, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck]
   settings:
     depguard: { rules: { main: { deny: [{ pkg: log$, desc: use log/slog }] } } }
-    gocritic: { enabled-checks: [builtinShadow, builtinShadowDecl, deferInLoop, unnamedResult] }
+    gocritic: { enabled-checks: [builtinShadow, builtinShadowDecl, deferInLoop, tooManyResultsChecker, unnamedResult] }
     gomodguard: { blocked: { modules: [{ github.com/pkg/errors: { recommendations: [errors] } }] } }
     gomodguard_v2: { blocked: [{ module: github.com/a/b, reason: old }] }
     revive:
       enable-all-rules: true
-      rules: [{ name: imports-blocklist, arguments: [fmt] }, { name: receiver-naming, arguments: [{ max-length: 1 }] }]
+      rules: [{ name: comments-density, arguments: [5] }, { name: file-length-limit, arguments: [{ max: 9 }] }, { name: imports-blocklist, arguments: [fmt] }, { name: receiver-naming, arguments: [{ max-length: 1 }] }]
     staticcheck: { checks: [all] }
 `
 
@@ -397,21 +396,6 @@ func TestGolangciRules(t *testing.T) {
 		overrides string
 		notes     []string
 	}{
-		"funlen": {
-			`enable: [funlen]`,
-			`{"max-func-lines":{"severity":"error","max":62}}`, ``,
-			[]string{"its limit of 40 statements has no equivalent", "comments do not count there, and count here"},
-		},
-		"funlen, only statements": { // so what it does with lines says nothing
-			`enable: [funlen, lll]
-  settings: { funlen: { lines: -1, statements: 50 } }`,
-			`{"max-line-length":{"severity":"error","max":120}}`, ``, nil,
-		},
-		"funlen, no statements": {
-			`enable: [funlen]
-  settings: { funlen: { lines: 100, statements: -1, ignore-comments: false } }`,
-			`{"max-func-lines":{"severity":"error","max":102}}`, ``, nil,
-		},
 		"lll": {
 			`enable: [lll]`, `{"max-line-length":{"severity":"error","max":120}}`, ``, nil,
 		},
@@ -480,7 +464,7 @@ func TestGolangciRules(t *testing.T) {
 		"gocritic, a tag": {
 			`enable: [gocritic]
   settings: { gocritic: { enabled-tags: [experimental], disabled-checks: [dupCase, dupSubExpr] } }`,
-			`{"no-builtin-shadowing":"error","no-defer-in-loop":"error","no-exit-after-defer":"error","no-identical-branches":"error"}`, ``, nil,
+			`{"max-results":{"severity":"error","max":5},"no-builtin-shadowing":"error","no-defer-in-loop":"error","no-exit-after-defer":"error","no-identical-branches":"error"}`, ``, nil,
 		},
 		"gocritic, only some": {
 			`enable: [gocritic]
@@ -559,9 +543,9 @@ func TestGolangciRules(t *testing.T) {
     lll: { line-length: 100 }
     funlen: { lines: 40, statements: 0, ignore-comments: false }
     revive: { severity: warning, rules: [{ name: line-length-limit, arguments: [90], exclude: [TEST] }, { name: function-length, arguments: [0, 60] }] }`,
-			`{"max-func-lines":{"severity":"error","max":42},"max-line-length":{"severity":"error","max":90}}`,
+			`{"max-func-lines":{"severity":"error","max":42},"max-func-statements":{"severity":"error","max":40},"max-line-length":{"severity":"error","max":90}}`,
 			`{"files":["*_test.go"],"rules":{"max-line-length":{"severity":"error","max":100}}}`,
-			[]string{"its limit of 40 statements has no equivalent", "a tab counts as 4 characters there, and as 1 here"},
+			[]string{"the statements of every function literal count here", "a tab counts as 4 characters there, and as 1 here"},
 		},
 		"revive without settings": {
 			`enable: [revive]`,
@@ -672,7 +656,7 @@ func TestGolangciConfig(t *testing.T) {
 		},
 		"fast": {
 			"version: \"2\"\nlinters: { default: fast, disable: [mnd, funlen, lll, depguard] }\n", "",
-			`{"preset":"none","rules":{"no-bare-returns":{"severity":"error","max":31}}}`,
+			`{"preset":"none","rules":{"max-cognitive-complexity":{"severity":"error","max":30},"max-cyclomatic-complexity":{"severity":"error","max":10},"no-bare-returns":{"severity":"error","max":31}}}`,
 		},
 		"no tests": {
 			"version: \"2\"\nrun: { tests: false }\nlinters: { default: none, enable: [mnd] }\n", "",
@@ -704,7 +688,7 @@ func TestGolangciConfig(t *testing.T) {
 		},
 		"version 1, all": {
 			"linters: { enable-all: true, fast: true, disable: [gomnd, lll, funlen, depguard] }\nlinters-settings: { predeclared: { ignore: \"new, len\", q: true } }\nrun: { skip-dirs-use-default: false }\n", "",
-			`{"preset":"none","rules":{"no-bare-returns":{"severity":"error","max":31},"no-builtin-shadowing":{"severity":"error","allow":["new","len"]}}}`,
+			`{"preset":"none","rules":{"max-cognitive-complexity":{"severity":"error","max":30},"max-cyclomatic-complexity":{"severity":"error","max":10},"no-bare-returns":{"severity":"error","max":31},"no-builtin-shadowing":{"severity":"error","allow":["new","len"]}}}`,
 		},
 		"version 1, comments": {
 			"linters: { disable-all: true, enable: [revive, stylecheck] }\nlinters-settings: { revive: { rules: [{ name: exported }, { name: package-comments }] }, stylecheck: { checks: [ST1000, ST1016, ST1020] } }\nrun: { skip-dirs-use-default: false }\n", "all",
@@ -902,7 +886,7 @@ info  no match here, keep them in golangci-lint:
 
   check    serenity check ./...
 `},
-		"all": {".golangci.yml", "version: \"2\"\nlinters: { default: all, disable: [depguard, errname, forcetypeassert, funlen, gomodguard, gomodguard_v2, govet, lll, mnd, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck, gocritic] }\n", Options{}, `done  created serenity.json from .golangci.yml, with 1 rule
+		"all": {".golangci.yml", "version: \"2\"\nlinters: { default: all, disable: [cyclop, depguard, errname, forcetypeassert, funlen, gocognit, goconst, gocyclo, gomodguard, gomodguard_v2, govet, lll, mnd, nestif, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck, gocritic] }\n", Options{}, `done  created serenity.json from .golangci.yml, with 1 rule
 
   nakedret  no-bare-returns • max 31
 

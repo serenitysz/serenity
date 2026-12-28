@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"slices"
 	"sync/atomic"
 
 	"github.com/serenitysz/serenity/internal/rules"
@@ -37,10 +38,23 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		*list = append(*list, rules.Rule{Check: check, Fix: set.Fix, ID: id, Severity: rules.ParseSeverity(set.Severity)})
 	}
 
-	limit := 0
-	if set.Max != nil {
-		limit = int(*set.Max)
+	each := func(check rules.Check, lists ...*[]rules.Rule) {
+		for _, list := range lists {
+			on(list, check)
+		}
 	}
+
+	// count is for a rule that looks at what a function declaration has once check has counted it.
+	count := func(end, check rules.Check, lists ...*[]rules.Rule) {
+		on(&a.FuncDecl, complexity.Start)
+		each(check, lists...)
+		on(&a.FuncEnd, end)
+	}
+
+	// control has the statements with a body.
+	control := []*[]rules.Rule{&a.IfStmt, &a.ForStmt, &a.RangeStmt, &a.SwitchStmt, &a.TypeSwitchStmt, &a.SelectStmt}
+
+	limit := number(set.Max)
 
 	switch id {
 	case rules.UseErrorStringFormatID:
@@ -71,6 +85,9 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.ReturnStmt, bestpractices.NoBareReturns(limit))
 	case rules.NoMagicNumbersID:
 		on(&a.BasicLit, bestpractices.NoMagicNumbers(set.Allow))
+	case rules.NoRepeatedStringsID:
+		on(&a.BasicLit, bestpractices.CollectStrings)
+		on(&a.FileEnd, bestpractices.NoRepeatedStrings(limit, set.Allow, set.AllowIn))
 	case rules.UseSliceCapacityID:
 		on(&a.BlockStmt, bestpractices.UseSliceCapacity)
 	case rules.MaxParamsID:
@@ -140,10 +157,29 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.FuncLit, concurrency.NoSyncByValue)
 	case rules.NoWaitgroupGoMisuseID:
 		on(&a.CallExpr, concurrency.NoWaitgroupGoMisuse)
+	case rules.MaxCognitiveComplexityID:
+		count(complexity.MaxCognitiveComplexity(limit), complexity.CountCognitive,
+			append(control, &a.BinaryExpr, &a.BranchStmt)...)
+	case rules.MaxCyclomaticComplexityID:
+		count(complexity.MaxCyclomaticComplexity(limit), complexity.CountPaths,
+			&a.IfStmt, &a.ForStmt, &a.RangeStmt, &a.CaseClause, &a.CommClause, &a.BinaryExpr)
+	case rules.MaxExportedStructsID:
+		on(&a.File, complexity.MaxExportedStructs(limit))
+	case rules.MaxFileLinesID:
+		on(&a.File, complexity.MaxFileLines(limit, set.Skip))
+		a.comments = a.comments || slices.Contains(set.Skip, complexity.SkipComments)
 	case rules.MaxFuncLinesID:
 		on(&a.FuncDecl, complexity.MaxFuncLines(limit))
+	case rules.MaxFuncStatementsID:
+		count(complexity.MaxFuncStatements(limit), complexity.CountStatements, &a.BlockStmt, &a.CaseClause, &a.CommClause)
 	case rules.MaxLineLengthID:
 		on(&a.File, complexity.MaxLineLength(limit))
+	case rules.MaxNestingID:
+		each(complexity.MaxNesting(limit), control...)
+	case rules.MaxResultsID:
+		on(&a.FuncDecl, complexity.MaxResults(limit))
+	case rules.MinCommentDensityID:
+		on(&a.File, complexity.MinCommentDensity(number(set.Min)))
 	case rules.NoBuiltinShadowingID:
 		on(&a.Name, naming.NoBuiltinShadowing(rules.Strings(set.Allow)))
 	case rules.NoDurationUnitSuffixID:
@@ -182,6 +218,15 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 	case rules.UseIncDecID:
 		on(&a.AssignStmt, style.UseIncDec)
 	}
+}
+
+// number returns that of a setting, or 0 when the config has none.
+func number(setting *uint16) int {
+	if setting == nil {
+		return 0
+	}
+
+	return int(*setting)
 }
 
 // initialisms returns those that a config asks for, for the names that other rules suggest too.

@@ -49,6 +49,169 @@
     "rules": {
       "additionalProperties": false,
       "properties": {
+        "max-cognitive-complexity": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 7,
+                  "description": "The highest number that a function can have. A loop, an if or a switch counts 1, and 1 more for each other one that it is in.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 7,
+              "description": "The highest number that a function can have. A loop, an if or a switch counts 1, and 1 more for each other one that it is in.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Split functions with nested and mixed conditions, which are hard to follow.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-cognitive-complexity"
+        },
+        "max-cyclomatic-complexity": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 10,
+                  "description": "The most paths that a function can have: 1, and 1 more for each if, loop, case, \u0026\u0026 and ||.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 10,
+              "description": "The most paths that a function can have: 1, and 1 more for each if, loop, case, \u0026\u0026 and ||.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Split functions with many paths, since each one needs a test.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-cyclomatic-complexity"
+        },
+        "max-exported-structs": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 5,
+                  "description": "The most exported structs that a file can have.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 5,
+              "description": "The most exported structs that a file can have.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Split files with many exported structs by what these are about.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-exported-structs"
+        },
+        "max-file-lines": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 500,
+                  "description": "The most lines that a file can have.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "skip": {
+                  "description": "What does not count: \"comments\" for the lines with only a comment, and \"blank-lines\".",
+                  "items": {
+                    "enum": [
+                      "comments",
+                      "blank-lines"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 500,
+              "description": "The most lines that a file can have.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Split long files by what their parts are about.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-file-lines"
+        },
         "max-func-lines": {
           "anyOf": [
             {
@@ -87,6 +250,44 @@
           ],
           "description": "Split long functions into steps with clear names.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-func-lines"
         },
+        "max-func-statements": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 50,
+                  "description": "The most statements that a function can have.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 50,
+              "description": "The most statements that a function can have.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Split functions that do many things into steps with clear names.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-func-statements"
+        },
         "max-line-length": {
           "anyOf": [
             {
@@ -124,6 +325,44 @@
             }
           ],
           "description": "Wrap long lines, so that they fit in reviews and split panes.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-line-length"
+        },
+        "max-nesting": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 5,
+                  "description": "The most levels of if, for, switch and select in a function.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 5,
+              "description": "The most levels of if, for, switch and select in a function.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Return early, or move code to a function, instead of nesting control flow deeply.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-nesting"
         },
         "max-params": {
           "anyOf": [
@@ -200,6 +439,74 @@
             }
           ],
           "description": "Use short receiver names, as is usual in Go.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-receiver-name-length"
+        },
+        "max-results": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 3,
+                  "description": "The most results that a function can have.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 3,
+              "description": "The most results that a function can have.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Return a struct when a function has many results.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-results"
+        },
+        "min-comment-density": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "min": {
+                  "description": "The lowest percentage of the lines of a file that have a comment. Blank lines do not count.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Write comments in files that have few of them.\nhttps://serenity-website-amber.vercel.app/docs/rules/min-comment-density"
         },
         "no-ambiguous-returns": {
           "anyOf": [
@@ -554,6 +861,59 @@
         "no-repeated-package-name": {
           "$ref": "#/definitions/rule",
           "description": "Leave the name of the package out of what it exports, since callers write it anyway.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-repeated-package-name"
+        },
+        "no-repeated-strings": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 2,
+                  "description": "How many times the functions of a file can have a string. Tests, formats, separators, map keys, what a logger gets and strings shorter than 3 characters do not count.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "allow": {
+                  "description": "The strings that a file can repeat.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "allowIn": {
+                  "description": "Regular expressions for the functions whose arguments do not count, such as os.Getenv.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 2,
+              "description": "How many times the functions of a file can have a string. Tests, formats, separators, map keys, what a logger gets and strings shorter than 3 characters do not count.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Make constants of the strings that a file repeats.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-repeated-strings"
         },
         "no-restricted-imports": {
           "anyOf": [

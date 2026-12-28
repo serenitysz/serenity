@@ -15,10 +15,16 @@ import (
 
 // What golangci-lint does when a config does not say.
 const (
-	funlenMaxLines      = 60
-	funlenMaxStatements = 40
-	lllMaxLineLength    = 120
-	nakedretMaxLines    = 30
+	cyclopMaxComplexity   = 10
+	funlenMaxLines        = 60
+	funlenMaxStatements   = 40
+	gocognitMaxComplexity = 30
+	goconstMinOccurrences = 3
+	goconstMinLength      = 3
+	gocriticMaxResults    = 5
+	gocycloMaxComplexity  = 30
+	lllMaxLineLength      = 120
+	nakedretMaxLines      = 30
 )
 
 // golangciConfig is a config of golangci-lint, of version 1 or 2. upgrade moves what only version 1
@@ -80,6 +86,11 @@ type golangciExclusion struct {
 }
 
 type golangciSettings struct {
+	Cyclop struct {
+		MaxComplexity  int     `json:"max-complexity"`
+		PackageAverage float64 `json:"package-average"`
+		SkipTests      bool    `json:"skip-tests"` // in version 1
+	}
 	Depguard struct {
 		Rules map[string]struct {
 			Files, Allow []string
@@ -90,6 +101,18 @@ type golangciSettings struct {
 		Lines, Statements int
 		IgnoreComments    *bool `json:"ignore-comments"`
 	}
+	Gocognit, Gocyclo struct {
+		MinComplexity int `json:"min-complexity"`
+	}
+	Goconst struct {
+		MinLen             int      `json:"min-len"`
+		MinOccurrences     int      `json:"min-occurrences"`
+		IgnoreCalls        *bool    `json:"ignore-calls"`
+		ExcludeTypes       []string `json:"exclude-types"`
+		IgnoreFunctions    []string `json:"ignore-functions"`
+		IgnoreStrings      string   `json:"ignore-strings"` // in version 1
+		IgnoreStringValues []string `json:"ignore-string-values"`
+	}
 	Gocritic struct {
 		EnableAll      bool     `json:"enable-all"`
 		DisableAll     bool     `json:"disable-all"`
@@ -97,6 +120,7 @@ type golangciSettings struct {
 		DisabledChecks []string `json:"disabled-checks"`
 		EnabledTags    []string `json:"enabled-tags"`
 		DisabledTags   []string `json:"disabled-tags"`
+		Settings       map[string]any
 	}
 	Gomodguard struct {
 		Allowed struct{ Modules, Domains []string }
@@ -242,14 +266,20 @@ var aboutComments = [...]struct {
 }
 
 // fastLinters are those with an equivalent here that need no types, which golangci-lint can run alone.
-var fastLinters = []string{"depguard", "funlen", "gomodguard", "gomodguard_v2", "lll", "mnd", "nakedret"}
+var fastLinters = []string{
+	"cyclop", "depguard", "funlen", "gocognit", "gocyclo", "gomodguard", "gomodguard_v2", "lll", "mnd", "nakedret",
+	"nestif",
+}
+
+// onceFast are the linters that need types since version 2.
+var onceFast = []string{"goconst", "predeclared"}
 
 // state is whether a config turns something on, and whether it turns it off by its name.
 type state struct{ on, off bool }
 
 func (c *golangciConfig) has(linter string) state {
 	l := &c.Linters
-	on, fast := false, slices.Contains(fastLinters, linter) || linter == "predeclared" && !c.isV2()
+	on, fast := false, slices.Contains(fastLinters, linter) || slices.Contains(onceFast, linter) && !c.isV2()
 
 	switch {
 	case slices.Contains(l.Disable, linter):
@@ -358,17 +388,7 @@ func (p *plan) golangciLinters(c *golangciConfig) {
 	s := &c.Linters.Settings
 	look := func(name string, set func(it *item) bool) { p.look(c.has(name), c.item(name, name), set) }
 
-	look("funlen", func(it *item) bool {
-		if !p.functionLength(it, cmp.Or(s.Funlen.Lines, funlenMaxLines), cmp.Or(s.Funlen.Statements, funlenMaxStatements)) {
-			return false
-		}
-
-		if ignored := s.Funlen.IgnoreComments; ignored != nil && *ignored || ignored == nil && c.isV2() {
-			p.note(it.from, "comments do not count there, and count here")
-		}
-
-		return true
-	})
+	p.golangciLimits(c, look)
 	look("lll", func(it *item) bool {
 		if s.Lll.TabWidth > 1 {
 			p.note(it.from, "a tab counts as %d characters there, and as 1 here", s.Lll.TabWidth)
@@ -415,6 +435,49 @@ func (p *plan) golangciLinters(c *golangciConfig) {
 	}
 }
 
+// golangciLimits adds the linters that ask for small and simple functions, and goconst.
+func (p *plan) golangciLimits(c *golangciConfig, look func(name string, set func(it *item) bool)) {
+	s := &c.Linters.Settings
+
+	look("funlen", func(it *item) bool {
+		if !p.functionLength(it, cmp.Or(s.Funlen.Lines, funlenMaxLines), cmp.Or(s.Funlen.Statements, funlenMaxStatements)) {
+			return false
+		}
+
+		ignored := s.Funlen.IgnoreComments
+		if it.rule == "max-func-lines" && (ignored != nil && *ignored || ignored == nil && c.isV2()) {
+			p.note(it.from, "comments do not count there, and count here")
+		}
+
+		return true
+	})
+	look("gocognit", func(it *item) bool {
+		it.set.Max = limit(cmp.Or(s.Gocognit.MinComplexity, gocognitMaxComplexity))
+		return true
+	})
+	look("gocyclo", func(it *item) bool {
+		it.set.Max = limit(cmp.Or(s.Gocyclo.MinComplexity, gocycloMaxComplexity))
+		return true
+	})
+	look("cyclop", func(it *item) bool {
+		it.set.Max = limit(cmp.Or(s.Cyclop.MaxComplexity, cyclopMaxComplexity))
+
+		if s.Cyclop.SkipTests {
+			it.except = []*filter{testFiles}
+		}
+
+		if s.Cyclop.PackageAverage > 0 {
+			p.note(it.from, "its package-average has no equivalent")
+		}
+
+		p.note(it.from, countsDefault)
+
+		return true
+	})
+	look("goconst", func(it *item) bool { return p.repeats(it, s) })
+	look("nestif", asItIs) // its limit is not one of levels
+}
+
 // asItIs is for what has no settings that matter here.
 func asItIs(*item) bool { return true }
 
@@ -429,6 +492,27 @@ func (p *plan) builtins(it *item, s *golangciSettings) bool {
 
 	if s.Predeclared.Q || s.Predeclared.Everywhere {
 		p.note(it.from, "it also looks at methods and fields")
+	}
+
+	return true
+}
+
+// repeats sets what goconst says of strings. Unless a config asks for those in calls, it does not count them.
+func (p *plan) repeats(it *item, s *golangciSettings) bool {
+	g := &s.Goconst
+	it.set.Max = limit(cmp.Or(g.MinOccurrences, goconstMinOccurrences) - 1)
+
+	excluded := strings.ToLower(strings.Join(g.ExcludeTypes, ","))
+	if excluded == "" && (g.IgnoreCalls == nil || *g.IgnoreCalls) || slices.Contains(split(excluded), "call") {
+		it.set.AllowIn = []string{"."}
+	} else {
+		for _, name := range g.IgnoreFunctions {
+			it.set.AllowIn = append(it.set.AllowIn, "^"+regexp.QuoteMeta(name)+"$")
+		}
+	}
+
+	if g.MinLen > goconstMinLength || g.IgnoreStrings != "" || len(g.IgnoreStringValues) > 0 {
+		p.note(it.from, "its min-len and its patterns of strings have no equivalent")
 	}
 
 	return true
@@ -623,14 +707,15 @@ func (p *plan) golangciChecks(c *golangciConfig) {
 func (p *plan) gocritic(c *golangciConfig) {
 	g := &c.Linters.Settings.Gocritic
 	tags := map[string][]string{
-		"builtinShadow":     {"style", "opinionated"},
-		"builtinShadowDecl": {"diagnostic", "experimental"},
-		"deferInLoop":       {"diagnostic", "experimental"},
-		"dupBranchBody":     {"diagnostic"},
-		"dupCase":           {"diagnostic"},
-		"dupSubExpr":        {"diagnostic"},
-		"exitAfterDefer":    {"diagnostic"},
-		"unnamedResult":     {"style", "opinionated", "experimental"},
+		"builtinShadow":         {"style", "opinionated"},
+		"builtinShadowDecl":     {"diagnostic", "experimental"},
+		"deferInLoop":           {"diagnostic", "experimental"},
+		"dupBranchBody":         {"diagnostic"},
+		"dupCase":               {"diagnostic"},
+		"dupSubExpr":            {"diagnostic"},
+		"exitAfterDefer":        {"diagnostic"},
+		"tooManyResultsChecker": {"style", "opinionated", "experimental"},
+		"unnamedResult":         {"style", "opinionated", "experimental"},
 	}
 
 	for _, name := range equivalents("gocritic ") {
@@ -641,7 +726,14 @@ func (p *plan) gocritic(c *golangciConfig) {
 		usual := !g.DisableAll && !tagged([]string{"experimental", "opinionated", "performance", "security"})
 		on := usual || g.EnableAll || tagged(g.EnabledTags) || slices.Contains(g.EnabledChecks, name)
 
-		p.look(c.has("gocritic").and(state{on && !off, off}), c.item("gocritic", "gocritic "+name), asItIs)
+		p.look(c.has("gocritic").and(state{on && !off, off}), c.item("gocritic", "gocritic "+name), func(it *item) bool {
+			if it.rule == "max-results" {
+				settings := optionsOf([]any{optionsOf([]any{g.Settings})["toomanyresultschecker"]})
+				it.set.Max = limit(whole(settings["maxresults"], gocriticMaxResults))
+			}
+
+			return true
+		})
 	}
 }
 

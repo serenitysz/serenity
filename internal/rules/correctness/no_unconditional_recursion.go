@@ -17,7 +17,7 @@ func NoUnconditionalRecursion(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	search := recursion{runner: runner, fn: fn, stack: append(runner.Stack[:len(runner.Stack):len(runner.Stack)], fn.Body)}
+	search := recursion{runner: runner, stack: append(runner.Stack[:len(runner.Stack):len(runner.Stack)], fn.Body)}
 	search.list(fn.Body.List)
 
 	if search.call != nil {
@@ -25,15 +25,14 @@ func NoUnconditionalRecursion(runner *rules.Runner, node ast.Node) {
 	}
 }
 
-// recursion looks for a call of fn among what runs each time that fn does.
+// recursion looks for a call of a function among what runs each time that it does.
 type recursion struct {
 	runner *rules.Runner
-	fn     *ast.FuncDecl
-	stack  []ast.Node // down to the block of the statements that it looks at
+	stack  []ast.Node // from the file and the function down to the block of the statements that it looks at
 	call   *ast.CallExpr
 }
 
-// list looks at statements up to one that may leave fn, or a call of it.
+// list looks at statements up to one that may leave the function, or a call of it.
 func (r *recursion) list(list []ast.Stmt) {
 	for _, stmt := range list {
 		switch s := stmt.(type) {
@@ -97,7 +96,7 @@ func (r *recursion) node(node ast.Node) {
 		case *ast.CallExpr:
 			if lit, ok := n.Fun.(*ast.FuncLit); ok {
 				r.block(lit.Body)
-			} else if r.isOf(n) {
+			} else if scope.IsRecursive(r.stack, n) {
 				r.call = n
 			}
 		}
@@ -106,46 +105,7 @@ func (r *recursion) node(node ast.Node) {
 	})
 }
 
-// isOf reports whether a call is one of fn itself: of its name or, for a method, that of its receiver.
-func (r *recursion) isOf(call *ast.CallExpr) bool {
-	fn := call.Fun
-
-	switch f := fn.(type) {
-	case *ast.IndexExpr:
-		fn = f.X
-	case *ast.IndexListExpr:
-		fn = f.X
-	}
-
-	const file, function = 0, 1 // the places of both in the stack
-
-	if r.fn.Recv == nil {
-		id, ok := fn.(*ast.Ident)
-		if !ok || id.Name != r.fn.Name.Name {
-			return false
-		}
-
-		d, at := scope.Find(r.stack, id)
-
-		return d != nil && at == file
-	}
-
-	sel, ok := fn.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != r.fn.Name.Name || len(r.fn.Recv.List[0].Names) == 0 {
-		return false
-	}
-
-	id, ok := sel.X.(*ast.Ident)
-	if !ok || id.Name != r.fn.Recv.List[0].Names[0].Name {
-		return false
-	}
-
-	_, at := scope.Find(r.stack, id)
-
-	return at == function
-}
-
-// leaves reports whether a statement may end fn, or a loop around it.
+// leaves reports whether a statement may end the function, or a loop around it.
 func (r *recursion) leaves(stmt ast.Stmt) (found bool) {
 	ast.Inspect(stmt, func(n ast.Node) bool {
 		switch n := n.(type) {

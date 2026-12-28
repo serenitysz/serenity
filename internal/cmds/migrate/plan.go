@@ -165,6 +165,10 @@ func strictest(a, b rules.RuleConfig) rules.RuleConfig {
 		a.Max = b.Max
 	}
 
+	if a.Min == nil || b.Min != nil && *b.Min > *a.Min {
+		a.Min = b.Min
+	}
+
 	if a.Packages != nil {
 		packages := maps.Clone(b.Packages)
 		for path, message := range a.Packages {
@@ -174,7 +178,7 @@ func strictest(a, b rules.RuleConfig) rules.RuleConfig {
 		a.Packages = packages
 	}
 
-	a.Allow = slices.DeleteFunc(slices.Clone(a.Allow), func(v any) bool { return !slices.Contains(b.Allow, v) })
+	a.Allow, a.AllowIn, a.Skip = both(a.Allow, b.Allow), both(a.AllowIn, b.AllowIn), both(a.Skip, b.Skip)
 	a.Words = slices.Compact(slices.Sorted(slices.Values(slices.Concat(a.Words, b.Words))))
 
 	ofA, ofB := a.Kinds, b.Kinds
@@ -187,6 +191,17 @@ func strictest(a, b rules.RuleConfig) rules.RuleConfig {
 	}
 
 	return a
+}
+
+// both returns what is in two lists.
+func both[T comparable](a, b []T) (all []T) {
+	for _, value := range a {
+		if slices.Contains(b, value) {
+			all = append(all, value)
+		}
+	}
+
+	return all
 }
 
 // has reports whether a list of kinds has one. Without a list, it is about the usual ones.

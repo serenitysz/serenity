@@ -108,6 +108,51 @@ func connect() error {
 		Same: []string{"revive add-constant", "mnd"},
 	},
 	{
+		ID:       NoRepeatedStringsID,
+		Name:     "no-repeated-strings",
+		Summary:  "Make constants of the strings that a file repeats.",
+		Message:  "string %1 is in this file %m times; limit is %n, so make it a constant",
+		Preset:   All,
+		Defaults: RuleConfig{Max: new(uint16(2))},
+		Settings: []Setting{
+			{
+				Key: "max",
+				Summary: "How many times the functions of a file can have a string. Tests, formats, separators, map keys, " +
+					"what a logger gets and strings shorter than 3 characters do not count.",
+			},
+			{
+				Key: "allow", Example: `["application/json"]`,
+				Summary: "The strings that a file can repeat.",
+			},
+			{
+				Key: "allowIn", Example: `["^os\\.Getenv$"]`,
+				Summary: "Regular expressions for the functions whose arguments do not count, such as os.Getenv.",
+			},
+		},
+		Wrong: `
+func start(job *Job) {
+	if job.State == "running" {
+		return
+	}
+
+	job.State = "running"
+	notify(job, "running")
+}`,
+		Right: `
+const running = "running"
+
+func start(job *Job) {
+	if job.State == running {
+		return
+	}
+
+	job.State = running
+	notify(job, running)
+}`,
+		Same:    []string{"revive add-constant"},
+		Similar: []string{"goconst"},
+	},
+	{
 		ID:      UseSliceCapacityID,
 		Name:    "use-slice-capacity",
 		Summary: "Create a slice with its final capacity when a loop appends one element per turn.",

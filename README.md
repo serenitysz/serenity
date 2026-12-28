@@ -842,6 +842,7 @@ config error: 3 problems in the config file
   <tr><td><code>use-context-first</code></td><td>Put context.Context first among the parameters, as the standard library does.</td><td>recommended (warn)</td><td></td><td>unsafe</td></tr>
   <tr><td><code>no-bare-returns</code></td><td>Write the values of each return, even when the results have names.</td><td>recommended (error)</td><td><code>max</code></td><td></td></tr>
   <tr><td><code>no-magic-numbers</code></td><td>Give numbers a name that says what they mean.</td><td>all</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>no-repeated-strings</code></td><td>Make constants of the strings that a file repeats.</td><td>all</td><td><code>max: 2</code>, <code>allow</code>, <code>allowIn</code></td><td></td></tr>
   <tr><td><code>use-slice-capacity</code></td><td>Create a slice with its final capacity when a loop appends one element per turn.</td><td>recommended (warn)</td><td></td><td>safe or unsafe</td></tr>
   <tr><td><code>max-params</code></td><td>Group parameters in a struct when a function takes too many.</td><td>recommended (warn)</td><td><code>max: 5</code></td><td></td></tr>
   <tr><td><code>no-empty-structs</code></td><td>Question named types that hold no data.</td><td>recommended (warn)</td><td></td><td></td></tr>
@@ -878,8 +879,16 @@ config error: 3 problems in the config file
   <tr><td><code>no-sync-by-value</code></td><td>Pass a lock, and what has one, by pointer: a copy is another lock.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-waitgroup-go-misuse</code></td><td>Do not call Done, or panic, in a function given to the Go method of a sync.WaitGroup.</td><td>strict</td><td></td><td></td></tr>
   <tr><th align="left">Complexity</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
+  <tr><td><code>max-cognitive-complexity</code></td><td>Split functions with nested and mixed conditions, which are hard to follow.</td><td>all</td><td><code>max: 7</code></td><td></td></tr>
+  <tr><td><code>max-cyclomatic-complexity</code></td><td>Split functions with many paths, since each one needs a test.</td><td>all</td><td><code>max: 10</code></td><td></td></tr>
+  <tr><td><code>max-exported-structs</code></td><td>Split files with many exported structs by what these are about.</td><td>all</td><td><code>max: 5</code></td><td></td></tr>
+  <tr><td><code>max-file-lines</code></td><td>Split long files by what their parts are about.</td><td>all</td><td><code>max: 500</code>, <code>skip</code></td><td></td></tr>
   <tr><td><code>max-func-lines</code></td><td>Split long functions into steps with clear names.</td><td>all</td><td><code>max: 40</code></td><td></td></tr>
+  <tr><td><code>max-func-statements</code></td><td>Split functions that do many things into steps with clear names.</td><td>all</td><td><code>max: 50</code></td><td></td></tr>
   <tr><td><code>max-line-length</code></td><td>Wrap long lines, so that they fit in reviews and split panes.</td><td>all</td><td><code>max: 80</code></td><td></td></tr>
+  <tr><td><code>max-nesting</code></td><td>Return early, or move code to a function, instead of nesting control flow deeply.</td><td>all</td><td><code>max: 5</code></td><td></td></tr>
+  <tr><td><code>max-results</code></td><td>Return a struct when a function has many results.</td><td>all</td><td><code>max: 3</code></td><td></td></tr>
+  <tr><td><code>min-comment-density</code></td><td>Write comments in files that have few of them.</td><td>none</td><td><code>min</code></td><td></td></tr>
   <tr><th align="left">Naming</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>max-receiver-name-length</code></td><td>Use short receiver names, as is usual in Go.</td><td>strict</td><td><code>max: 1</code></td><td></td></tr>
   <tr><td><code>use-exported-name-pattern</code></td><td>Use exported names that match a pattern.</td><td>all</td><td><code>pattern</code></td><td></td></tr>
