@@ -850,6 +850,14 @@
           "$ref": "#/definitions/rule",
           "description": "Call recover in a function that is deferred: it does nothing anywhere else.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-recover-outside-defer"
         },
+        "no-redundant-bool-if": {
+          "$ref": "#/definitions/rule",
+          "description": "Use a condition as it is instead of an if that turns it into true or false.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-bool-if"
+        },
+        "no-redundant-if-return": {
+          "$ref": "#/definitions/rule",
+          "description": "Return the error of the last call as it is, instead of looking whether there is one.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-if-return"
+        },
         "no-redundant-import-alias": {
           "$ref": "#/definitions/rule",
           "description": "Remove an import alias that repeats the name of the package.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-import-alias"
@@ -960,6 +968,10 @@
         "no-return-in-defer": {
           "$ref": "#/definitions/rule",
           "description": "Do not return a value from a deferred function: nothing gets it.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-return-in-defer"
+        },
+        "no-single-case-switch": {
+          "$ref": "#/definitions/rule",
+          "description": "Use an if instead of a switch with one case.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-single-case-switch"
         },
         "no-superfluous-else": {
           "anyOf": [
@@ -1075,6 +1087,18 @@
           "$ref": "#/definitions/rule",
           "description": "Wrap an error with fmt.Errorf and %w before returning it, so that its message can say where it came from.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-unwrapped-errors"
         },
+        "no-useless-break": {
+          "$ref": "#/definitions/rule",
+          "description": "Leave out a break at the end of a case: a case ends there anyway.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-useless-break"
+        },
+        "no-useless-fallthrough": {
+          "$ref": "#/definitions/rule",
+          "description": "List the values of a case that only falls through in the next one.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-useless-fallthrough"
+        },
+        "no-useless-return": {
+          "$ref": "#/definitions/rule",
+          "description": "Leave out a return at the end of a function without results: it ends there anyway.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-useless-return"
+        },
         "no-value-receiver-changes": {
           "$ref": "#/definitions/rule",
           "description": "Give a method that changes its receiver a pointer: any other receiver is a copy.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-value-receiver-changes"
@@ -1086,6 +1110,10 @@
         "no-wrong-marshal-receiver": {
           "$ref": "#/definitions/rule",
           "description": "Give methods such as MarshalJSON a value receiver, and those such as UnmarshalJSON a pointer.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-wrong-marshal-receiver"
+        },
+        "use-cheap-operand-first": {
+          "$ref": "#/definitions/rule",
+          "description": "Compare variables before calling a function that goes through a text or a list.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-cheap-operand-first"
         },
         "use-consistent-receiver-names": {
           "$ref": "#/definitions/rule",
@@ -1102,6 +1130,10 @@
         "use-decimal-dates": {
           "$ref": "#/definitions/rule",
           "description": "Write the numbers of a date in decimal digits, without a zero in front: that makes them octal.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-decimal-dates"
+        },
+        "use-default-last": {
+          "$ref": "#/definitions/rule",
+          "description": "Put the default of a switch after its cases, where readers look for it.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-default-last"
         },
         "use-doc-comment-format": {
           "anyOf": [
@@ -1142,6 +1174,46 @@
             }
           ],
           "description": "Start the comment on an exported name with that name, so that go doc and searches read well.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-doc-comment-format"
+        },
+        "use-early-return": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "description": "The most lines of an if without an else that ends a function or a loop. Without it, any number.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "keepScope": {
+                  "description": "Allow an else when the code after it would see the variables that the if declares.",
+                  "type": "boolean"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "description": "The most lines of an if without an else that ends a function or a loop. Without it, any number.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Leave early when a condition does not hold, to keep the usual path at the left.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-early-return"
         },
         "use-error-last": {
           "$ref": "#/definitions/rule",
@@ -1344,6 +1416,10 @@
         "use-slice-capacity": {
           "$ref": "#/definitions/rule",
           "description": "Create a slice with its final capacity when a loop appends one element per turn.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-slice-capacity"
+        },
+        "use-switch-default": {
+          "$ref": "#/definitions/rule",
+          "description": "Say with a default what a switch does when no case matches.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-switch-default"
         }
       },
       "type": "object"

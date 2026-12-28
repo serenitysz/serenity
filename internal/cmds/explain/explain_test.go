@@ -304,7 +304,8 @@ func TestExamplesOfCode(t *testing.T) {
 func importsOf(code string) string {
 	var b strings.Builder
 
-	for _, name := range []string{"context", "errors", "fmt", "log", "os", "runtime", "sync", "sync/atomic", "time"} {
+	names := []string{"context", "errors", "fmt", "log", "os", "runtime", "strings", "sync", "sync/atomic", "time"}
+	for _, name := range names {
 		if regexp.MustCompile(`\b` + path.Base(name) + `\.`).MatchString(code) {
 			b.WriteString("import " + strconv.Quote(name) + "\n\n")
 		}

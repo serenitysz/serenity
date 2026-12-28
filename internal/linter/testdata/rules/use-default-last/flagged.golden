@@ -1,0 +1,109 @@
+package sample
+
+import "io"
+
+func plural(n int) string {
+	switch n {
+	case 1:
+		return "file"
+	default:
+		return "files"
+	}
+}
+
+func middle(n int) (s string) {
+	switch {
+	case n < 0:
+		s = "negative"
+
+	case n > 10:
+		s = "large" // Eleven and up.
+	case n > 100:
+		s = "huge"
+
+	default:
+		// Most of them.
+		s = "small"
+	}
+
+	switch n {
+	case 1:
+		s = "one"
+	case 2:
+		s = "two"
+	default:
+	}
+
+	return s
+}
+
+func types(v any) int {
+	switch v := v.(type) {
+	case int:
+		return v
+	case io.Reader:
+		switch v.(type) {
+		case io.Writer:
+			println("writer")
+		default:
+			println("reader")
+		}
+
+		return 1
+	default:
+		return 0
+	}
+}
+
+// A comment between two clauses may be about any of them.
+func comments(n int) {
+	switch n {
+	// What is left.
+	default:
+		println(n)
+	case 1:
+	}
+
+	switch n {
+	default:
+		println(n)
+	// The first one.
+	case 1:
+	}
+
+	switch n {
+	default:
+		println(n)
+	case 1:
+		println("one")
+		// The last one.
+	}
+
+	switch n {
+	case 1:
+		println("one")
+	case 2:
+		println("two")
+	default: // want `move this default after the last case: it runs when no case matches, wherever it stands`
+		println(n)
+	}
+
+double:
+	switch n {
+	case 2:
+		n++
+	default:
+		println(n)
+		break double
+	}
+}
+
+// want 7 `move this default after the last case: it runs when no case matches, wherever it stands`
+// want 19 `move this default after the last case: it runs when no case matches, wherever it stands`
+// want 32 `move this default after the last case: it runs when no case matches, wherever it stands`
+// want 42 `move this default after the last case: it runs when no case matches, wherever it stands`
+// want 48 `move this default after the last case: it runs when no case matches, wherever it stands`
+// want 62 `move this default after the last case: it runs when no case matches, wherever it stands`
+// want 68 `move this default after the last case: it runs when no case matches, wherever it stands`
+// want 75 `move this default after the last case: it runs when no case matches, wherever it stands`
+// want 93 `move this default after the last case: it runs when no case matches, wherever it stands`

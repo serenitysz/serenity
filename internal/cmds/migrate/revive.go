@@ -35,6 +35,10 @@ const (
 	reviveConfidence    = 0.8
 	// capitalConfidence is how sure Revive is that an error message should not start with a capital.
 	capitalConfidence = 0.6
+	// operandsConfidence is how sure it is that the operands of a condition can change places.
+	operandsConfidence = 0.3
+	// reviveShortIf is how many statements an if can have before allow-jump asks to leave early.
+	reviveShortIf = 2
 )
 
 // reviveLimits has the rules whose only argument is a limit.
@@ -114,13 +118,6 @@ func (p *plan) reviveFile(tree map[string]any, none bool) error {
 
 // revive adds the rules that a config of Revive has on. severity is that of a rule without one.
 func (p *plan) revive(cfg *reviveConfig, severity string) {
-	set := map[string]reviveRule{}
-	maps.Copy(set, cfg.Rule)
-
-	for _, rule := range cfg.Rules {
-		set[rule.Name] = rule
-	}
-
 	if cfg.EnableAllRules {
 		p.others = p.others || !p.inside
 		if p.inside {
@@ -128,12 +125,7 @@ func (p *plan) revive(cfg *reviveConfig, severity string) {
 		}
 	}
 
-	for _, name := range on(cfg) {
-		if _, ok := set[name]; !ok {
-			set[name] = reviveRule{}
-		}
-	}
-
+	set := cfg.rules()
 	p.identicalBranches(set)
 
 	for _, name := range slices.Sorted(maps.Keys(set)) {
@@ -160,9 +152,15 @@ func (p *plan) revive(cfg *reviveConfig, severity string) {
 			it.except = append(it.except, p.reviveFilter(text))
 		}
 
+		confidence := cmp.Or(cfg.Confidence, reviveConfidence)
+
 		// staticcheck finds the capital letters too.
-		if name == "error-strings" && cmp.Or(cfg.Confidence, reviveConfidence) > capitalConfidence && !p.has("ST1005") {
+		if name == "error-strings" && confidence > capitalConfidence && !p.has("ST1005") {
 			p.note(from, "here it also finds a capital letter at the start")
+		}
+
+		if name == "optimize-operands-order" && confidence > operandsConfidence {
+			p.note(from, "Revive only shows it with a confidence of 0.3 or less")
 		}
 
 		if from == "revive imports-blocklist" {
@@ -171,6 +169,24 @@ func (p *plan) revive(cfg *reviveConfig, severity string) {
 			p.add(it, func(it *item) bool { return p.reviveRule(it, name, rule.Arguments) })
 		}
 	}
+}
+
+// rules returns the rules that a config of Revive names or has on.
+func (c *reviveConfig) rules() map[string]reviveRule {
+	set := map[string]reviveRule{}
+	maps.Copy(set, c.Rule)
+
+	for _, rule := range c.Rules {
+		set[rule.Name] = rule
+	}
+
+	for _, name := range on(c) {
+		if _, ok := set[name]; !ok {
+			set[name] = reviveRule{}
+		}
+	}
+
+	return set
 }
 
 // identicalBranches prepares the rules about branches that do the same. They are one here, and what the
@@ -353,10 +369,18 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 		if allow := text(options["allowregex"]); allow != "" {
 			set.Allow = []any{allow}
 		}
-	case "superfluous-else", "indent-error-flow":
+	case "superfluous-else", "indent-error-flow", "early-return":
 		if slices.Contains(flags(args), "preservescope") {
 			set.KeepScope = new(true)
 		}
+
+		if name == "early-return" && slices.Contains(flags(args), "allowjump") {
+			set.Max = limit(reviveShortIf)
+			p.note(it.from, "its allow-jump counts statements and max counts lines, and it also looks at the end of a case")
+		}
+	case "enforce-switch-style":
+		allows := map[string]string{"use-switch-default": "allownodefault", "use-default-last": "allowdefaultnotlast"}
+		return !slices.Contains(flags(args), allows[it.rule])
 	case "defer":
 		return p.deferred(it, args)
 	case "identical-branches", "identical-ifelseif-branches", "identical-switch-branches":

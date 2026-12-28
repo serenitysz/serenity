@@ -75,4 +75,26 @@ func missing(id int) error {
 }`,
 		Same: []string{"revive errorf", "staticcheck S1028"},
 	},
+	{
+		ID:      NoRedundantIfReturnID,
+		Name:    "no-redundant-if-return",
+		Summary: "Return the error of the last call as it is, instead of looking whether there is one.",
+		Message: "the error[ of %a] is nil when nothing went wrong, so return it without this if",
+		Preset:  Strict,
+		Fixes:   IssueFixableFlag | IssueUnsafeFixableFlag,
+		Unsafe:  "a call that returns a pointer would give an error that is not nil, even when the pointer is",
+		Wrong: `
+func flush(w *Writer) error {
+	if err := w.Flush(); err != nil {
+		return err
+	}
+
+	return nil
+}`,
+		Right: `
+func flush(w *Writer) error {
+	return w.Flush()
+}`,
+		Same: []string{"revive if-return"},
+	},
 }

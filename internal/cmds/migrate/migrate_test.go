@@ -248,7 +248,7 @@ linters:
   enable: [cyclop, depguard, errname, forcetypeassert, funlen, gocognit, goconst, gocritic, gocyclo, gomodguard, gomodguard_v2, govet, lll, mnd, nakedret, nestif, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck]
   settings:
     depguard: { rules: { main: { deny: [{ pkg: log$, desc: use log/slog }] } } }
-    gocritic: { enabled-checks: [builtinShadow, builtinShadowDecl, deferInLoop, tooManyResultsChecker, unnamedResult] }
+    gocritic: { enabled-checks: [builtinShadow, builtinShadowDecl, deferInLoop, nestingReduce, tooManyResultsChecker, unnamedResult] }
     gomodguard: { blocked: { modules: [{ github.com/pkg/errors: { recommendations: [errors] } }] } }
     gomodguard_v2: { blocked: [{ module: github.com/a/b, reason: old }] }
     revive:
@@ -420,13 +420,13 @@ func TestGolangciRules(t *testing.T) {
 		},
 		"staticcheck": {
 			`enable: [staticcheck]`,
-			`{"no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-dot-imports":"error","no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-redundant-var-declarations":"error","no-unconditional-recursion":"error","no-value-receiver-changes":"error","use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-errorf":"error"}`,
+			`{"no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-dot-imports":"error","no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-redundant-bool-if":"error","no-redundant-var-declarations":"error","no-unconditional-recursion":"error","no-useless-break":"error","no-useless-return":"error","no-value-receiver-changes":"error","use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-errorf":"error"}`,
 			`{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-dot-imports":"off"}}`, nil,
 		},
 		"staticcheck, checks": {
 			`enable: [staticcheck, lll]
   settings: { staticcheck: { checks: [all, "-ST*", "ST1005", "-S1002"] } }`,
-			`{"max-line-length":{"severity":"error","max":120},"no-basic-context-keys":"error","no-blank-range-value":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-redundant-var-declarations":"error","no-unconditional-recursion":"error","no-value-receiver-changes":"error","use-error-string-format":"error","use-errorf":"error"}`, ``, nil,
+			`{"max-line-length":{"severity":"error","max":120},"no-basic-context-keys":"error","no-blank-range-value":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-redundant-bool-if":"error","no-redundant-var-declarations":"error","no-unconditional-recursion":"error","no-useless-break":"error","no-useless-return":"error","no-value-receiver-changes":"error","use-error-string-format":"error","use-errorf":"error"}`, ``, nil,
 		},
 		"staticcheck, only negatives": {
 			`enable: [staticcheck, lll]
@@ -436,7 +436,8 @@ func TestGolangciRules(t *testing.T) {
 		"staticcheck, a category": {
 			`enable: [staticcheck]
   settings: { staticcheck: { checks: ["S*"] } }`,
-			`{"no-blank-range-value":"error","no-bool-literal-compare":"error","use-errorf":"error"}`, `{"files":["*_test.go"],"rules":{` + tests + `}}`, nil,
+			`{"no-blank-range-value":"error","no-bool-literal-compare":"error","no-redundant-bool-if":"error",` +
+				`"no-useless-break":"error","no-useless-return":"error","use-errorf":"error"}`, `{"files":["*_test.go"],"rules":{` + tests + `}}`, nil,
 		},
 		"staticcheck, a prefix": {
 			`enable: [staticcheck]
@@ -458,12 +459,12 @@ func TestGolangciRules(t *testing.T) {
 		},
 		"gocritic": {
 			`enable: [gocritic]`,
-			`{"no-exit-after-defer":"error","no-identical-branches":"error","no-identical-conditions":"error","no-identical-operands":"error"}`, ``, nil,
+			`{"no-exit-after-defer":"error","no-identical-branches":"error","no-identical-conditions":"error","no-identical-operands":"error","no-single-case-switch":"error"}`, ``, nil,
 		},
 		"gocritic, a tag": {
 			`enable: [gocritic]
   settings: { gocritic: { enabled-tags: [experimental], disabled-checks: [dupCase, dupSubExpr] } }`,
-			`{"max-results":{"severity":"error","max":5},"no-builtin-shadowing":"error","no-defer-in-loop":"error","no-exit-after-defer":"error","no-identical-branches":"error"}`, ``, nil,
+			`{"max-results":{"severity":"error","max":5},"no-builtin-shadowing":"error","no-defer-in-loop":"error","no-exit-after-defer":"error","no-identical-branches":"error","no-single-case-switch":"error"}`, ``, nil,
 		},
 		"gocritic, only some": {
 			`enable: [gocritic]
@@ -473,7 +474,7 @@ func TestGolangciRules(t *testing.T) {
 		"gocritic, a tag off": {
 			`enable: [gocritic, lll]
   settings: { gocritic: { disabled-tags: [diagnostic] } }`,
-			`{"max-line-length":{"severity":"error","max":120}}`, ``, nil,
+			`{"max-line-length":{"severity":"error","max":120},"no-single-case-switch":"error"}`, ``, nil,
 		},
 		"govet": {
 			`enable: [govet]`, `{"no-atomic-assign":"error","no-invalid-struct-tags":"error","no-sync-by-value":"error","no-unreachable-code":"error"}`, ``, nil,
@@ -639,7 +640,7 @@ func TestGolangciConfig(t *testing.T) {
 	}{
 		"standard": {
 			"version: \"2\"\n", "",
-			`{"preset":"none","rules":{"no-atomic-assign":"error","no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-dot-imports":"error","no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-redundant-var-declarations":"error","no-sync-by-value":"error","no-unconditional-recursion":"error","no-unreachable-code":"error","no-value-receiver-changes":"error","use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-errorf":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-dot-imports":"off"}}]}`,
+			`{"preset":"none","rules":{"no-atomic-assign":"error","no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-dot-imports":"error","no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-redundant-bool-if":"error","no-redundant-var-declarations":"error","no-sync-by-value":"error","no-unconditional-recursion":"error","no-unreachable-code":"error","no-useless-break":"error","no-useless-return":"error","no-value-receiver-changes":"error","use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-errorf":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-dot-imports":"off"}}]}`,
 		},
 		"a number as the version": {
 			"version: 2\nlinters: { default: none, enable: [nakedret] }\n", "",
@@ -675,7 +676,7 @@ func TestGolangciConfig(t *testing.T) {
 		},
 		"version 1": {
 			"linters: { enable: [gomnd, stylecheck] }\nlinters-settings: { gomnd: { ignored-numbers: [\"5\"] }, stylecheck: { checks: [ST1005] } }\n", "",
-			`{"preset":"none","rules":{"no-atomic-assign":"error","no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-magic-numbers":{"severity":"error","allow":[5]},"no-sync-by-value":"error","no-unconditional-recursion":"error","no-unreachable-code":"error","no-value-receiver-changes":"error","use-error-string-format":"error","use-errorf":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-magic-numbers":"off"}}]} {"exclude":["third_party/"]}`,
+			`{"preset":"none","rules":{"no-atomic-assign":"error","no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-magic-numbers":{"severity":"error","allow":[5]},"no-redundant-bool-if":"error","no-sync-by-value":"error","no-unconditional-recursion":"error","no-unreachable-code":"error","no-useless-break":"error","no-useless-return":"error","no-value-receiver-changes":"error","use-error-string-format":"error","use-errorf":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-magic-numbers":"off"}}]} {"exclude":["third_party/"]}`,
 		},
 		"version 1, its exclusions": {
 			"run: { skip-files: [\"x\\\\.go\"] }\nlinters: { disable-all: true, enable: [lll, nakedret] }\nissues: { exclude-dirs-use-default: false, exclude-dirs: [mocks], exclude-files: [\".*\\\\.pb\\\\.go$\"], exclude-rules: [{ path: _test\\.go, linters: [lll] }], exclude-generated: disable }\nseverity: { default-severity: warning }\n", "",

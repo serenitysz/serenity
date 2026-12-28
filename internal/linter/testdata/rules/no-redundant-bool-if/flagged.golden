@@ -1,0 +1,113 @@
+package sample
+
+import "strings"
+
+func isAdult(age int) bool {
+	return age >= 18
+}
+
+func isChild(age int) bool {
+	return age < 18
+}
+
+func branches(name string, done bool, seen map[string]bool) bool {
+	return name == ""
+}
+
+func opposites(name string, done bool) (ok bool) {
+	ok = !done
+
+	ok = done
+
+	ok = name != ""
+
+	for range name {
+		ok = len(name) == 0
+	}
+
+	check := func() bool {
+		return name >= "b"
+	}
+
+	return check()
+}
+
+type state struct {
+	ready bool
+	seen  map[string]bool
+	flags []bool
+}
+
+func (s *state) update(name string, ready, done bool) bool {
+	s.ready = ready && !done
+
+	s.seen[name] = name == "a" || (done && ready)
+
+	_, ok := s.seen[name]
+
+	switch name {
+	case "a":
+		return ok
+	case "b":
+		if strings.Contains(name, "b") &&
+			strings.Contains(name, "c") {
+			return true
+		}
+	}
+
+	if name == "" {
+		println("empty")
+	}
+
+	return s.seen[name]
+}
+
+// The variables are the same before and after a comparison of texts.
+func upper(name string, list []bool, index map[string]int) {
+	list[index[name]] = strings.ToUpper(name) == name
+}
+
+type set[T comparable] map[T]struct{}
+
+func (s set[T]) has(v, w T) bool {
+	return v == w
+}
+
+type flag bool
+
+// The result of a comparison can have any bool type.
+func named(n int) flag {
+	return n > 1
+}
+
+func generic[B ~bool](p, q point) (any, B) {
+	first := func() any {
+		return p == point{1, 2}
+	}
+
+	second := func() B {
+		return p == q
+	}
+
+	return first(), second()
+}
+
+type point struct{ x, y int }
+
+// want 6 `return the condition instead of choosing between true and false`
+// want 14 `return the opposite of the condition instead of choosing between true and false`
+// want 21 `return the condition instead of choosing between true and false`
+// want 29 `assign the opposite of the condition instead of choosing between true and false`
+// want 35 `assign the opposite of the condition instead of choosing between true and false`
+// want 41 `assign the condition instead of choosing between true and false`
+// want 48 `assign the opposite of the condition instead of choosing between true and false`
+// want 56 `return the opposite of the condition instead of choosing between true and false`
+// want 73 `assign the condition instead of choosing between true and false`
+// want 79 `assign the condition instead of choosing between true and false`
+// want 89 `return the condition instead of choosing between true and false`
+// want 105 `return the condition instead of choosing between true and false`
+// want 114 `assign the condition instead of choosing between true and false`
+// want 124 `return the condition instead of choosing between true and false`
+// want 135 `return the condition instead of choosing between true and false`
+// want 144 `return the condition instead of choosing between true and false`
+// want 152 `return the opposite of the condition instead of choosing between true and false`

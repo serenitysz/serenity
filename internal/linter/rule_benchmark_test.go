@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"iter"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -107,6 +108,10 @@ func ruleFixtures(tb testing.TB, src string) []*ruleFixture {
 	if err != nil {
 		tb.Fatal(err)
 	}
+
+	lines := cfg.Linter.Rules["max-file-lines"]
+	lines.Max = new(uint16(math.MaxUint16)) // the clean source may grow
+	cfg.Linter.Rules["max-file-lines"] = lines
 
 	cfg.Cache.Off = true
 	l := New(cfg, Options{})
@@ -303,6 +308,33 @@ func text%[1]d(value any) string {
 }
 
 func upload%[1]d(name string) error { panic("not written yet") }
+
+// size%[1]d is a number, or 0 for a text.
+func size%[1]d(v any, trim bool) (total int) {
+	switch x := v.(type) {
+	case int:
+		total = x
+	case string:
+		if trim && strings.Contains(x, " ") {
+			break
+		}
+	default:
+		total = -1
+	}
+
+	return total
+}
+
+// most%[1]d is a number up to the limit.
+func most%[1]d(total int, trim bool) int {
+	if total > limit || kind%[1]d(nil) == "" && trim {
+		total = limit
+	} else {
+		total++
+	}
+
+	return total
+}
 
 `, i)
 	}

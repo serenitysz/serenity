@@ -197,7 +197,7 @@ func ofClauses(runner *rules.Runner, body *ast.BlockStmt, label string, complete
 		}
 
 		// One that falls through ends as the next one does.
-		if n := len(list); n > 0 && isFallthrough(list[n-1]) && !breaks(clause, label, true) {
+		if FallsThrough(list) && !breaks(clause, label, true) {
 			continue
 		}
 
@@ -213,10 +213,24 @@ func ofClauses(runner *rules.Runner, body *ast.BlockStmt, label string, complete
 	return end
 }
 
-func isFallthrough(stmt ast.Stmt) bool {
-	branch, ok := stmt.(*ast.BranchStmt)
+// EveryCaseEnds reports whether no case of a switch with a label, or "", gets to the code after it.
+func EveryCaseEnds(runner *rules.Runner, body *ast.BlockStmt, label string) bool {
+	return ofClauses(runner, body, label, true) != None
+}
+
+// FallsThrough reports whether a list of statements ends with a fallthrough.
+func FallsThrough(list []ast.Stmt) bool {
+	if len(list) == 0 {
+		return false
+	}
+
+	branch, ok := list[len(list)-1].(*ast.BranchStmt)
+
 	return ok && branch.Tok == token.FALLTHROUGH
 }
+
+// Breaks reports whether a clause of a switch with a label, or "", has a break that ends the switch.
+func Breaks(clause ast.Stmt, label string) bool { return breaks(clause, label, true) }
 
 // breaks reports whether a break in stmt, a part of a loop, a switch or a select, ends it: one with its label or,
 // when direct is set, one without any.

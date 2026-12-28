@@ -75,6 +75,9 @@ func (r *Runner) Text(from, to token.Pos) []byte {
 	return r.Src[r.Offset(from):r.Offset(to)]
 }
 
+// Code returns the source of a node.
+func (r *Runner) Code(node ast.Node) string { return string(r.Text(node.Pos(), node.End())) }
+
 // IsSameCode reports whether two parts of the file are written the same.
 func (r *Runner) IsSameCode(a, b ast.Node) bool {
 	return bytes.Equal(r.Text(a.Pos(), a.End()), r.Text(b.Pos(), b.End()))

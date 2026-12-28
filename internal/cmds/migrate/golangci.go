@@ -25,6 +25,7 @@ const (
 	gocycloMaxComplexity  = 30
 	lllMaxLineLength      = 120
 	nakedretMaxLines      = 30
+	nestingBodyWidth      = 5
 )
 
 // golangciConfig is a config of golangci-lint, of version 1 or 2. upgrade moves what only version 1
@@ -709,11 +710,14 @@ func (p *plan) gocritic(c *golangciConfig) {
 	tags := map[string][]string{
 		"builtinShadow":         {"style", "opinionated"},
 		"builtinShadowDecl":     {"diagnostic", "experimental"},
+		"defaultCaseOrder":      {"style"},
 		"deferInLoop":           {"diagnostic", "experimental"},
 		"dupBranchBody":         {"diagnostic"},
 		"dupCase":               {"diagnostic"},
 		"dupSubExpr":            {"diagnostic"},
 		"exitAfterDefer":        {"diagnostic"},
+		"nestingReduce":         {"style", "opinionated", "experimental"},
+		"singleCaseSwitch":      {"style"},
 		"tooManyResultsChecker": {"style", "opinionated", "experimental"},
 		"unnamedResult":         {"style", "opinionated", "experimental"},
 	}
@@ -727,8 +731,12 @@ func (p *plan) gocritic(c *golangciConfig) {
 		on := usual || g.EnableAll || tagged(g.EnabledTags) || slices.Contains(g.EnabledChecks, name)
 
 		p.look(c.has("gocritic").and(state{on && !off, off}), c.item("gocritic", "gocritic "+name), func(it *item) bool {
-			if it.rule == "max-results" {
-				settings := optionsOf([]any{optionsOf([]any{g.Settings})["toomanyresultschecker"]})
+			settings := optionsOf([]any{optionsOf([]any{g.Settings})[strings.ToLower(name)]})
+
+			switch name {
+			case "nestingReduce": // it reports as many as the limit
+				it.set.Max = limit(whole(settings["bodywidth"], nestingBodyWidth) - 1)
+			case "tooManyResultsChecker":
 				it.set.Max = limit(whole(settings["maxresults"], gocriticMaxResults))
 			}
 

@@ -396,4 +396,20 @@ var release = time.Date(2026, 010, 12, 0, 0, 0, 0, time.UTC)`,
 var release = time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)`,
 		Same: []string{"revive time-date"},
 	},
+	{
+		ID:      UseCheapOperandFirstID,
+		Name:    "use-cheap-operand-first",
+		Summary: "Compare variables before calling a function that goes through a text or a list.",
+		Message: "put %a before the call of %b, which it can save",
+		Preset:  All,
+		Wrong: `
+func isFlag(arg string, done bool) bool {
+	return strings.Contains(arg, "=") && !done
+}`,
+		Right: `
+func isFlag(arg string, done bool) bool {
+	return !done && strings.Contains(arg, "=")
+}`,
+		Same: []string{"revive optimize-operands-order"},
+	},
 }

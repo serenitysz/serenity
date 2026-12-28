@@ -832,6 +832,7 @@ config error: 3 problems in the config file
   <tr><td><code>no-unwrapped-errors</code></td><td>Wrap an error with fmt.Errorf and %w before returning it, so that its message can say where it came from.</td><td>strict</td><td></td><td>unsafe</td></tr>
   <tr><td><code>use-error-last</code></td><td>Return an error after the other results, where callers look for it.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>use-errorf</code></td><td>Use fmt.Errorf, or the Errorf of a test, instead of formatting the message first.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-redundant-if-return</code></td><td>Return the error of the last call as it is, instead of looking whether there is one.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
   <tr><th align="left">Imports</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>no-dot-imports</code></td><td>Keep the package name at each call, so that readers can tell where a name comes from.</td><td>recommended (error)</td><td></td><td></td></tr>
   <tr><td><code>no-restricted-imports</code></td><td>Block the imports that your team agreed not to use.</td><td>none</td><td><code>packages</code></td><td></td></tr>
@@ -856,6 +857,7 @@ config error: 3 problems in the config file
   <tr><td><code>no-insecure-urls</code></td><td>Use https:// and wss:// for the servers that are not on this machine or its network.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
   <tr><td><code>no-unchecked-type-assertions</code></td><td>Ask whether a type assertion holds: without a second value, it panics when it does not.</td><td>all</td><td><code>allow</code></td><td></td></tr>
   <tr><td><code>use-decimal-dates</code></td><td>Write the numbers of a date in decimal digits, without a zero in front: that makes them octal.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>use-cheap-operand-first</code></td><td>Compare variables before calling a function that goes through a text or a list.</td><td>all</td><td></td><td></td></tr>
   <tr><th align="left">Correctness</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>no-empty-blocks</code></td><td>Remove empty blocks, or write what they were meant to do.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-ambiguous-returns</code></td><td>Name results that share a type, so that callers can tell them apart.</td><td>strict</td><td><code>max: 1</code></td><td></td></tr>
@@ -873,6 +875,7 @@ config error: 3 problems in the config file
   <tr><td><code>no-unconditional-recursion</code></td><td>Do not write a function that calls itself every time that it runs: it never ends.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-value-receiver-changes</code></td><td>Give a method that changes its receiver a pointer: any other receiver is a copy.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-wrong-marshal-receiver</code></td><td>Give methods such as MarshalJSON a value receiver, and those such as UnmarshalJSON a pointer.</td><td>all</td><td></td><td></td></tr>
+  <tr><td><code>no-redundant-bool-if</code></td><td>Use a condition as it is instead of an if that turns it into true or false.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
   <tr><th align="left">Concurrency</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>no-atomic-assign</code></td><td>Do not assign the result of a function of sync/atomic to the variable that it changes.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>no-captured-results</code></td><td>Do not share a named result with a goroutine that can run after the function returns.</td><td>strict</td><td></td><td></td></tr>
@@ -910,6 +913,13 @@ config error: 3 problems in the config file
   <tr><td><code>no-blank-range-value</code></td><td>Leave _ out of a range that does not use the value.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>no-redundant-var-declarations</code></td><td>Leave out the zero value of a variable, and a type that its value has already.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>no-superfluous-else</code></td><td>Drop an else after a block that always leaves, to keep the usual path at the left.</td><td>strict</td><td><code>keepScope</code></td><td>safe</td></tr>
+  <tr><td><code>no-single-case-switch</code></td><td>Use an if instead of a switch with one case.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-useless-break</code></td><td>Leave out a break at the end of a case: a case ends there anyway.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>no-useless-fallthrough</code></td><td>List the values of a case that only falls through in the next one.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-useless-return</code></td><td>Leave out a return at the end of a function without results: it ends there anyway.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>use-default-last</code></td><td>Put the default of a switch after its cases, where readers look for it.</td><td>all</td><td></td><td>safe</td></tr>
+  <tr><td><code>use-early-return</code></td><td>Leave early when a condition does not hold, to keep the usual path at the left.</td><td>strict</td><td><code>keepScope</code>, <code>max</code></td><td>safe or unsafe</td></tr>
+  <tr><td><code>use-switch-default</code></td><td>Say with a default what a switch does when no case matches.</td><td>all</td><td></td><td></td></tr>
 </table>
 <!-- /rules -->
 

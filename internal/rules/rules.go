@@ -453,5 +453,18 @@ const (
 	MinCommentDensityID
 	NoRepeatedStringsID
 
+	// Those that make the flow of a function simpler.
+
+	NoRedundantBoolIfID
+	NoRedundantIfReturnID
+	NoSingleCaseSwitchID
+	NoUselessBreakID
+	NoUselessFallthroughID
+	NoUselessReturnID
+	UseCheapOperandFirstID
+	UseDefaultLastID
+	UseEarlyReturnID
+	UseSwitchDefaultID
+
 	ruleIDLimit
 )

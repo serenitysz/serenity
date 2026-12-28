@@ -65,6 +65,8 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.FuncDecl, errs.UseErrorLast)
 	case rules.UseErrorfID:
 		on(&a.CallExpr, errs.UseErrorf)
+	case rules.NoRedundantIfReturnID:
+		on(&a.IfStmt, errs.NoRedundantIfReturn(a.set.On(rules.GetRuleName(rules.NoUnwrappedErrorsID))))
 	case rules.NoBlankImportsID:
 		on(&a.ImportSpec, imports.NoBlankImports)
 	case rules.NoDotImportsID:
@@ -110,6 +112,8 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.TypeAssertExpr, bestpractices.NoUncheckedTypeAssertions(len(set.Allow) > 0))
 	case rules.UseDecimalDatesID:
 		on(&a.CallExpr, bestpractices.UseDecimalDates)
+	case rules.UseCheapOperandFirstID:
+		on(&a.BinaryExpr, bestpractices.UseCheapOperandFirst)
 	case rules.NoBasicContextKeysID:
 		on(&a.CallExpr, correctness.NoBasicContextKeys)
 	case rules.NoUnreachableCodeID:
@@ -122,6 +126,8 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.FuncDecl, correctness.NoAmbiguousReturns(limit))
 	case rules.NoBoolLiteralCompareID:
 		on(&a.BinaryExpr, correctness.NoBoolLiteralCompare)
+	case rules.NoRedundantBoolIfID:
+		on(&a.IfStmt, correctness.NoRedundantBoolIf)
 	case rules.NoExitAfterDeferID:
 		on(&a.CallExpr, correctness.NoExitAfterDefer)
 	case rules.NoIdenticalBranchesID:
@@ -214,9 +220,28 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 	case rules.NoRedundantVarDeclarationsID:
 		on(&a.ValueSpec, style.NoRedundantVarDeclarations)
 	case rules.NoSuperfluousElseID:
-		on(&a.IfStmt, style.NoSuperfluousElse(set.KeepScope != nil && *set.KeepScope))
+		on(&a.IfStmt, style.NoSuperfluousElse(
+			set.KeepScope != nil && *set.KeepScope, a.set.On(rules.GetRuleName(rules.NoRedundantBoolIfID))))
 	case rules.UseIncDecID:
 		on(&a.AssignStmt, style.UseIncDec)
+	case rules.NoSingleCaseSwitchID:
+		on(&a.SwitchStmt, style.NoSingleCaseSwitch)
+		on(&a.TypeSwitchStmt, style.NoSingleCaseSwitch)
+	case rules.NoUselessBreakID:
+		on(&a.CaseClause, style.NoUselessBreak)
+		on(&a.CommClause, style.NoUselessBreak)
+	case rules.NoUselessFallthroughID:
+		on(&a.SwitchStmt, style.NoUselessFallthrough)
+	case rules.NoUselessReturnID:
+		on(&a.ReturnStmt, style.NoUselessReturn)
+	case rules.UseDefaultLastID:
+		on(&a.SwitchStmt, style.UseDefaultLast)
+		on(&a.TypeSwitchStmt, style.UseDefaultLast)
+	case rules.UseEarlyReturnID:
+		on(&a.IfStmt, style.UseEarlyReturn(set.KeepScope != nil && *set.KeepScope, limit))
+	case rules.UseSwitchDefaultID:
+		on(&a.SwitchStmt, style.UseSwitchDefault)
+		on(&a.TypeSwitchStmt, style.UseSwitchDefault)
 	}
 }
 

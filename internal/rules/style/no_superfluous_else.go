@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"go/ast"
 	"go/token"
+	"slices"
 
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/rules/flow"
@@ -11,8 +12,9 @@ import (
 )
 
 // NoSuperfluousElse returns the check for an else after blocks that never get to their end. With
-// keepScope, it leaves alone those whose names would be seen by the code after them.
-func NoSuperfluousElse(keepScope bool) rules.Check {
+// keepScope, it leaves alone those whose names would be seen by the code after them. With skipBools, those
+// of no-redundant-bool-if are left to it: they need no if either.
+func NoSuperfluousElse(keepScope, skipBools bool) rules.Check {
 	return func(runner *rules.Runner, node ast.Node) {
 		stmt := node.(*ast.IfStmt)
 
@@ -27,7 +29,11 @@ func NoSuperfluousElse(keepScope bool) rules.Check {
 		}
 
 		c := chain{runner: runner, body: body}
-		if !c.find(stmt) || keepScope && !c.isLast() && (len(c.initialized) > 0 || len(declared(body.List)) > 0) {
+		if !c.find(stmt) || keepScope && c.widensScope() {
+			return
+		}
+
+		if _, isChoice := flow.BoolChoice(runner, stmt); isChoice && skipBools {
 			return
 		}
 
@@ -43,10 +49,10 @@ func NoSuperfluousElse(keepScope bool) rules.Check {
 	}
 }
 
-// chain is an if with all the ones that it is the else of, and an else at the end.
+// chain is an if with all the ones that it is the else of.
 type chain struct {
 	runner *rules.Runner
-	body   *ast.BlockStmt // of the else
+	body   *ast.BlockStmt // the block to outdent
 	// top is the first if, and list is the place in the stack of the block that has it.
 	top  *ast.IfStmt
 	list int
@@ -80,19 +86,24 @@ func (c *chain) isLast() bool {
 	return len(list) > 0 && list[len(list)-1] == ast.Stmt(c.top)
 }
 
+// widensScope reports whether the code after the chain would see more names with the block outdented.
+func (c *chain) widensScope() bool {
+	return !c.isLast() && (len(c.initialized) > 0 || len(declared(c.body.List)) > 0)
+}
+
+// keepsNames reports whether every name means the same with the block outdented.
+func (c *chain) keepsNames() bool {
+	names := declared(c.body.List)
+
+	return flow.List(c.runner.Stack[c.list]) != nil && (len(names) == 0 || c.isLast()) && !c.usesInitialized() &&
+		!slices.ContainsFunc(names, c.isDeclared)
+}
+
 // outdent returns the edits that take the braces and the else away, or nil when a name would then mean
 // something else.
 func (c *chain) outdent(stmt *ast.IfStmt) *rules.Edit {
-	names := declared(c.body.List)
-
-	if flow.List(c.runner.Stack[c.list]) == nil || len(names) > 0 && !c.isLast() || c.usesInitialized() {
+	if !c.keepsNames() {
 		return nil
-	}
-
-	for _, name := range names {
-		if c.isDeclared(name) {
-			return nil
-		}
 	}
 
 	from, to := c.body.Lbrace+1, c.body.Rbrace+1
@@ -106,7 +117,7 @@ func (c *chain) outdent(stmt *ast.IfStmt) *rules.Edit {
 		Then(c.runner.Replace(from+token.Pos(len(code)), to, ""))
 }
 
-// usesInitialized reports whether the else has one of the names that an if before it declares.
+// usesInitialized reports whether the block has one of the names that an if of the chain declares.
 func (c *chain) usesInitialized() (uses bool) {
 	if len(c.initialized) == 0 {
 		return false
