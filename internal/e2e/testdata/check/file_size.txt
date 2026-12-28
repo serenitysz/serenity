@@ -1,0 +1,24 @@
+# A file over --max-file-size, or over files.maxSize without it, is skipped.
+
+write big.go "package a\n\n" "// A long comment.\n" 100 "func A(a, b, c, d, e, f int) {}\n"
+
+!1 serenity check -f concise --max-file-size 100
+stdout '^small\.go:3:1'
+! stdout 'big\.go'
+
+serenity check -f concise -m 100 big.go
+
+cp limit.json serenity.json
+!1 serenity check -f concise
+! stdout 'big\.go'
+
+!1 serenity check -f concise -m 0
+stdout '^big\.go:103:1'
+stdout '^small\.go:3:1'
+
+-- small.go --
+package a
+
+func B(a, b, c, d, e, f int) {}
+-- limit.json --
+{ "files": { "maxSize": 100 } }

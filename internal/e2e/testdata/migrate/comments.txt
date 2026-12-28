@@ -1,0 +1,56 @@
+# --comments also replaces the comments that hide issues. One without an issue here stays, and is listed.
+
+serenity migrate --comments
+cmp stdout want.txt
+cmp a.go a.golden
+serenity check
+serenity migrate --comments
+cmp stdout again.txt
+cmp a.go a.golden
+
+-- .golangci.yml --
+version: "2"
+linters:
+  default: none
+  enable: [revive, nakedret]
+  settings:
+    revive: { rules: [{ name: argument-limit, arguments: [3] }] }
+-- a.go --
+package a
+
+//nolint:revive // the API of a library
+func F(a, b, c, d int) {}
+
+func G(a, b, c, d int) {} //nolint
+
+func H() {} //nolint:nakedret
+-- want.txt --
+done  created serenity.json from .golangci.yml, with 2 rules
+done  changed 2 comments in 1 file
+
+  nakedret               no-bare-returns • max 31
+  revive argument-limit  max-params • max 3
+
+info  nothing else is on in .golangci.yml, so it can go
+
+info  left alone, as Serenity finds nothing there:
+  a.go:9
+
+  check    serenity check ./...
+-- a.golden --
+package a
+
+// @serenity-ignore max-params: the API of a library
+func F(a, b, c, d int) {}
+
+// @serenity-ignore max-params: migrated from golangci-lint
+func G(a, b, c, d int) {} //nolint
+
+func H() {} //nolint:nakedret
+-- again.txt --
+info  no comments to change
+
+info  left alone, as Serenity finds nothing there:
+  a.go:9
+
+  check    serenity check ./...

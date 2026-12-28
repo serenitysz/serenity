@@ -1,0 +1,7 @@
+# --unsafe says which fixes --write applies, so it does nothing alone.
+
+!2 serenity check --unsafe
+cmp stderr want.txt
+-- want.txt --
+failed: --unsafe requires --write
+hint: run serenity check --write --unsafe

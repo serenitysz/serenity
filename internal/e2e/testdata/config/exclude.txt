@@ -1,0 +1,40 @@
+# files.exclude has patterns like those of .gitignore, relative to the folder of the config.
+
+!1 serenity check -f concise
+cmp stdout want.txt
+
+# It holds for the files that the command line names, and wherever serenity runs.
+serenity check gen/a.go
+
+cd web
+serenity check
+
+-- serenity.json --
+{ "files": { "exclude": ["gen", "/web/*.go", "**/zz_*.go"] } }
+-- a.go --
+package a
+
+func A(a, b, c, d, e, f int) {}
+-- gen/a.go --
+package gen
+
+func A(a, b, c, d, e, f int) {}
+-- sub/gen/b.go --
+package gen
+
+func B(a, b, c, d, e, f int) {}
+-- web/a.go --
+package web
+
+func A(a, b, c, d, e, f int) {}
+-- sub/web/a.go --
+package web
+
+func A(a, b, c, d, e, f int) {}
+-- sub/zz_mocks.go --
+package sub
+
+func A(a, b, c, d, e, f int) {}
+-- want.txt --
+a.go:3:1: warn max-params: function "A" has 6 parameters; limit is 5
+sub/web/a.go:3:1: warn max-params: function "A" has 6 parameters; limit is 5

@@ -1,0 +1,39 @@
+# An override changes the rules of some files. When several match a file, they apply in order.
+
+!1 serenity check -f concise
+cmp stdout want.txt
+
+-- serenity.json --
+{
+	"linter": {
+		"preset": "none",
+		"rules": { "max-params": 1 },
+		"overrides": [
+			{ "files": ["*_test.go"], "rules": { "max-params": "off" } },
+			{ "files": ["api/**"], "rules": { "max-params": { "max": 2, "severity": "error" }, "use-inc-dec": "info" } },
+			{ "files": ["api/old.go"], "rules": { "max-params": "off" } },
+			{ "use": false, "files": ["a.go"], "rules": { "max-params": "off" } }
+		]
+	}
+}
+-- a.go --
+package a
+
+func F(a, b, c int) { a += 1 }
+-- a_test.go --
+package a
+
+func f(a, b, c int) { a += 1 }
+-- api/new.go --
+package api
+
+func F(a, b, c int) { a += 1 }
+-- api/old.go --
+package api
+
+func G(a, b, c int) { a += 1 }
+-- want.txt --
+a.go:3:1: warn max-params: function "F" has 3 parameters; limit is 1
+api/new.go:3:1: error max-params: function "F" has 3 parameters; limit is 2
+api/new.go:3:23: info use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "a" in function "F" [fixable]
+api/old.go:3:23: info use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "a" in function "G" [fixable]

@@ -1,0 +1,75 @@
+# Columns count bytes, but those of SARIF, which are UTF-16 units. A tab goes to the next multiple of 4 in a frame.
+
+!1 serenity check
+cmp stderr want.txt
+!1 serenity check -f concise
+cmp stdout concise.txt
+!1 formats
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
+-- a.go --
+package a
+
+func F(café, naïve, n int) {
+	if café > 0 { n += 1 }
+	n += 1; /* 😀 */ n += 1
+		/* 界世 */ n += 1	// after	a	tab
+}
+-- want.txt --
+Warn • use-inc-dec (27) [fixable]
+a.go:4:17
+
+  3 │ func F(café, naïve, n int) {
+> 4 │     if café > 0 { n += 1 }
+    │                   ^
+  5 │     n += 1; /* 😀 */ n += 1
+
+Hint:
+  use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
+
+──────────────────
+Warn • use-inc-dec (27) [fixable]
+a.go:5:2
+
+  4 │     if café > 0 { n += 1 }
+> 5 │     n += 1; /* 😀 */ n += 1
+    │     ^
+  6 │         /* 界世 */ n += 1 // after    a   tab
+
+Hint:
+  use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
+
+──────────────────
+Warn • use-inc-dec (27) [fixable]
+a.go:5:21
+
+  4 │     if café > 0 { n += 1 }
+> 5 │     n += 1; /* 😀 */ n += 1
+    │                     ^
+  6 │         /* 界世 */ n += 1 // after    a   tab
+
+Hint:
+  use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
+
+──────────────────
+Warn • use-inc-dec (27) [fixable]
+a.go:6:16
+
+  5 │     n += 1; /* 😀 */ n += 1
+> 6 │         /* 界世 */ n += 1 // after    a   tab
+    │                  ^
+  7 │ }
+
+Hint:
+  use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
+
+──────────────────
+fail  4 issues found (4 warnings)
+
+  fix      serenity check --write • 4 issues
+-- concise.txt --
+a.go:4:17: warn use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "n" in function "F" [fixable]
+a.go:5:2: warn use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "n" in function "F" [fixable]
+a.go:5:21: warn use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "n" in function "F" [fixable]
+a.go:6:16: warn use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "n" in function "F" [fixable]

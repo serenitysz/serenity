@@ -1,0 +1,22 @@
+# serenity completion prints a script for each shell. It asks a hidden command what can come next.
+
+serenity completion bash
+stdout '^ +complete .* serenity$'
+serenity completion zsh
+stdout '\A#compdef serenity$'
+serenity completion fish
+stdout '^complete -c serenity '
+serenity completion powershell
+stdout '^Register-ArgumentCompleter -CommandName .serenity. '
+!2 serenity completion ksh
+cmp stderr want.txt
+
+serenity __complete ch
+stdout '^check\tFind issues, and fix them with --write$'
+stderr '^Completion ended with directive: '
+serenity __complete check --max
+stdout '^--max-issues\t'
+stderr '^Completion ended with directive: '
+-- want.txt --
+failed: unknown shell "ksh"
+hint: did you mean zsh? use bash, zsh, fish or powershell

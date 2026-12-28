@@ -1,0 +1,43 @@
+# What a person has in the config of git does not change what serenity finds.
+
+env GIT_CONFIG_GLOBAL=$WORK/config.txt
+git init -q
+git add a b
+git commit -q -m one
+mv a/a.go a/moved.go
+cp new.txt a/é.go
+cd a
+!1 serenity check --since HEAD -f concise
+stdout '\Aé\.go:3:1: warn max-params: .*\n\z'
+git add .
+!1 serenity check --staged -f concise
+stdout '\Aé\.go:3:1: warn max-params: .*\n\z'
+
+-- config.txt --
+[color]
+	ui = always
+[core]
+	pager = false
+	quotePath = true
+	untrackedCache = true
+[diff]
+	context = 0
+	external = false
+	mnemonicPrefix = true
+	noprefix = true
+	orderFile = /dev/null
+	relative = true
+	renames = false
+	submodule = log
+[status]
+	showUntrackedFiles = no
+-- a/a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- b/b.go --
+package b
+-- new.txt --
+package a
+
+func G(a, b, c, d, e, f int) {}

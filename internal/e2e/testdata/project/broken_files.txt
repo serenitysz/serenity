@@ -1,0 +1,39 @@
+# A file that does not parse is an error with its place. The others of its package are checked.
+
+write empty.go ""
+write nul.go "package a\x00\n"
+write latin1.go "package a\n\n// caf\xe9\n"
+write utf16.go "\xff\xfep\x00a\x00"
+
+!1 serenity check -f concise
+cmp stdout want.txt
+!1 serenity check -f json syntax.go
+cmp stdout want.json
+
+-- good.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- syntax.go --
+package a
+
+func F( {
+}
+-- notes.go --
+This is no code.
+-- want.txt --
+empty.go:1:1: error parse-error: expected 'package', found 'EOF'; the file was not linted
+good.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+latin1.go:3:7: error parse-error: illegal UTF-8 encoding; the file was not linted
+notes.go:1:1: error parse-error: expected 'package', found This; the file was not linted
+nul.go:1:10: error parse-error: illegal character NUL; the file was not linted
+nul.go:1:10: error parse-error: illegal character U+0000; the file was not linted
+syntax.go:3:9: error parse-error: expected ')', found '{'; the file was not linted
+syntax.go:4:1: error parse-error: missing ',' in parameter list; the file was not linted
+utf16.go:1:1: error parse-error: illegal UTF-8 encoding (got UTF-16); the file was not linted
+utf16.go:1:1: error parse-error: illegal character U+FFFD '�'; the file was not linted
+-- want.json --
+{"version":1,"serenity":"1.2.3","diagnostics":[
+{"rule":"parse-error","id":30,"severity":"error","path":"syntax.go","line":3,"column":9,"message":"expected ')', found '{'; the file was not linted","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/output#special","source":"func F( {"},
+{"rule":"parse-error","id":30,"severity":"error","path":"syntax.go","line":4,"column":1,"message":"missing ',' in parameter list; the file was not linted","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/output#special","source":"}"}
+],"summary":{"total":2,"errors":2,"warnings":0,"infos":0,"fixable":0,"unsafeFixable":0,"fixed":0,"suppressed":0,"failOn":"warn","failed":true,"limitReached":false}}

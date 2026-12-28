@@ -1,0 +1,22 @@
+# A file that does not parse stays as it is, and the fixes go into the files next to it.
+
+!1 serenity check --write -f concise
+cmp stdout want.txt
+grep 'n \+= 1' a.go
+grep 'n\+\+' b.go
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
+-- a.go --
+package a
+
+func F(n int) {
+	n += 1
+-- b.go --
+package a
+
+func G(n int) {
+	n += 1
+}
+-- want.txt --
+a.go:4:9: error parse-error: expected '}', found 'EOF'; the file was not linted

@@ -1,0 +1,35 @@
+# SERENITY_HYPERLINKS puts links on the rules and the paths, and SERENITY_EDITOR says what opens a file.
+
+env SERENITY_HYPERLINKS=1
+!1 serenity check -f concise
+cmp stdout file.txt
+
+env SERENITY_EDITOR=vscode
+!1 serenity check -f concise
+cmp stdout vscode.txt
+
+env SERENITY_EDITOR=idea
+!1 serenity check
+cmp stderr idea.txt
+
+-- a b.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- file.txt --
+␛]8;;file://$WORK/a%20b.go␛\a b.go:3:1␛]8;;␛\: warn ␛]8;;https://serenity-website-amber.vercel.app/docs/rules/max-params␛\max-params␛]8;;␛\: function "F" has 6 parameters; limit is 5
+-- vscode.txt --
+␛]8;;vscode://file$WORK/a%20b.go:3:1␛\a b.go:3:1␛]8;;␛\: warn ␛]8;;https://serenity-website-amber.vercel.app/docs/rules/max-params␛\max-params␛]8;;␛\: function "F" has 6 parameters; limit is 5
+-- idea.txt --
+Warn • ␛]8;;https://serenity-website-amber.vercel.app/docs/rules/max-params␛\max-params␛]8;;␛\ (11)
+␛]8;;idea://open?file=$WORK/a%20b.go&line=3&column=1␛\a b.go:3:1␛]8;;␛\
+
+  2 │ 
+> 3 │ func F(a, b, c, d, e, f int) {}
+    │ ^
+
+Hint:
+  function "F" has 6 parameters; limit is 5
+
+──────────────────
+fail  1 issue found (1 warning)

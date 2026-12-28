@@ -1,0 +1,11 @@
+# Two configs in a folder would be a mistake, so init does not add the second one.
+
+!2 serenity init --force
+cmp stderr want.txt
+! exists serenity.json
+
+-- serenity.jsonc --
+{}
+-- want.txt --
+failed: there is already a config, serenity.jsonc, and a folder can only have one
+hint: delete it first

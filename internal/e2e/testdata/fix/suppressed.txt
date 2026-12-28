@@ -1,0 +1,13 @@
+# What a comment suppresses is not fixed.
+
+serenity check --write
+grep 'n \+= 1' a.go
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
+-- a.go --
+package a
+
+func F(n int) {
+	n += 1 // @serenity-ignore use-inc-dec: it is about the number
+}

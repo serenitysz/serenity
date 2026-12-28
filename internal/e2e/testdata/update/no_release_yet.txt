@@ -1,0 +1,9 @@
+# Before the first release there is nothing to update to.
+
+releases
+serenity update --check
+cmp stdout want.txt
+serenity update
+cmp stdout want.txt
+-- want.txt --
+Serenity 1.2.3 • no version has been released yet

@@ -1,0 +1,51 @@
+# Without a config, a check uses the preset recommended, on this folder and all below it.
+
+!1 serenity check
+cmp stderr want.txt
+
+-- a.go --
+package a
+
+func Resize(id, width, height, depth, dpi, quality int) {}
+-- sub/b.go --
+package sub
+
+func Load() (id int, err error) { return }
+
+func Move(id, from, to, by, at, after int) {}
+-- want.txt --
+Warn • max-params (11)
+a.go:3:1
+
+  2 │ 
+> 3 │ func Resize(id, width, height, depth, dpi, quality int) {}
+    │ ^
+
+Hint:
+  function "Resize" has 6 parameters; limit is 5
+
+──────────────────
+Error • no-bare-returns (8)
+sub/b.go:3:35
+
+  2 │ 
+> 3 │ func Load() (id int, err error) { return }
+    │                                   ^
+  4 │ 
+
+Hint:
+  avoid bare returns in function "Load"
+
+──────────────────
+Warn • max-params (11)
+sub/b.go:5:1
+
+  4 │ 
+> 5 │ func Move(id, from, to, by, at, after int) {}
+    │ ^
+
+Hint:
+  function "Move" has 6 parameters; limit is 5
+
+──────────────────
+fail  3 issues found (1 error and 2 warnings)

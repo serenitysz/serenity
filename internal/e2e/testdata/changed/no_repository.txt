@@ -1,0 +1,40 @@
+# What git cannot answer is an error that says what to do.
+
+!2 serenity check --changed
+cmp stderr folder.txt
+
+git init -qb main
+!2 serenity check --changed
+cmp stderr origin.txt
+!2 serenity check --since HEAD
+cmp stderr commits.txt
+
+# The first commit can be checked before there is one.
+git add .
+!1 serenity check --staged -f concise
+stdout '^a\.go:3:1: '
+
+[unix] env PATH=$WORK
+[unix] !2 serenity check --changed
+[unix] cmp stderr git.txt
+
+-- a.go --
+package a
+
+func Old(a, b, c, d, e, f int) {}
+-- folder.txt --
+failed: could not find the default branch of origin: not a git repository (or any of the parent directories): .git
+hint: run it in a git repository, or leave --changed,
+      --since or --staged out to check every file
+-- origin.txt --
+failed: could not find the default branch of origin
+hint: name a branch with --since <ref>, or with git.base in
+      the config
+-- commits.txt --
+failed: could not compare with HEAD: Not a valid object name HEAD
+hint: there is no commit yet: leave --changed, --since or
+      --staged out to check every file
+-- git.txt --
+failed: could not find the default branch of origin: exec: "git": executable file not found in $PATH
+hint: install git, or leave --changed, --since or --staged
+      out to check every file

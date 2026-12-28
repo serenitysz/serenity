@@ -1,0 +1,18 @@
+# --threads takes a number of threads, and says so when it gets something else.
+
+!1 serenity check --threads 1 -f concise
+stdout '^a\.go:3:1: warn max-params'
+
+!2 serenity check --threads -1
+cmp stderr want.txt
+
+!2 serenity check --threads all
+stderr '^failed: --threads takes a whole number, not "all"$'
+
+-- a.go --
+package a
+
+func A(a, b, c, d, e, f int) {}
+-- want.txt --
+failed: --threads takes a whole number, not "-1"
+hint: run serenity check --help

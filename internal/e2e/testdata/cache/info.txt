@@ -1,0 +1,26 @@
+# A run keeps what it finds, so that the next one only looks at what changed. serenity cache tells about it.
+
+serenity cache dir
+stdout '^\$CACHE$'
+serenity cache info
+cmp stdout empty.txt
+
+!1 serenity check -f concise
+stdout 'max-params'
+serenity cache info
+stdout '^  size     \d+ B • 2 packages in 1 index file$'
+stdout '^  written  \$TIME • the oldest index file$'
+serenity cache info -f json
+stdout '^\{"version":1,"serenity":"1\.2\.3","dir":"\$CACHE","bytes":\d+,"indexes":1,"packages":2,"oldest":"\$TIME","newest":"\$TIME","outdated":\{"files":0,"bytes":0\}\}$'
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- b/b.go --
+package b
+-- empty.txt --
+Serenity cache
+
+  folder   $CACHE
+  size     empty

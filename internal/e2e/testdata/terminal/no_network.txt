@@ -1,0 +1,10 @@
+# Without a network, nobody waits and nothing is said. serenity looks again a day later.
+
+[!linux] skip 'the tests can only make a terminal on Linux'
+
+terminal
+serenity status
+! stdout 'available'
+exists $CACHE/latest-version
+serenity status
+! stdout 'available'

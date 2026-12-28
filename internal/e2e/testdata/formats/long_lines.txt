@@ -1,0 +1,39 @@
+# The frame of a very long line starts a little before the issue, and no line is wider than it. JSON leaves out the
+# text of a line above 1 KiB.
+
+write a.go "package a\n\nvar a = \"" x 180 "\"\nvar b = \"" abcdefghij 30 "\"\nvar c = \"" y 2000 "\"\n"
+!1 serenity check
+cmp stderr want.txt
+!1 serenity check -f json
+stdout '"line":4,.*"source":"var b = \\"abc'
+stdout '"line":5,'
+! stdout '"line":5,.*"source"'
+!1 formats
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "max-line-length": { "severity": "warn", "max": 250 } } } }
+-- want.txt --
+Warn • max-line-length (21)
+a.go:4:251
+
+  3 │ var a = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…
+> 4 │ …fghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij"
+    │                                      ^^^^^^^^^^^^…
+  5 │ …yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…
+
+Hint:
+  line has 310 characters; limit is 250
+
+──────────────────
+Warn • max-line-length (21)
+a.go:5:251
+
+  4 │ …defghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij"
+> 5 │ …yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…
+    │                    ^^^^^^^^^^^^…
+
+Hint:
+  line has 2010 characters; limit is 250
+
+──────────────────
+fail  2 issues found (2 warnings)

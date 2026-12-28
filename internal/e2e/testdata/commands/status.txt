@@ -1,0 +1,24 @@
+# serenity status says which serenity this is and which config it takes: what a report of a bug needs.
+
+serenity status
+cmp stdout none.txt
+serenity init
+stdout '^done  created serenity\.json '
+serenity status
+cmp stdout valid.txt
+mkdir sub
+cd sub
+serenity status
+stdout '^  config   \$WORK/serenity\.json • valid$'
+!2 serenity status -c other.json
+stderr '^config error: config file "other\.json" does not exist$'
+-- none.txt --
+Serenity 1.2.3 • commit 0123456
+
+  system   $SYSTEM • $GO
+  config   none • the recommended preset applies
+-- valid.txt --
+Serenity 1.2.3 • commit 0123456
+
+  system   $SYSTEM • $GO
+  config   serenity.json • valid

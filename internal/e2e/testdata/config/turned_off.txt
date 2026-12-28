@@ -1,0 +1,17 @@
+# "use": false turns a block off without deleting it. A check then says that it checked nothing.
+
+serenity check
+stderr '^warn  nothing was checked: the config sets linter\.use to false$'
+
+cp exclude.json serenity.json
+!1 serenity check -f concise
+stdout '^a\.go:3:1: warn max-params'
+
+-- serenity.json --
+{ "linter": { "use": false, "preset": "all" } }
+-- exclude.json --
+{ "files": { "use": false, "exclude": ["*.go"] } }
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}

@@ -1,0 +1,51 @@
+# Folders and files that the go command leaves out of ./... are left out too, unless they are named. node_modules is
+# a folder like any other for both.
+
+!1 serenity check -f concise
+cmp stdout found.txt
+!1 serenity check -f concise ./...
+cmp stdout found.txt
+!1 serenity check -f concise testdata vendor .hidden _old _b.go
+cmp stdout named.txt
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- _b.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- .c.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- vendor/a/a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- testdata/a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- .hidden/a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- _old/a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- node_modules/x/a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- found.txt --
+a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+node_modules/x/a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+-- named.txt --
+.hidden/a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+_b.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+_old/a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+testdata/a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+vendor/a/a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5

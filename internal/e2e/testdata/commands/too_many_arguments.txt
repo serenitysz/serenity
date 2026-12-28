@@ -1,0 +1,26 @@
+# What a command does not take is an error, and not something that it leaves out in silence.
+
+!2 serenity status now
+cmp stderr status.txt
+!2 serenity docs rules
+stderr '^failed: serenity docs takes no arguments, not "rules"$'
+!2 serenity schema draft-07
+stderr '^failed: serenity schema takes no arguments, not "draft-07"$'
+!2 serenity init serenity.json
+stderr '^failed: serenity init takes no arguments, not "serenity\.json"$'
+!2 serenity cache dir a
+stderr '^failed: serenity cache dir takes no arguments, not "a"$'
+!2 serenity config a.go b.go
+cmp stderr config.txt
+!2 serenity completion bash zsh
+stderr '^failed: serenity completion takes one argument, not 2$'
+!2 serenity migrate revive golangci
+stderr '^failed: serenity migrate takes one argument, not 2$'
+!2 serenity update v1.0.0 v1.1.0
+stderr '^failed: serenity update takes one argument, not 2$'
+-- status.txt --
+failed: serenity status takes no arguments, not "now"
+hint: run serenity status --help
+-- config.txt --
+failed: serenity config takes one argument, not 2
+hint: run serenity config --help

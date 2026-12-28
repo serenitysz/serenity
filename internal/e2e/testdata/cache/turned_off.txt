@@ -1,0 +1,12 @@
+# cache.use turns the cache off. Nothing is written then.
+
+!1 serenity check -f concise
+stdout '^a\.go:3:1: '
+! exists $CACHE
+
+-- serenity.json --
+{ "cache": { "use": false } }
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}

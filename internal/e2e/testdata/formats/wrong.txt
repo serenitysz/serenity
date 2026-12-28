@@ -1,0 +1,48 @@
+# What cannot be written is an error before anything is checked, and no source file is ever the output.
+
+!2 serenity check -f xml
+cmp stderr unknown.txt
+!2 serenity check -f json,sarif
+cmp stderr stdout.txt
+!2 serenity check -f json=a.go
+cmp stderr source.txt
+!2 serenity check -f json=
+cmp stderr empty.txt
+!2 serenity check -f json=out.txt,sarif=out.txt
+cmp stderr file.txt
+!2 serenity check -f json=out.txt,sarif=./out.txt
+stderr 'two output formats in --format write to the same file'
+!2 serenity check -f json=none/out.json
+stderr '^failed: could not create output file "none/out\.json"'
+!2 serenity check -f json=serenity.json
+cmp stderr config.txt
+
+grep '^package a$' a.go
+grep '^\{\}$' serenity.json
+
+-- serenity.json --
+{}
+-- a.go --
+package a
+-- unknown.txt --
+failed: unknown output format "xml" in --format
+hint: use pretty, concise, json, sarif, github or markdown;
+      add =<file> to write a format to a file
+-- stdout.txt --
+failed: json and sarif both write to stdout
+hint: send one of them to a file, for example --format
+      sarif=serenity.sarif
+-- source.txt --
+failed: output file "a.go" in --format is a Go source file
+hint: write json to a file such as serenity.json; Serenity
+      never overwrites .go files
+-- empty.txt --
+failed: output format "json" in --format has an empty file path
+hint: write json=<file>, or drop the = to use the default
+      stream
+-- file.txt --
+failed: two output formats in --format write to the same file "out.txt"
+-- config.txt --
+failed: output file "serenity.json" is the configuration file
+hint: write the report to another file, such as
+      serenity-report.json

@@ -1,0 +1,15 @@
+# What a rule says about a file can depend on another one of its package.
+
+!1 serenity check -f concise
+stdout '\Aa\.go:3:5: warn use-const: .*\n\z'
+cp b.txt b.go
+serenity check -f concise
+
+-- a.go --
+package a
+
+var limit = 3
+-- b.txt --
+package a
+
+func Raise() { limit++ }

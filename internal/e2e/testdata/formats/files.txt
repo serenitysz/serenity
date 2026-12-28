@@ -1,0 +1,43 @@
+# One run can write several formats: one to its stream, and the others to files.
+
+!1 serenity check -f concise -f json=out/report.json,sarif=out/report.sarif --format=markdown=table.md
+cmp stdout want.txt
+grep '^\{"version":1,.*\n(.*\n){3}\],"summary":\{"total":3,' out/report.json
+grep '"version":"2\.1\.0"' out/report.sarif
+grep '^\| error \| api/load\.go:7 \|' table.md
+
+# The next run writes them again, whole.
+serenity check -f json=out/report.json other.go
+grep '\A\{"version":1,"serenity":"1\.2\.3","diagnostics":\[\],"summary":.*\}\n\z' out/report.json
+
+-- serenity.json --
+{
+  "linter": {
+    "preset": "none",
+    "rules": {
+      "max-line-length": { "severity": "error", "max": 50 },
+      "use-context-first": "warn",
+      "use-inc-dec": "info"
+    }
+  }
+}
+-- api/load.go --
+package api
+
+import "context"
+
+var calls int
+
+// Load returns the thing that has an ID, or an error.
+func Load(id int, ctx context.Context) error {
+	calls += 1
+
+	return ctx.Err()
+}
+-- other.go --
+package other
+-- out/keep.txt --
+-- want.txt --
+api/load.go:7:51: error max-line-length: line has 54 characters; limit is 50
+api/load.go:8:19: warn use-context-first: parameter "ctx" in function "Load" has type context.Context and must be the first parameter [unsafe fix]
+api/load.go:9:2: info use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "calls" in function "Load" [fixable]

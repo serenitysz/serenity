@@ -1,0 +1,18 @@
+# A path that does not exist is an error: a typing mistake must not look like clean code.
+
+!2 serenity check . intrnal
+cmp stderr missing.txt
+
+!2 serenity check ./intrnal/...
+stderr '^failed: path "\./intrnal/\.\.\." does not exist$'
+
+!2 serenity check README
+cmp stderr other.txt
+
+-- README --
+-- missing.txt --
+failed: path "intrnal" does not exist
+hint: pass a Go file, a directory or a pattern such as ./...
+-- other.txt --
+failed: "README" is not a Go file
+hint: pass .go files, directories or a pattern such as ./...

@@ -1,0 +1,41 @@
+# A preset is a set of rules to start from. Every one has what the one before has.
+
+serenity check -f concise -c none.json
+
+!1 serenity check -f concise
+cmp stdout recommended.out
+
+!1 serenity check -f concise -c strict.json
+cmp stdout strict.out
+
+!1 serenity check -f concise -c all.json
+cmp stdout all.out
+
+-- none.json --
+{ "linter": { "preset": "none" } }
+-- strict.json --
+{ "linter": { "preset": "strict" } }
+-- all.json --
+{ "linter": { "preset": "all" } }
+-- a.go --
+package a
+
+func Load(id int) (name string, err error) {
+	if id == 42 {
+		return
+	}
+	id += 1
+
+	return "", nil
+}
+-- recommended.out --
+a.go:5:3: error no-bare-returns: avoid bare returns in function "Load"
+-- strict.out --
+a.go:5:3: error no-bare-returns: avoid bare returns in function "Load"
+a.go:7:2: error use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "id" in function "Load" [fixable]
+-- all.out --
+a.go:1:1: error use-package-comments: package a has no comment; say what it is for
+a.go:3:6: error use-exported-comments: exported function "Load" has no comment; say what it is for
+a.go:4:11: error no-magic-numbers: extract magic number "42" into a named constant in function "Load"
+a.go:5:3: error no-bare-returns: avoid bare returns in function "Load"
+a.go:7:2: error use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "id" in function "Load" [fixable]

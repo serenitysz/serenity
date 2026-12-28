@@ -1,0 +1,57 @@
+# --write applies the safe fixes, and says how to apply the others.
+
+!1 serenity check --write
+cmp stderr want.txt
+cmp load.go fixed.txt
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-context-first": "warn", "use-inc-dec": "warn" } } }
+-- load.go --
+package load
+
+import "context"
+
+var loads int
+
+// Load counts how often it is called.
+func Load(id int, ctx context.Context) error {
+	loads += 1
+
+	return ctx.Err()
+}
+-- want.txt --
+Warn • use-context-first (7) [unsafe fix]
+load.go:8:19
+
+  7 │ // Load counts how often it is called.
+> 8 │ func Load(id int, ctx context.Context) error {
+    │                   ^
+  9 │     loads++
+
+Hint:
+  parameter "ctx" in function "Load" has type context.Context and must be the first parameter
+
+──────────────────
+Warn • use-inc-dec (27) [fixed]
+load.go:9:2
+
+Hint:
+  use ++ or -- instead of += 1 or -= 1 for "loads" in function "Load"
+
+──────────────────
+fail  2 issues found (2 warnings), 1 fixed
+
+  unsafe   serenity check --write --unsafe • 1 issue
+-- fixed.txt --
+package load
+
+import "context"
+
+var loads int
+
+// Load counts how often it is called.
+func Load(id int, ctx context.Context) error {
+	loads++
+
+	return ctx.Err()
+}

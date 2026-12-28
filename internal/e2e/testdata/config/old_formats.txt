@@ -1,0 +1,25 @@
+# A config in YAML or TOML, which older versions had, is an error and not ignored.
+
+!2 serenity check
+cmp stderr yaml.txt
+
+mv serenity.yaml serenity.toml
+!2 serenity check
+stderr 'serenity\.toml'
+
+!2 serenity check --config serenity.toml
+cmp stderr toml.txt
+
+-- serenity.yaml --
+linter:
+  use: true
+-- yaml.txt --
+config error: config file "$WORK/serenity.yaml" is not JSON, the only format Serenity reads
+hint: convert it to serenity.json, which can have comments;
+      its schema is
+      https://serenity-website-amber.vercel.app/v1.2.3/schema.json
+-- toml.txt --
+config error: config file "serenity.toml" is not JSON, the only format Serenity reads
+hint: convert it to serenity.json, which can have comments;
+      its schema is
+      https://serenity-website-amber.vercel.app/v1.2.3/schema.json

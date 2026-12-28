@@ -1,0 +1,37 @@
+# --config names the config, and SERENITY_CONFIG_PATH does it without a flag. The flag comes first.
+
+env SERENITY_CONFIG_PATH=ci/two.json
+!1 serenity check -f concise
+stdout 'limit is 2'
+
+!1 serenity check -f concise --config ci/one.json
+stdout 'limit is 1'
+
+!1 serenity check -f concise -c $WORK/ci/one.json
+stdout 'limit is 1'
+
+env SERENITY_CONFIG_PATH=ci/three.json
+!2 serenity check
+cmp stderr variable.txt
+
+!2 serenity check --config ci/three.json
+cmp stderr flag.txt
+
+-- serenity.json --
+{ "linter": { "preset": "none" } }
+-- ci/one.json --
+{ "linter": { "rules": { "max-params": 1 } } }
+-- ci/two.json --
+{ "linter": { "rules": { "max-params": 2 } } }
+-- a.go --
+package a
+
+func F(a, b, c int) {}
+-- variable.txt --
+config error: SERENITY_CONFIG_PATH points to "ci/three.json", but the file does not exist
+hint: set it to a config file, or unset it to use the
+      closest serenity.json
+-- flag.txt --
+config error: config file "ci/three.json" does not exist
+hint: run serenity init to create one, or drop --config to
+      use the recommended preset

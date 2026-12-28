@@ -1,0 +1,27 @@
+# serenity init writes a config that serenity check takes.
+
+serenity init
+cmp stdout want.txt
+cmp serenity.json created.json
+serenity config
+stdout '^  linter\.preset +serenity\.json:4 +recommended$'
+!1 serenity check -f concise
+stdout '^a\.go:3:1: warn max-params: '
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- want.txt --
+done  created serenity.json with the preset recommended
+
+  check    serenity check ./...
+  config   serenity config
+  rules    serenity explain
+-- created.json --
+{
+	"$schema": "https://serenity-website-amber.vercel.app/v1.2.3/schema.json",
+	"linter": {
+		"preset": "recommended"
+	}
+}

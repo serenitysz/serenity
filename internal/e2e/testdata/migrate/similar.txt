@@ -1,0 +1,26 @@
+# --similar also takes the rules that only do about the same.
+
+serenity migrate --similar -o -
+cmp stdout want.json
+cmp stderr want.txt
+
+-- .golangci.yml --
+version: "2"
+linters: { default: none, enable: [wrapcheck] }
+-- want.json --
+{
+	"$schema": "https://serenity-website-amber.vercel.app/v1.2.3/schema.json",
+	"linter": {
+		"preset": "none",
+		"rules": {
+			"no-unwrapped-errors": "error"
+		}
+	}
+}
+-- want.txt --
+done  printed a config from .golangci.yml, with 1 rule
+
+  wrapcheck  no-unwrapped-errors
+
+info  nothing else is on in .golangci.yml, so it can go
+

@@ -1,0 +1,41 @@
+# --staged checks what the next commit has, and not the files: they can have more by now, or less.
+
+git init -qb main
+git add .
+git commit -qm one
+cp b.txt a.go
+cp b.txt c.go
+git add a.go c.go
+cp old.txt c.go
+cp b.txt new.go
+
+!1 serenity check --staged -f concise
+cmp stdout want.txt
+!1 serenity check --staged
+stderr '^fail  2 new issues found in staged files \(2 warnings\)$'
+!1 serenity check --staged -f json
+stdout '"changes":\{"since":"HEAD","commit":"\$COMMIT","staged":true,"files":2\}'
+
+# The command that fixes is about the files, as --write does not go with --staged.
+!1 serenity check --staged --config fix.json
+stderr '^  fix      serenity check --since HEAD --config fix\.json --write • 2 issues$'
+
+git commit -qm two
+serenity check --staged
+stderr '^info  no staged Go files to check$'
+
+-- a.go --
+package a
+-- old.txt --
+package a
+-- b.txt --
+package a
+
+func B(a, b, c, d, e, f int) {
+	a += 1
+}
+-- fix.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
+-- want.txt --
+a.go:3:1: warn max-params: function "B" has 6 parameters; limit is 5
+c.go:3:1: warn max-params: function "B" has 6 parameters; limit is 5

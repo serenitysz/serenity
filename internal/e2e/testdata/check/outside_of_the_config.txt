@@ -1,0 +1,19 @@
+# The config is the one of the folder where serenity runs, also for paths outside of it, which are whole.
+
+cd project
+!1 serenity check -f concise ../other .
+stdout '^\$WORK/other/a\.go:3:1: error max-params: function "Other" has 2 parameters; limit is 1$'
+stdout '^a\.go:3:1: error max-params: function "Own" has 3 parameters; limit is 1$'
+
+-- project/serenity.json --
+{ "linter": { "rules": { "max-params": { "max": 1, "severity": "error" } } } }
+-- project/a.go --
+package a
+
+func Own(a, b, c int) {}
+-- other/serenity.json --
+{ "linter": { "preset": "none" } }
+-- other/a.go --
+package other
+
+func Other(a, b int) {}

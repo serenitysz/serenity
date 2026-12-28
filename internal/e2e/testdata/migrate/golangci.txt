@@ -1,0 +1,70 @@
+# serenity migrate also reads the config of golangci-lint, with the rules of Revive in it.
+
+serenity migrate
+cmp stdout want.txt
+cmp serenity.json created.json
+!1 serenity check -f concise ./...
+cmp stdout issues.txt
+
+-- .golangci.yml --
+version: "2"
+linters:
+  default: none
+  enable: [nakedret, revive, wrapcheck, errcheck]
+  settings:
+    revive:
+      rules:
+        - name: argument-limit
+          arguments: [3]
+  exclusions:
+    paths: [old]
+    rules:
+      - path: _test\.go
+        linters: [revive]
+-- a.go --
+package a
+
+func F(a, b, c, d int) {}
+-- a_test.go --
+package a
+
+func G(a, b, c, d int) {}
+-- old/a.go --
+package old
+
+func F(a, b, c, d int) {}
+-- want.txt --
+done  created serenity.json from .golangci.yml, with 2 rules
+
+  nakedret               no-bare-returns • max 31
+  revive argument-limit  max-params • max 3 • not in *_test.go
+  exclusions             files.exclude • 1 pattern
+
+info  only similar here: wrapcheck
+info  no match here, keep them in golangci-lint:
+  errcheck
+
+  check    serenity check ./...
+  similar  serenity migrate --similar --force
+-- created.json --
+{
+	"$schema": "https://serenity-website-amber.vercel.app/v1.2.3/schema.json",
+	"linter": {
+		"preset": "none",
+		"rules": {
+			"max-params": { "severity": "error", "max": 3 },
+			"no-bare-returns": { "severity": "error", "max": 31 }
+		},
+		"overrides": [
+			{
+				"files": ["*_test.go"],
+				"rules": { "max-params": "off" }
+			}
+		]
+	},
+	"files": {
+		"exclude": ["old"]
+	}
+}
+-- issues.txt --
+a.go:3:1: error max-params: function "F" has 4 parameters; limit is 3

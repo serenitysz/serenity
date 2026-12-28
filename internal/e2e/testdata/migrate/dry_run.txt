@@ -1,0 +1,42 @@
+# --dry-run only says what would change.
+
+serenity migrate --dry-run --comments
+cmp stdout want.txt
+! exists serenity.json
+cmp a.go before.txt
+serenity migrate --dry-run -f json
+stdout '"from":"revive\.toml","output":"serenity\.json","written":false,'
+
+-- revive.toml --
+severity = "error"
+
+[rule.argument-limit]
+  arguments = [4]
+[rule.increment-decrement]
+  severity = "warning"
+[rule.file-header]
+-- a.go --
+package a
+
+//revive:disable-next-line:argument-limit it is an API
+func F(a, b, c, d, e int) {}
+-- before.txt --
+package a
+
+//revive:disable-next-line:argument-limit it is an API
+func F(a, b, c, d, e int) {}
+-- want.txt --
+info  would create serenity.json from revive.toml, with 2 rules
+info  would change 1 comment in 1 file
+
+  argument-limit       max-params • max 4
+  increment-decrement  use-inc-dec
+
+warn  1 difference
+  exit code  Revive exits with 0 even with issues; to keep
+             that, set issues.failOn to never
+
+info  no match here, keep them in Revive:
+  file-header
+
+  create   serenity migrate --comments

@@ -1,0 +1,85 @@
+# serenity config says what applies and where it comes from: to the project, or to one file.
+
+serenity config
+cmp stdout project.txt
+serenity config a_test.go
+cmp stdout file.txt
+serenity config gen/a.go
+cmp stdout excluded.txt
+serenity config -f json a_test.go
+cmp stdout file.json
+
+!2 serenity config missing.go
+stderr '^failed: path "missing\.go" does not exist$'
+!2 serenity config gen
+cmp stderr folder.txt
+
+-- serenity.json --
+{
+	"linter": {
+		"preset": "none",
+		"rules": { "max-params": { "max": 2 }, "use-inc-dec": "error" },
+		"overrides": [{ "files": ["*_test.go"], "rules": { "max-params": "off" } }]
+	},
+	"files": { "exclude": ["gen"] }
+}
+-- a_test.go --
+package a
+-- gen/a.go --
+package gen
+-- project.txt --
+Serenity • serenity.json
+
+  linter.preset    serenity.json:3  none
+  files.exclude    serenity.json:7  gen
+  files.maxSize    default          no limit
+  files.generated  default          skip
+  issues.max       default          20
+  issues.failOn    default          warn
+  git.base         default          the default branch of origin
+  cache            default          on
+
+  max-params       serenity.json:4  warn  max 2
+  use-inc-dec      serenity.json:4  error
+
+  *_test.go
+  max-params       serenity.json:5  off
+-- file.txt --
+Serenity a_test.go • serenity.json
+
+  max-params   serenity.json:5  off
+  use-inc-dec  serenity.json:4  error
+-- excluded.txt --
+Serenity gen/a.go • serenity.json
+
+This file is not checked:
+
+  files.exclude[0]  serenity.json:7  gen
+-- file.json --
+{
+	"linter": {
+		"preset": "none",
+		"rules": {
+			"max-params": {
+				"use": false,
+				"severity": "warn",
+				"max": 2
+			},
+			"use-inc-dec": "error"
+		}
+	},
+	"files": {
+		"exclude": [
+			"gen"
+		],
+		"generated": "skip"
+	},
+	"issues": {
+		"max": 20,
+		"failOn": "warn"
+	}
+}
+-- folder.txt --
+failed: "gen" is a directory
+hint: name a Go file, or none to see the config of the
+      project

@@ -1,0 +1,22 @@
+# A folder with a go.mod is another module, so the outer one leaves it out. It is checked by its name.
+
+!1 serenity check -f concise ./...
+stdout '\Aa\.go:3:1: .*\n\z'
+!1 serenity check -f concise ./tools/...
+stdout '\Atools/a\.go:3:1: .*\n\z'
+cd tools
+!1 serenity check -f concise
+stdout '\Aa\.go:3:1: .*\n\z'
+
+-- go.mod --
+module example.com/a
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- tools/go.mod --
+module example.com/a/tools
+-- tools/a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}

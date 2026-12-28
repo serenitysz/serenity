@@ -1,0 +1,20 @@
+# Without a limit of its own a run stops at 20 issues, and in GitHub Actions at none.
+
+write many.go "package a\n" "func F(a, b, c, d, e, f int) {}\n" 25
+
+!1 serenity check -f json
+stdout '"total":20,.*"limitReached":true'
+
+env GITHUB_ACTIONS=true
+!1 serenity check -f json
+stdout '"total":25,.*"limitReached":false'
+
+cp limit.json serenity.json
+!1 serenity check -f json
+stdout '"total":3,.*"limitReached":true'
+
+!1 serenity check -f json --max-issues 0
+stdout '"total":25,.*"limitReached":false'
+
+-- limit.json --
+{ "issues": { "max": 3 } }

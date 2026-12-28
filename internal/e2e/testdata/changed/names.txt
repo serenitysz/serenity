@@ -1,0 +1,19 @@
+# git writes some names in another way. They are the same files.
+
+[windows] skip 'files cannot have these names there'
+
+git init -qb main
+git commit -q --allow-empty -m one
+write "a b/ç\t\"é\".go" "package a\n\nfunc F(a, b, c, d, e, f int) {}\n"
+write "-x/[a]*.go" "package a\n\nfunc F(a, b, c, d, e, f int) {}\n"
+
+!1 serenity check --since HEAD -f concise
+cmp stdout want.txt
+!1 serenity check --since HEAD -f concise ./-x/[a]*.go
+stdout '\A-x/\[a\]\*\.go:3:1: .*\n\z'
+git add .
+!1 serenity check --staged -f concise
+cmp stdout want.txt
+-- want.txt --
+-x/[a]*.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+a b/ç	"é".go:3:1: warn max-params: function "F" has 6 parameters; limit is 5

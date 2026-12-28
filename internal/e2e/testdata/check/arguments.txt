@@ -1,0 +1,44 @@
+# Files, folders and patterns can be mixed. No file is checked twice, and the order does not matter.
+
+!1 serenity check -f concise a/a.go
+cmp stdout file.txt
+
+!1 serenity check -f concise a
+cmp stdout folder.txt
+
+!1 serenity check -f concise ./a/...
+cmp stdout folder.txt
+
+!1 serenity check -f concise ./...
+cmp stdout all.txt
+
+!1 serenity check -f concise b ./a/... a/a.go b/../a . $WORK/b
+cmp stdout all.txt
+
+# From another folder, the paths are relative to that one.
+cd b
+!1 serenity check -f concise . $WORK/a/a.go
+stdout '^\$WORK/a/a\.go:3:1: warn max-params'
+stdout '^b\.go:3:1: warn max-params'
+
+-- a/a.go --
+package a
+
+func A(a, b, c, d, e, f int) {}
+-- a/sub/c.go --
+package sub
+
+func C(a, b, c, d, e, f int) {}
+-- b/b.go --
+package b
+
+func B(a, b, c, d, e, f int) {}
+-- file.txt --
+a/a.go:3:1: warn max-params: function "A" has 6 parameters; limit is 5
+-- folder.txt --
+a/a.go:3:1: warn max-params: function "A" has 6 parameters; limit is 5
+a/sub/c.go:3:1: warn max-params: function "C" has 6 parameters; limit is 5
+-- all.txt --
+a/a.go:3:1: warn max-params: function "A" has 6 parameters; limit is 5
+a/sub/c.go:3:1: warn max-params: function "C" has 6 parameters; limit is 5
+b/b.go:3:1: warn max-params: function "B" has 6 parameters; limit is 5

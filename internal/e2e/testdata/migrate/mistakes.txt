@@ -1,0 +1,47 @@
+# What serenity migrate cannot use, it names, with the place in the file.
+
+!2 serenity migrate --path missing.toml
+stderr '^failed: could not read "missing\.toml": '
+!2 serenity migrate --path .
+stderr '^failed: could not read "\."'
+!2 serenity migrate --path wrong.toml
+stderr '^failed: wrong\.toml:2:\d+: '
+!2 serenity migrate --path wrong.yml
+stderr '^failed: wrong\.yml:3:\d+: '
+!2 serenity migrate --path 'my notes.yml'
+cmp stderr unclear.txt
+!2 serenity migrate
+cmp stderr several.txt
+!2 serenity migrate eslint
+cmp stderr linter.txt
+!2 serenity migrate revive -o serenity.yml
+cmp stderr format.txt
+
+-- wrong.toml --
+[rule.argument-limit]
+  arguments =
+-- wrong.yml --
+version: "2"
+linters:
+  enable: [nakedret
+-- my notes.yml --
+milk: 2
+-- revive.toml --
+[rule.dot-imports]
+-- .golangci.yml --
+version: "2"
+-- unclear.txt --
+failed: cannot tell which linter my notes.yml is for
+hint: say it: serenity migrate revive --path "my notes.yml",
+      or golangci
+-- several.txt --
+failed: found more than one config: revive.toml, .golangci.yml
+hint: say which one: serenity migrate --path revive.toml
+-- linter.txt --
+failed: no migration from "eslint"
+hint: use revive or golangci
+-- format.txt --
+config error: config file "serenity.yml" is not JSON, the only format Serenity reads
+hint: convert it to serenity.json, which can have comments;
+      its schema is
+      https://serenity-website-amber.vercel.app/v1.2.3/schema.json

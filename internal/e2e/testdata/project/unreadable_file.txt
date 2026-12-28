@@ -1,0 +1,18 @@
+# A file that cannot be read is an error of its own, and the others are checked.
+
+[windows] skip 'chmod does not take the right to read away there'
+[root] skip 'root can read every file'
+
+chmod 000 a.go
+!1 serenity check -f concise
+cmp stdout want.txt
+
+-- a.go --
+package a
+-- b.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- want.txt --
+a.go:1:1: error parse-error: open $WORK/a.go: permission denied; the file was not linted
+b.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5

@@ -1,0 +1,18 @@
+# In a folder of a repository, the config to read is the closest one above, and the new one goes next to it.
+
+git init -q
+cd a/b
+serenity migrate
+stdout '^done  created \.\.[/\\]\.\.[/\\]serenity\.json from \.\.[/\\]\.\.[/\\]revive\.toml, with 2 rules$'
+exists ../../serenity.json
+
+-- revive.toml --
+severity = "error"
+
+[rule.argument-limit]
+  arguments = [4]
+[rule.increment-decrement]
+  severity = "warning"
+[rule.file-header]
+-- a/b/b.go --
+package b

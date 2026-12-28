@@ -1,0 +1,29 @@
+# In a terminal, what serenity prints has colors, unless the terminal or the person has none.
+
+[!linux] skip 'the tests can only make a terminal on Linux'
+
+env SERENITY_NO_UPDATE_NOTIFIER=1
+terminal
+!1 serenity check
+stdout '^␛\[33mWarn␛\[0m '
+serenity explain max-params
+stdout '^␛\[1mSerenity␛\[0m '
+
+!1 serenity check --no-color
+! stdout '␛'
+env TERM=dumb
+!1 serenity check
+! stdout '␛'
+serenity explain max-params
+! stdout '␛'
+env FORCE_COLOR=1
+!1 serenity check
+stdout '␛'
+env FORCE_COLOR= TERM=xterm NO_COLOR=1
+!1 serenity check
+! stdout '␛'
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}

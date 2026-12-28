@@ -1,0 +1,39 @@
+# With json and sarif, a run that fails has a document that says why. The message is on stderr too.
+
+!2 serenity check -f json --max-issue 3
+cmp stdout usage.json
+cmp stderr usage.txt
+
+!2 serenity check -f json missing
+stdout '"error":\{"kind":"usage","message":"path \\"missing\\" does not exist"'
+stderr '^failed: path "missing" does not exist'
+
+env SERENITY_CONFIG_PATH=wrong.json
+!2 serenity check -f json
+cmp stdout config.json
+stderr '^config error: 2 problems in the config file'
+
+!2 serenity check -f sarif
+cmp stdout config.sarif
+stderr '^config error: 2 problems in the config file'
+
+!2 serenity check -f concise -f json=report.json
+stderr '^config error: 2 problems in the config file'
+grep '"error":\{"kind":"config"' report.json
+
+-- a.go --
+package a
+-- wrong.json --
+{
+  "linter": { "preset": "stricct" },
+  "files": { "maxSize": "1" }
+}
+-- usage.json --
+{"version":1,"serenity":"1.2.3","error":{"kind":"usage","message":"unknown flag --max-issue","hint":"did you mean --max-issues?"}}
+-- usage.txt --
+failed: unknown flag --max-issue
+hint: did you mean --max-issues?
+-- config.json --
+{"version":1,"serenity":"1.2.3","error":{"kind":"config","message":"2 problems in the config file","hint":"every key and its values: https://serenity-website-amber.vercel.app/docs/configuration#reference","problems":[{"path":"wrong.json","line":2,"column":25,"key":"linter.preset","message":"unknown value \"stricct\" for linter.preset; did you mean \"strict\"?","suggestion":"strict"},{"path":"wrong.json","line":3,"column":25,"key":"files.maxSize","message":"files.maxSize must be a whole number, at least 0, not \"1\""}]}}
+-- config.sarif --
+{"$schema":"https://json.schemastore.org/sarif-2.1.0.json","version":"2.1.0","runs":[{"originalUriBaseIds":{"%SRCROOT%":{"uri":"file://$WORK/"}},"tool":{"driver":{"name":"serenity","version":"1.2.3","informationUri":"https://serenity-website-amber.vercel.app/","rules":[]}},"results":[],"invocations":[{"executionSuccessful":false,"toolExecutionNotifications":[{"level":"error","message":{"text":"2 problems in the config file\n  wrong.json:2:25: unknown value \"stricct\" for linter.preset; did you mean \"strict\"?\n  wrong.json:3:25: files.maxSize must be a whole number, at least 0, not \"1\""},"properties":{"kind":"config","hint":"every key and its values: https://serenity-website-amber.vercel.app/docs/configuration#reference"}}]}]}]}

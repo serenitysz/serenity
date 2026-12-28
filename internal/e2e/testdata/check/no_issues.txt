@@ -1,0 +1,8 @@
+# A run without issues says nothing.
+
+serenity check
+
+-- a.go --
+package a
+
+const Answer = 42

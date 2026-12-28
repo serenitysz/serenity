@@ -1,0 +1,62 @@
+# --changed has the issues that a branch adds, committed or not. Those that the project had stay out.
+
+cd origin
+git init -qb main
+git add .
+git commit -qm one
+cd ..
+git clone -q origin clone
+cd clone
+git switch -qc feature
+cp ../committed.txt committed.go
+git add .
+git commit -qm two
+cp ../new.txt new.go
+
+!1 serenity check --changed
+cmp stderr want.txt
+!1 serenity check --changed -f json
+stdout '"changes":\{"since":"origin/main","commit":"\$COMMIT","files":2\}'
+!1 serenity check --changed -f markdown
+stdout '^### Serenity found 2 new issues since origin/main: 2 warnings$'
+!1 serenity check --changed -f github
+stdout '^::warning file=committed\.go,'
+!1 serenity check --changed -f sarif
+stdout '"uri":"committed\.go"'
+
+-- origin/old.go --
+package a
+
+func Old(a, b, c, d, e, f int) {}
+-- committed.txt --
+package a
+
+func Committed(a, b, c, d, e, f int) {}
+-- new.txt --
+package a
+
+func New(a, b, c, d, e, f int) {}
+-- want.txt --
+Warn • max-params (11)
+committed.go:3:1
+
+  2 │ 
+> 3 │ func Committed(a, b, c, d, e, f int) {}
+    │ ^
+
+Hint:
+  function "Committed" has 6 parameters; limit is 5
+
+──────────────────
+Warn • max-params (11)
+new.go:3:1
+
+  2 │ 
+> 3 │ func New(a, b, c, d, e, f int) {}
+    │ ^
+
+Hint:
+  function "New" has 6 parameters; limit is 5
+
+──────────────────
+fail  2 new issues found since origin/main (2 warnings)

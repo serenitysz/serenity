@@ -1,0 +1,39 @@
+# With --write, only the new issues are fixed.
+
+git init -qb main
+git add .
+git commit -qm one
+cp new.txt a.go
+
+serenity check --since HEAD --write
+stderr '^done  1 new issue found since HEAD \(1 warning\), 1 fixed$'
+cmp a.go fixed.txt
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
+-- a.go --
+package a
+
+func F(n int) {
+	n += 1
+}
+-- new.txt --
+package a
+
+func F(n int) {
+	n += 1
+}
+
+func G(n int) {
+	n += 1
+}
+-- fixed.txt --
+package a
+
+func F(n int) {
+	n += 1
+}
+
+func G(n int) {
+	n++
+}

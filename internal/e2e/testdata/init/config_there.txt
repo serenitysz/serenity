@@ -1,0 +1,15 @@
+# A config that exists stays, unless --force says otherwise.
+
+!2 serenity init
+cmp stderr want.txt
+grep '"max": 9' serenity.json
+
+serenity init --force
+stdout '^done  created serenity\.json '
+! grep '"max": 9' serenity.json
+
+-- serenity.json --
+{ "issues": { "max": 9 } }
+-- want.txt --
+failed: serenity.json already exists
+hint: add --force to overwrite it

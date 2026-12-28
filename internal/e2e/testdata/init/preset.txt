@@ -1,0 +1,23 @@
+# --preset takes the rules of another preset, and none starts without any.
+
+serenity init --preset strict
+stdout '^done  created serenity\.json with the preset strict$'
+!1 serenity check -f concise
+stdout '^a\.go:3:1: error max-params: '
+
+serenity init --preset none --force
+stdout '^done  created serenity\.json with the preset none$'
+serenity check -f concise
+
+!2 serenity init --preset stict --force
+cmp stderr mistake.txt
+grep '"preset": "none"' serenity.json
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- mistake.txt --
+failed: unknown preset "stict"
+hint: did you mean strict? use recommended, strict, all or
+      none

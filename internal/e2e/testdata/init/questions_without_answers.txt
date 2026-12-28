@@ -1,0 +1,10 @@
+# A script or an agent has no answers to give. init ends then, and writes nothing.
+
+!2 serenity init --interactive
+stdout '^\? Which file\? \(serenity\.json\)$'
+cmp stderr want.txt
+! exists serenity.json
+-- want.txt --
+failed: there is no answer to read
+hint: without a terminal, use the other flags and not
+      --interactive

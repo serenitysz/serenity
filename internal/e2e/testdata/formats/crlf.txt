@@ -1,0 +1,11 @@
+# The line ends of Windows are not a part of the code: not of its length, of the source or of the frame.
+
+write a.go "package a\r\n\r\nvar a = 12345\r\nvar b = 123456\r\n"
+!1 serenity check
+stderr '^> 4 │ var b = 123456$'
+!1 serenity check -f json
+stdout '"line":4,"column":14,"endColumn":15,.*"source":"var b = 123456"'
+!1 formats
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "max-line-length": { "severity": "warn", "max": 13 } } } }

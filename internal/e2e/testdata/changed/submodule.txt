@@ -1,0 +1,34 @@
+# A submodule is another repository. Its files are not a part of what the outer one changes.
+
+cd lib
+git init -qb main
+git add .
+git commit -qm one
+cd ../app
+git init -qb main
+git add .
+git commit -qm one
+git clone -q ../lib lib
+git add lib
+git commit -qm two
+cp ../b.txt lib/b.go
+cp ../b.txt b.go
+
+!1 serenity check --since HEAD -f concise
+stdout '\Ab\.go:3:1: .*\n\z'
+cd lib
+!1 serenity check --since HEAD -f concise
+stdout '\Ab\.go:3:1: .*\n\z'
+
+-- lib/a.go --
+package a
+
+func Old(a, b, c, d, e, f int) {}
+-- app/a.go --
+package a
+
+func Old(a, b, c, d, e, f int) {}
+-- b.txt --
+package a
+
+func B(a, b, c, d, e, f int) {}

@@ -1,0 +1,24 @@
+# What is not JSON is reported where it stops to be.
+
+!2 serenity check
+cmp stderr want.txt
+
+write serenity.json "{ \"linter\": {\n"
+!2 serenity check
+stderr '^config error: serenity\.json:1:14: invalid JSON: unexpected end'
+
+write serenity.json ""
+!2 serenity check
+stderr '^config error: serenity\.json:1:1: invalid JSON: unexpected end'
+
+-- serenity.json --
+{
+	"linter": {
+		"preset": "strict"
+		"rules": {}
+	}
+}
+-- want.txt --
+config error: serenity.json:4:3: invalid JSON: invalid character '"' after object key:value pair
+hint: every key and its values:
+      https://serenity-website-amber.vercel.app/docs/configuration#reference

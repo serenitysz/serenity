@@ -1,0 +1,114 @@
+# The same issues in every format: an error, a warning with an unsafe fix and an info with a safe one.
+
+!1 serenity check
+cmp stderr pretty.txt
+!1 serenity check -f concise
+cmp stdout concise.txt
+!1 serenity check -f json
+cmp stdout want.json
+!1 serenity check -f sarif
+cmp stdout want.sarif
+!1 serenity check -f github
+cmp stdout github.txt
+!1 serenity check -f markdown
+cmp stdout want.md
+
+!1 formats
+
+-- serenity.json --
+{
+  "linter": {
+    "preset": "none",
+    "rules": {
+      "max-line-length": { "severity": "error", "max": 50 },
+      "use-context-first": "warn",
+      "use-inc-dec": "info"
+    }
+  }
+}
+-- api/load.go --
+package api
+
+import "context"
+
+var calls int
+
+// Load returns the thing that has an ID, or an error.
+func Load(id int, ctx context.Context) error {
+	calls += 1
+
+	return ctx.Err()
+}
+-- pretty.txt --
+Error • max-line-length (21)
+api/load.go:7:51
+
+  6 │ 
+> 7 │ // Load returns the thing that has an ID, or an error.
+    │                                                   ^^^^
+  8 │ func Load(id int, ctx context.Context) error {
+
+Hint:
+  line has 54 characters; limit is 50
+
+──────────────────
+Warn • use-context-first (7) [unsafe fix]
+api/load.go:8:19
+
+  7 │ // Load returns the thing that has an ID, or an error.
+> 8 │ func Load(id int, ctx context.Context) error {
+    │                   ^
+  9 │     calls += 1
+
+Hint:
+  parameter "ctx" in function "Load" has type context.Context and must be the first parameter
+
+──────────────────
+Info • use-inc-dec (27) [fixable]
+api/load.go:9:2
+
+   8 │ func Load(id int, ctx context.Context) error {
+>  9 │     calls += 1
+     │     ^
+  10 │ 
+
+Hint:
+  use ++ or -- instead of += 1 or -= 1 for "calls" in function "Load"
+
+──────────────────
+fail  3 issues found (1 error, 1 warning, and 1 info
+      diagnostic)
+
+  fix      serenity check --write • 1 issue
+  unsafe   serenity check --write --unsafe • 1 more
+-- concise.txt --
+api/load.go:7:51: error max-line-length: line has 54 characters; limit is 50
+api/load.go:8:19: warn use-context-first: parameter "ctx" in function "Load" has type context.Context and must be the first parameter [unsafe fix]
+api/load.go:9:2: info use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "calls" in function "Load" [fixable]
+-- want.json --
+{"version":1,"serenity":"1.2.3","diagnostics":[
+{"rule":"max-line-length","id":21,"severity":"error","path":"api/load.go","line":7,"column":51,"endColumn":55,"message":"line has 54 characters; limit is 50","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/rules/max-line-length","source":"// Load returns the thing that has an ID, or an error."},
+{"rule":"use-context-first","id":7,"severity":"warn","path":"api/load.go","line":8,"column":19,"message":"parameter \"ctx\" in function \"Load\" has type context.Context and must be the first parameter","fix":"unsafe","docs":"https://serenity-website-amber.vercel.app/docs/rules/use-context-first","source":"func Load(id int, ctx context.Context) error {"},
+{"rule":"use-inc-dec","id":27,"severity":"info","path":"api/load.go","line":9,"column":2,"message":"use ++ or -- instead of += 1 or -= 1 for \"calls\" in function \"Load\"","fix":"safe","docs":"https://serenity-website-amber.vercel.app/docs/rules/use-inc-dec","source":"\tcalls += 1"}
+],"summary":{"total":3,"errors":1,"warnings":1,"infos":1,"fixable":1,"unsafeFixable":1,"fixed":0,"suppressed":0,"failOn":"warn","failed":true,"limitReached":false}}
+-- want.sarif --
+{"$schema":"https://json.schemastore.org/sarif-2.1.0.json","version":"2.1.0","runs":[{"originalUriBaseIds":{"%SRCROOT%":{"uri":"file://$WORK/"}},"columnKind":"utf16CodeUnits","results":[
+{"ruleId":"max-line-length","ruleIndex":0  ,"level":"error","message":{"text":"line has 54 characters; limit is 50"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"api/load.go","uriBaseId":"%SRCROOT%"},"region":{"startLine":7,"startColumn":51,"endColumn":55}}}],"properties":{"fix":"none"}},
+{"ruleId":"use-context-first","ruleIndex":1  ,"level":"warning","message":{"text":"parameter \"ctx\" in function \"Load\" has type context.Context and must be the first parameter"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"api/load.go","uriBaseId":"%SRCROOT%"},"region":{"startLine":8,"startColumn":19}}}],"properties":{"fix":"unsafe"}},
+{"ruleId":"use-inc-dec","ruleIndex":2  ,"level":"note","message":{"text":"use ++ or -- instead of += 1 or -= 1 for \"calls\" in function \"Load\""},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"api/load.go","uriBaseId":"%SRCROOT%"},"region":{"startLine":9,"startColumn":2}}}],"properties":{"fix":"safe"}}
+],"tool":{"driver":{"name":"serenity","version":"1.2.3","informationUri":"https://serenity-website-amber.vercel.app/","rules":[{"id":"max-line-length","helpUri":"https://serenity-website-amber.vercel.app/docs/rules/max-line-length","properties":{"serenityId":21}},{"id":"use-context-first","helpUri":"https://serenity-website-amber.vercel.app/docs/rules/use-context-first","properties":{"serenityId":7}},{"id":"use-inc-dec","helpUri":"https://serenity-website-amber.vercel.app/docs/rules/use-inc-dec","properties":{"serenityId":27}}]}},"invocations":[{"executionSuccessful":true}]}]}
+-- github.txt --
+::error file=api/load.go,line=7,col=51,endColumn=55,title=serenity%3A max-line-length::line has 54 characters; limit is 50
+::warning file=api/load.go,line=8,col=19,title=serenity%3A use-context-first::parameter "ctx" in function "Load" has type context.Context and must be the first parameter (fix with serenity check --write --unsafe)
+::notice file=api/load.go,line=9,col=2,title=serenity%3A use-inc-dec::use ++ or -- instead of += 1 or -= 1 for "calls" in function "Load" (fix with serenity check --write)
+-- want.md --
+### Serenity found 3 issues: 1 error, 1 warning, and 1 info diagnostic
+
+1 issue is fixable with --write and 1 issue requires --write --unsafe to apply automatic fixes
+
+| Severity | Where | Rule | Problem |
+| --- | --- | --- | --- |
+| error | api/load.go:7 | [max-line-length](https://serenity-website-amber.vercel.app/docs/rules/max-line-length) | line has 54 characters; limit is 50 |
+| warn | api/load.go:8 | [use-context-first](https://serenity-website-amber.vercel.app/docs/rules/use-context-first) | parameter "ctx" in function "Load" has type context.Context and must be the first parameter |
+| info | api/load.go:9 | [use-inc-dec](https://serenity-website-amber.vercel.app/docs/rules/use-inc-dec) | use ++ or -- instead of += 1 or -= 1 for "calls" in function "Load" |
+

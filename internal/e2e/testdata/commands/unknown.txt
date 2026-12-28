@@ -1,0 +1,42 @@
+# A command or a flag that does not exist ends with 2, and with what the user most likely meant.
+
+!2 serenity chek
+cmp stderr command.txt
+!2 serenity lint
+cmp stderr commands.txt
+!2 serenity 'my folder'
+cmp stderr path.txt
+!2 serenity --write
+cmp stderr flag_of_check.txt
+!2 serenity check --max-issue 3
+cmp stderr flag.txt
+!2 serenity check -x
+cmp stderr short_flag.txt
+!2 serenity check --threads two
+cmp stderr value.txt
+
+-- my folder/a.go --
+package a
+-- command.txt --
+failed: unknown command "chek" for serenity
+hint: did you mean serenity check?
+-- commands.txt --
+failed: unknown command "lint" for serenity
+hint: the commands are cache, check, completion, config,
+      docs, explain, init, migrate, schema, status,
+      suppressions, update
+-- path.txt --
+failed: unknown command "my folder" for serenity
+hint: did you mean serenity check "my folder"?
+-- flag_of_check.txt --
+failed: unknown flag --write
+hint: did you mean serenity check --write?
+-- flag.txt --
+failed: unknown flag --max-issue
+hint: did you mean --max-issues?
+-- short_flag.txt --
+failed: unknown flag -x
+hint: run serenity check --help
+-- value.txt --
+failed: --threads takes a whole number, not "two"
+hint: run serenity check --help

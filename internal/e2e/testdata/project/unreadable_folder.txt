@@ -1,0 +1,29 @@
+# A folder that cannot be read says so, and the rest is checked. files.exclude leaves it out for good.
+
+[windows] skip 'chmod does not take the right to read away there'
+[root] skip 'root can read every folder'
+
+chmod 000 secret
+!1 serenity check -f concise
+stdout '\Aa\.go:3:1: .*\n\z'
+cmp stderr warning.txt
+!1 serenity check -f concise --config exclude.json
+stdout '\Aa\.go:3:1: .*\n\z'
+
+!2 serenity check secret
+cmp stderr named.txt
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- secret/b.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- exclude.json --
+{ "files": { "exclude": ["secret"] } }
+-- warning.txt --
+warn  $WORK/secret  could not read the folder, so nothing in it was checked: permission denied; if that is fine, add it to files.exclude
+-- named.txt --
+failed: could not read the folder "secret": permission denied

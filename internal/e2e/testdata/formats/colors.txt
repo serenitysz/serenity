@@ -1,0 +1,58 @@
+# Colors are for terminals. FORCE_COLOR turns them on for the others, and NO_COLOR and --no-color off.
+
+!1 serenity check
+! stderr '␛'
+
+env FORCE_COLOR=1
+!1 serenity check
+cmp stderr colors.txt
+!1 serenity check -f concise
+! stdout '␛'
+!1 serenity check --no-color
+! stderr '␛'
+!2 serenity check --nope
+cmp stderr error.txt
+
+env FORCE_COLOR= NO_COLOR=1
+!1 serenity check
+! stderr '␛'
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "info", "max-params": { "severity": "error", "max": 1 } } } }
+-- a.go --
+package a
+
+func F(n, m int) {
+	n += 1
+}
+-- colors.txt --
+␛[31mError␛[0m ␛[90m•␛[0m ␛[90mmax-params␛[0m␛[90m (11)␛[0m
+␛[90ma.go␛[0m:␛[90m3:1␛[0m
+
+␛[90m ␛[0m ␛[90m2␛[0m ␛[90m│␛[0m 
+␛[31m>␛[0m ␛[90m3␛[0m ␛[90m│␛[0m func F(n, m int) {
+    ␛[90m│␛[0m ␛[31m^␛[0m
+␛[90m ␛[0m ␛[90m4␛[0m ␛[90m│␛[0m     n += 1
+
+␛[1m␛[90mHint:␛[0m
+  function "F" has 2 parameters; limit is 1
+
+␛[90m──────────────────␛[0m
+␛[34mInfo␛[0m ␛[90m•␛[0m ␛[90muse-inc-dec␛[0m␛[90m (27)␛[0m ␛[32m[fixable]␛[0m
+␛[90ma.go␛[0m:␛[90m4:2␛[0m
+
+␛[90m ␛[0m ␛[90m3␛[0m ␛[90m│␛[0m func F(n, m int) {
+␛[34m>␛[0m ␛[90m4␛[0m ␛[90m│␛[0m     n += 1
+    ␛[90m│␛[0m     ␛[34m^␛[0m
+␛[90m ␛[0m ␛[90m5␛[0m ␛[90m│␛[0m }
+
+␛[1m␛[90mHint:␛[0m
+  use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
+
+␛[90m──────────────────␛[0m
+␛[31mfail␛[0m  2 issues found (1 error and 1 info diagnostic)
+
+  ␛[90mfix      ␛[0m␛[1mserenity check --write␛[0m␛[90m • 1 issue␛[0m
+-- error.txt --
+␛[33mfailed:␛[0m unknown flag --nope
+␛[90mhint:␛[0m run serenity check --help

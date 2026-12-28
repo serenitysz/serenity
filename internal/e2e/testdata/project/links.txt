@@ -1,0 +1,23 @@
+# A link to a file is checked under its own name. One to a folder is not entered, so a loop is fine, unless it is
+# named.
+
+link linked.go other/a.txt
+link folder other
+link other/loop ..
+
+!1 serenity check -f concise
+cmp stdout want.txt
+!1 serenity check -f concise folder
+stdout '\Afolder/b\.go:3:1: .*\n\z'
+
+-- other/a.txt --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- other/b.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- want.txt --
+linked.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+other/b.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5

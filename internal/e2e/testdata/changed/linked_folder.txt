@@ -1,0 +1,23 @@
+# git and serenity mean the same files, also where a person goes into a folder through a link.
+
+git init -q
+git add project
+git commit -q -m one
+cp new.txt project/sub/new.go
+link short project/sub
+
+cd short
+!1 serenity check --since HEAD -f concise
+stdout '\Anew\.go:3:1: .*\n\z'
+git add new.go
+!1 serenity check --staged -f concise
+stdout '\Anew\.go:3:1: .*\n\z'
+
+-- project/sub/a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- new.txt --
+package a
+
+func G(a, b, c, d, e, f int) {}

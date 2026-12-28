@@ -1,0 +1,37 @@
+# serenity cache clean removes everything, or the packages of some folders.
+
+!1 serenity check -f concise
+stdout 'max-params'
+
+serenity cache clean --dry-run b
+stdout '^info  would remove 1 package \(\d+ B\)$'
+stdout '^  clean    serenity cache clean b$'
+serenity cache clean b
+stdout '^done  removed 1 package \(\d+ B\)$'
+serenity cache clean b/...
+stdout '^info  nothing cached for \$WORK/b$'
+serenity cache clean --project c -f json
+stdout '"dryRun":false,"bytes":\d+,"packages":1,"notCached":\[\]'
+serenity cache clean
+stdout '^done  removed 1 package \(\d+ B\)$'
+! exists $CACHE
+serenity cache clean
+stdout '^info  the cache is empty$'
+
+!1 serenity check -f concise
+stdout 'max-params'
+!2 serenity cache clean a.go
+cmp stderr file.txt
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- b/b.go --
+package b
+-- c/c.go --
+package c
+-- file.txt --
+failed: "a.go" is not a directory
+hint: the cache is kept by package: pass the directory of
+      the file

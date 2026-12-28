@@ -1,0 +1,16 @@
+# serenity config and serenity status find the mistakes of a config, as serenity check does.
+
+!2 serenity config
+cmp stderr want.txt
+!2 serenity status
+stdout '^  config   serenity\.json • invalid$'
+cmp stderr want.txt
+!2 serenity check
+cmp stderr want.txt
+
+-- serenity.json --
+{ "linter": { "rules": { "max-param": "error" } } }
+-- want.txt --
+config error: serenity.json:1:26: unknown rule "max-param"; did you mean "max-params"?
+hint: every key and its values:
+      https://serenity-website-amber.vercel.app/docs/configuration#reference

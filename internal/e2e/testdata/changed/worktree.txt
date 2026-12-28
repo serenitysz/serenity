@@ -1,0 +1,26 @@
+# A worktree of git has a branch and files of its own.
+
+cd main
+git init -qb main
+git add .
+git commit -qm one
+git worktree add -qb feature ../tree
+cd ../tree
+cp ../b.txt b.go
+
+!1 serenity check --since main -f concise
+cmp stdout want.txt
+cd ../main
+serenity check --since main
+stderr '^info  no changed Go files to check since main$'
+
+-- main/a.go --
+package a
+
+func Old(a, b, c, d, e, f int) {}
+-- b.txt --
+package a
+
+func B(a, b, c, d, e, f int) {}
+-- want.txt --
+b.go:3:1: warn max-params: function "B" has 6 parameters; limit is 5

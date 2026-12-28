@@ -1,0 +1,113 @@
+# Without a command, and with --help, serenity says what it can do.
+
+serenity
+cmp stdout want.txt
+serenity help
+cmp stdout want.txt
+serenity --help
+cmp stdout want.txt
+serenity check --help
+cmp stdout check.txt
+serenity help check
+cmp stdout check.txt
+-- want.txt --
+Serenity 1.2.3
+
+  An aggressive, no-noise and ultra fast Go linter.
+
+  usage    serenity <command> [flags]
+  docs     https://serenity-website-amber.vercel.app/docs/cli
+
+  Check code
+  check         Find issues, and fix them with --write
+  explain       Say what a rule does and how to set it
+  suppressions  List the comments that hide issues
+
+  Set it up
+  config        Show every setting, and where it comes from
+  init          Create a config file
+  migrate       Create a config from Revive or golangci-lint
+  schema        Print the JSON Schema of the config
+
+  This Serenity
+  cache         Show or remove the results of earlier runs
+  completion    Print a completion script for your shell
+  docs          Open the documentation in the browser
+  status        Show the version, and check the config
+  update        Install the latest version, or another one
+
+  Flags
+  --config, -c <file>  Config file (default the closest
+                       serenity.json from this folder up)
+  --no-color           Remove color from the output
+  --verbose            Print long lists of migrate in full
+  --version, -v        Print the version
+
+Run serenity <command> --help to read about one of them.
+-- check.txt --
+Serenity check
+
+  Find the issues in Go files, and fix them with --write.
+  Without a path, it checks this folder and all that is
+  below it.
+
+  The exit code is 1 when there are issues at or above
+  --fail-on, 2 after an error in the command or in the
+  config, and 3 after one inside Serenity.
+
+  usage    serenity check [path...] [flags]
+  docs     https://serenity-website-amber.vercel.app/docs/cli#check-flags
+
+  Examples
+  serenity check ./...
+  serenity check --write ./...       # and apply safe fixes
+  serenity check --changed           # what this branch adds
+  serenity check --since HEAD        # what is not committed
+  serenity check --staged            # what git has staged
+  serenity check -f json             # one JSON document
+  serenity check -f concise          # one line per issue
+  serenity check -f markdown=out.md  # a table in a file
+  serenity check -f sarif=out.sarif  # for code scanning
+
+  Flags
+  --write, -w              Apply the safe fixes
+  --unsafe, -u             With --write, apply the unsafe
+                           fixes too
+  --changed                Only the issues that this branch
+                           adds, compared with git.base or
+                           the default branch of origin
+  --since <ref>            The same, compared with a ref:
+                           another branch or a commit, such
+                           as origin/develop or HEAD
+  --staged                 Only the issues that the next
+                           commit adds: it checks what git
+                           has staged, and not the files
+  --format, -f <format>    Output format: pretty (default,
+                           stderr), concise, json, sarif,
+                           github or markdown (stdout). Add
+                           =<file> to write to a file, and
+                           repeat it for several. Without
+                           it, those of $SERENITY_FORMAT,
+                           with commas. In GitHub Actions,
+                           the default also annotates the
+                           lines and adds a table to the
+                           page of the run
+  --fail-on <severity>     Lowest severity that exits with
+                           1: error, warn, info or never
+                           (default warn, or issues.failOn)
+  --max-issues <n>         Stop after n issues, 0 for no
+                           limit (default 20, none in GitHub
+                           Actions, or issues.max)
+  --max-file-size, -m <n>  Skip files with more than n
+                           bytes, 0 for no limit (default 0,
+                           or files.maxSize)
+  --threads <n>            Use at most n threads (default
+                           one for each CPU)
+
+  Global flags
+  --config, -c <file>      Config file (default the closest
+                           serenity.json from this folder
+                           up)
+  --no-color               Remove color from the output
+  --verbose                Print long lists of migrate in
+                           full

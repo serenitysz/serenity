@@ -1,0 +1,11 @@
+# Without a config there is nothing to start from, but a linter that is named has its defaults.
+
+!2 serenity migrate
+cmp stderr want.txt
+serenity migrate revive -o -
+stdout '"no-dot-imports"'
+stderr '^done  printed a config from the defaults of Revive, with \d+ rules$'
+-- want.txt --
+failed: found no config of Revive or golangci-lint
+hint: name a file with --path, or start a new config with
+      serenity init
