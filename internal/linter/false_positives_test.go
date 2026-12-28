@@ -27,13 +27,13 @@ func countIssues(t *testing.T, cfg *rules.Config, opts Options, target string) i
 func cacheHit(t *testing.T, l *Linter, path string) bool {
 	t.Helper()
 
-	inputs, err := probePackageInputs([]string{path})
+	inputs, err := probePackageInputs(nil, []string{path})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	l.Cache.open()
-	_, _, hit := l.Cache.load(path, inputs, nil)
+	_, _, hit := l.Cache.load(path, nil, inputs, nil)
 
 	return hit
 }

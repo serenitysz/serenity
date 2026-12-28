@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 package linter
 
@@ -33,7 +33,7 @@ func TestCache_StoresStampsOnlyOfSettledFiles(t *testing.T) {
 		dec := cacheDecoder{data: l.Cache.entries[0].body}
 		dec.takeUvarint() // files
 
-		return hit, dec.takeInput().ChangeTimeUnixNano != 0
+		return hit, dec.takeInput().ChangeTime != 0
 	}
 
 	const racy, settled = 0, math.MaxInt64

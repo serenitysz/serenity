@@ -143,7 +143,12 @@ func (p *pkg) writeFixes() error {
 			continue
 		}
 
-		if now, err := readfile.Into(nil, f.path); err != nil || !bytes.Equal(now, f.fix.original) {
+		now, err := readfile.File(f.path)
+		changed := err != nil || !bytes.Equal(now, f.fix.original)
+
+		readfile.Free(now)
+
+		if changed {
 			errs = append(errs, exception.InternalError("%q changed while it was being fixed, so it stays as it is", f.path))
 			continue
 		}

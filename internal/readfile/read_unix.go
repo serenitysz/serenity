@@ -8,14 +8,14 @@ import (
 	"syscall"
 )
 
-// Into reads the file at path into buf, growing it when it is too small. It makes the system
-// calls itself: os.File also registers every file with the network poller, which takes five
-// more calls and is of no use for regular files.
-func Into(buf []byte, path string) ([]byte, error) {
+// File returns the text of the file at path. It makes the system calls itself: os.File also registers
+// every file with the network poller, which takes five more calls and is of no use for regular files.
+func File(path string) ([]byte, error) {
 	fd, err := retry(func() (int, error) { return syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC, 0) })
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
+
 	defer syscall.Close(fd)
 
 	var stat syscall.Stat_t
@@ -24,20 +24,17 @@ func Into(buf []byte, path string) ([]byte, error) {
 	}
 
 	size := int(stat.Size)
-	if cap(buf) < size || buf == nil {
-		buf = make([]byte, 0, size)
-	}
-
-	buf = buf[:0]
+	text := buffer(size)
 
 	// Files that do not tell their size, such as those in /proc, say 0: read them to the end.
-	for size == 0 || len(buf) < size {
-		if len(buf) == cap(buf) {
-			buf = append(buf, 0)[:len(buf)]
+	for size == 0 || len(text) < size {
+		if len(text) == cap(text) {
+			text = append(text, 0)[:len(text)]
 		}
 
-		n, err := retry(func() (int, error) { return syscall.Read(fd, buf[len(buf):cap(buf)]) })
+		n, err := retry(func() (int, error) { return syscall.Read(fd, text[len(text):cap(text)]) })
 		if err != nil {
+			Free(text)
 			return nil, &os.PathError{Op: "read", Path: path, Err: err}
 		}
 
@@ -45,10 +42,10 @@ func Into(buf []byte, path string) ([]byte, error) {
 			break
 		}
 
-		buf = buf[:len(buf)+n]
+		text = text[:len(text)+n]
 	}
 
-	return buf, nil
+	return text, nil
 }
 
 func retry(call func() (int, error)) (int, error) {

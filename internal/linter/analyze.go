@@ -9,8 +9,13 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// issueBuffers holds the lists that the files collect their issues in.
-var issueBuffers = sync.Pool{New: func() any { return new([]rules.Issue) }}
+// scratch is memory that linting a file takes, and the next one takes again.
+type scratch struct {
+	issues []rules.Issue
+	stack  [nestingHint]ast.Node
+}
+
+var scratches = sync.Pool{New: func() any { return new(scratch) }}
 
 // lintFile lints file i of p, unless the output no longer needs it.
 func (l *Linter) lintFile(p *pkg, i int) {
@@ -48,11 +53,10 @@ func (f *file) fail(p *pkg, err error) {
 // lintTree runs the rules on the syntax tree of file i, without keeping any of it.
 func (l *Linter) lintTree(p *pkg, i int, fset *token.FileSet, tree *ast.File) {
 	f := p.files[i]
-	buffer := issueBuffers.Get().(*[]rules.Issue)
-	issues := (*buffer)[:0]
+	mem := scratches.Get().(*scratch)
+	mem.issues = mem.issues[:0]
 
 	f.linted = true
-	f.lines = fset.File(tree.Package).Lines()
 	f.suppressions = rules.ParseSuppressions(tree, fset, f.src)
 	f.fixesNothing = l.lintGenerated && ast.IsGenerated(tree)
 
@@ -62,7 +66,8 @@ func (l *Linter) lintTree(p *pkg, i int, fset *token.FileSet, tree *ast.File) {
 		Src:          f.src,
 		Declaring:    l.declaring(p, i, tree),
 		Fset:         fset,
-		Issues:       &issues,
+		Issues:       &mem.issues,
+		Stack:        mem.stack[:0],
 		Suppressions: f.suppressions,
 		FixFlags:     active.fixFlags,
 	}
@@ -82,22 +87,28 @@ func (l *Linter) lintTree(p *pkg, i int, fset *token.FileSet, tree *ast.File) {
 
 	l.runFile(&runner, tree, active)
 
-	f.found, f.waiting = nil, withIssue(waiting, issues)
+	long := len(mem.issues) > issuesPerPart
+
+	f.found, f.waiting = nil, withIssue(waiting, mem.issues)
 	if len(f.waiting) > 0 {
 		f.depends = true
-		f.found = slices.Clone(issues)
+		f.found = slices.Clone(mem.issues)
 	} else {
-		f.settle(issues)
+		f.settle(mem.issues, long)
 		p.first.add(f.path, len(f.issues))
 	}
 
-	*buffer = issues
-	issueBuffers.Put(buffer)
+	if long {
+		mem.issues = nil // few files have so many, and the pool would keep the memory for the others
+	}
+
+	clear(mem.stack[:]) // it holds the tree
+	scratches.Put(mem)
 }
 
-// settle sets the issues of the file from those that the rules found. It keeps no reference to
-// found.
-func (f *file) settle(found []rules.Issue) {
+// settle sets the issues of the file from those that the rules found. The file has a copy, unless nobody
+// else needs found: then it is for the file to keep.
+func (f *file) settle(found []rules.Issue, keep bool) {
 	rules.SortByPosition(found)
 
 	f.suppressed = 0
@@ -112,7 +123,9 @@ func (f *file) settle(found []rules.Issue) {
 		withholdFixes(found)
 	}
 
-	f.issues = append(make([]rules.Issue, 0, len(found)), found...)
+	if f.issues = found; !keep {
+		f.issues = append(make([]rules.Issue, 0, len(found)), found...)
+	}
 }
 
 // keepDecls keeps what excerpt needs to find a declaration again.
@@ -137,25 +150,11 @@ func withholdFixes(issues []rules.Issue) {
 	}
 }
 
-func functionContextForDecl(fn *ast.FuncDecl) *rules.FunctionContext {
-	name := "anonymous"
-
-	if fn.Name != nil && fn.Name.Name != "" {
-		name = fn.Name.Name
-	}
-
-	return &rules.FunctionContext{
+func functionContext(name string, fn *ast.FuncType) rules.FunctionContext {
+	return rules.FunctionContext{
 		Name:             name,
-		HasNamedResults:  hasNamedResults(fn.Type),
-		ReturnsOnlyError: returnsOnlyError(fn.Type),
-	}
-}
-
-func functionContextForLit(fn *ast.FuncLit) *rules.FunctionContext {
-	return &rules.FunctionContext{
-		Name:             "anonymous",
-		HasNamedResults:  hasNamedResults(fn.Type),
-		ReturnsOnlyError: returnsOnlyError(fn.Type),
+		HasNamedResults:  hasNamedResults(fn),
+		ReturnsOnlyError: returnsOnlyError(fn),
 	}
 }
 

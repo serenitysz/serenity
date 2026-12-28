@@ -19,7 +19,7 @@ type ruleVisit struct {
 	node       ast.Node
 	parent     ast.Node
 	stack      []ast.Node
-	fn         *rules.FunctionContext
+	fn         rules.FunctionContext
 	loopDepth  int
 	constDepth int
 }
@@ -58,10 +58,6 @@ func (f *ruleFixture) run() int {
 		v := &f.visits[i]
 		f.runner.Parent, f.runner.Stack, f.runner.CurrentFunc = v.parent, v.stack, v.fn
 		f.runner.LoopDepth, f.runner.ConstDepth = v.loopDepth, v.constDepth
-
-		if v.fn != nil {
-			v.fn.Memo = nil
-		}
 
 		f.rule.Run(&f.runner, v.node)
 	}

@@ -29,8 +29,7 @@ func (r *NoUnwrappedErrorsRule) Targets() []ast.Node {
 // value is known not to be nil, directly inside `if err != nil { ... }`, since
 // fmt.Errorf("%w", nil) is not nil.
 func (r *NoUnwrappedErrorsRule) Run(runner *rules.Runner, node ast.Node) {
-	fn := runner.CurrentFunc
-	if fn == nil || !fn.ReturnsOnlyError {
+	if !runner.CurrentFunc.ReturnsOnlyError {
 		return
 	}
 
@@ -189,7 +188,7 @@ func fmtReference(runner *rules.Runner) reference {
 		return referTo(runner, "fmt", "fmt")
 	})
 
-	if fn := runner.CurrentFunc; inFile.ok && fn != nil && rules.Remember(&fn.Memo, "fmt-declared", func() bool {
+	if inFile.ok && rules.Remember(&runner.CurrentFunc.Memo, "fmt-declared", func() bool {
 		return declaresInFunc(enclosingFuncNode(runner), "fmt")
 	}) {
 		return reference{}

@@ -85,9 +85,10 @@ func (s *wordSet) add(found []string, src []byte) []string {
 		end++
 	}
 
-	if word := string(src[:end]); slices.Contains(s.words, word) && !slices.Contains(found, word) {
-		found = append(found, word)
+	i := slices.IndexFunc(s.words, func(word string) bool { return word == string(src[:end]) })
+	if i < 0 || slices.Contains(found, s.words[i]) {
+		return found
 	}
 
-	return found
+	return append(found, s.words[i])
 }

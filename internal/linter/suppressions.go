@@ -60,18 +60,18 @@ func (l *Linter) FilesWith(targets []string, texts ...string) (Sources, error) {
 	workers := max(l.Workers, 1)
 	r := l.newRun(workers, 0)
 
+	words := make([][]byte, len(texts))
+	for i, text := range texts {
+		words[i] = []byte(text)
+	}
+
 	for range workers {
 		go func() {
-			var buf []byte
-
 			for job := range r.jobs {
 				job.sources = make(Sources, len(job.files))
 
 				for i, path := range job.files {
-					var found bool
-					if buf, found = l.readWith(texts, path, buf); found {
-						job.sources[i], buf = Source{Path: path, Data: buf}, nil
-					}
+					job.sources[i] = Source{Path: path, Data: l.readWith(words, path)}
 				}
 
 				close(job.done)
@@ -101,20 +101,23 @@ func (l *Linter) FilesWith(targets []string, texts ...string) (Sources, error) {
 	return all, nil
 }
 
-// readWith reads a file that Run would lint, in the memory of buf, and reports whether it has one of
-// the texts.
-func (l *Linter) readWith(texts []string, path string, buf []byte) ([]byte, bool) {
+// readWith returns the text of a file that Run would lint, or nil when it has none of texts.
+func (l *Linter) readWith(texts [][]byte, path string) []byte {
 	if l.skipsFile(path) {
-		return buf, false
+		return nil
 	}
 
-	src, err := readfile.Into(buf[:0], path)
+	src, err := readfile.File(path)
 	if err != nil {
 		render.Warnf("%s  %s", path, exception.Message(err))
-		return buf, false
+		return nil
 	}
 
-	found := slices.ContainsFunc(texts, func(text string) bool { return bytes.Contains(src, []byte(text)) })
+	found := slices.ContainsFunc(texts, func(text []byte) bool { return bytes.Contains(src, text) })
+	if !found || !l.lintGenerated && isGenerated(src) {
+		readfile.Free(src)
+		return nil
+	}
 
-	return src, found && (l.lintGenerated || !isGenerated(src))
+	return src
 }

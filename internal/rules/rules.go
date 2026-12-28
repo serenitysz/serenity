@@ -7,6 +7,9 @@ import (
 	"slices"
 )
 
+// fewIssues is the room of a new list of issues: most files have fewer.
+const fewIssues = 32
+
 type Runner struct {
 	File *ast.File
 	// Src is the text File was parsed from.
@@ -24,7 +27,7 @@ type Runner struct {
 	tokenFile       *token.File
 	lines           []int // of tokenFile, set by locate
 	line            int   // the index in lines that locate found last
-	CurrentFunc     *FunctionContext
+	CurrentFunc     FunctionContext
 	Parent          ast.Node
 	// Stack holds the nodes from the file down to the node being visited, which is last.
 	Stack     []ast.Node
@@ -57,8 +60,9 @@ func (r *Runner) Lines(node ast.Node) int {
 	return file.PositionFor(node.End(), false).Line - file.PositionFor(node.Pos(), false).Line + 1
 }
 
+// FunctionContext is about the function that has the node being visited.
 type FunctionContext struct {
-	Name            string
+	Name            string // "" outside of any
 	HasNamedResults bool
 	// ReturnsOnlyError is true when the function has exactly one result, of type error.
 	ReturnsOnlyError bool
@@ -179,6 +183,12 @@ func (r *Runner) Report(pos token.Pos, issue Issue) bool {
 
 	if path, line, column := r.locate(pos); line > 0 {
 		issue.Path, issue.Line, issue.Column = path, uint32(line), uint32(column)
+	}
+
+	// A long list doubles. With a quarter more each time, as append does, it would take five times its size
+	// in all. Grow gives what it is asked for only when that is more than double.
+	if n := len(*r.Issues); n == cap(*r.Issues) {
+		*r.Issues = slices.Grow(*r.Issues, n+fewIssues)
 	}
 
 	*r.Issues = append(*r.Issues, issue)

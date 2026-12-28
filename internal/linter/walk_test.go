@@ -56,9 +56,9 @@ func inspectVisits(file *ast.File) []ruleVisit {
 		for _, above := range stack {
 			switch a := above.(type) {
 			case *ast.FuncDecl:
-				v.fn, v.loopDepth = functionContextForDecl(a), 0
+				v.fn, v.loopDepth = functionContext(a.Name.Name, a.Type), 0
 			case *ast.FuncLit:
-				v.fn, v.loopDepth = functionContextForLit(a), 0
+				v.fn, v.loopDepth = functionContext("anonymous", a.Type), 0
 			case *ast.ForStmt, *ast.RangeStmt:
 				v.loopDepth++
 			case *ast.GenDecl:
@@ -128,37 +128,9 @@ func TestWalkMatchesInspect(t *testing.T) {
 	}
 }
 
-// TestSourcesHaveEveryLine compares the lines handed to the output with those of the file.
-func TestSourcesHaveEveryLine(t *testing.T) {
-	for name, src := range map[string]string{
-		"final newline":    "package a\n\nvar x = 1\n",
-		"no final newline": "package a\n\nvar x = 1",
-		"blank end":        "package a\n\n\n",
-		"windows":          "package a\r\n\r\nvar x = `a\r\nb`\r\n",
-		"byte order mark":  "\ufeffpackage a\n// é\n",
-		"line directive":   "package a\n//line other.go:90\nvar x = 1\n/*\n\n*/\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			l := New(magicNumbersConfig(false), Options{})
-
-			p := packageOf([]string{"a.go"}, [][]byte{[]byte(src)})
-			lintAll(t, l, p)
-
-			want := []int{0}
-			for i := range src {
-				if src[i] == '\n' && i+1 < len(src) {
-					want = append(want, i+1)
-				}
-			}
-
-			if got := p.files[0].lines; !slices.Equal(got, want) {
-				t.Fatalf("got %v, want lines %v", got, want)
-			}
-
-			sources := Sources{{Path: "a.go"}, {Path: "c.go"}}
-			if got := sources.Find("c.go"); got != &sources[1] || sources.Find("b.go") != nil {
-				t.Fatal("found a file that is not there")
-			}
-		})
+func TestFindSource(t *testing.T) {
+	sources := Sources{{Path: "a.go"}, {Path: "c.go"}}
+	if got := sources.Find("c.go"); got != &sources[1] || sources.Find("b.go") != nil {
+		t.Fatal("found a file that is not there")
 	}
 }

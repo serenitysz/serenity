@@ -58,3 +58,13 @@ func lintAll(tb testing.TB, l *Linter, p *pkg) (issues []rules.Issue) {
 
 	return issues
 }
+
+// loadInputs returns the files at paths as the cache knows them, with their texts.
+func loadInputs(paths []string) ([]packageInput, error) {
+	inputs, err := probePackageInputs(nil, paths)
+	if err != nil {
+		return nil, err
+	}
+
+	return inputs, loadPackageSources(inputs)
+}
