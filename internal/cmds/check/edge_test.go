@@ -48,7 +48,7 @@ func runCheck(t *testing.T, dir string, opts *Options, args ...string) (stdout, 
 	chdir(t, dir)
 
 	cmd := &cobra.Command{}
-	cmd.Flags().Int("max-issues", 0, "")
+	cmd.Flags().Uint16("max-issues", 0, "")
 
 	return runCommand(t, cmd, opts, args...)
 }
@@ -173,7 +173,7 @@ func TestLimitReachedFollowsTheEffectiveLimit(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "a.go"), "package sample\n\nfunc F() int {\n\tn := 0\n\tn += 1\n\tn += 1\n\treturn n\n}\n")
 
 	cmd := &cobra.Command{}
-	cmd.Flags().Int("max-issues", 0, "")
+	cmd.Flags().Uint16("max-issues", 0, "")
 	_ = cmd.Flags().Set("max-issues", "1")
 
 	chdir(t, dir)

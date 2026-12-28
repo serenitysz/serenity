@@ -3,7 +3,7 @@ package check
 type Options struct {
 	Write       bool
 	Unsafe      bool
-	MaxFileSize int64
+	MaxFileSize uint64
 	ConfigPath  string
 	FailOn      string
 	Formats     []string

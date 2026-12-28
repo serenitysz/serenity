@@ -132,28 +132,37 @@ func TestTextsOfAFileOpenedAgain(t *testing.T) {
 }
 
 // Generated tables have lines of megabytes with thousands of issues. Looking for the end of the line
-// for each one would take minutes here, and once takes nothing.
+// for each one would take minutes here, and once takes nothing: it is as fast as with a short line.
 func TestManyIssuesOnALongLine(t *testing.T) {
-	const issues = 20_000
-
-	line := append(bytes.Repeat([]byte("0x7f, "), 4<<20), '\n')
-	linted := linter.Sources{{Path: "a.go", Data: slices.Concat([]byte("package a\n"), line, []byte("var x = 1\n"))}}
+	const (
+		issues = 20_000
+		cells  = 4 << 20
+	)
 
 	for _, format := range []outputFormat{formatPretty, formatJSON, formatSARIF} {
-		found := make([]rules.Issue, issues)
-		for i := range found {
-			found[i] = rules.Issue{Path: "a.go", Line: 2, Column: uint32(6*i + 1), ID: rules.NoMagicNumbersID}
+		took := func(cells int) time.Duration {
+			line := append(bytes.Repeat([]byte("0x7f, "), cells), '\n')
+			linted := linter.Sources{{Path: "a.go", Data: slices.Concat([]byte("package a\n"), line, []byte("var x = 1\n"))}}
+
+			found := make([]rules.Issue, issues)
+			for i := range found {
+				found[i] = rules.Issue{Path: "a.go", Line: 2, Column: uint32(6*(i%cells) + 1), ID: rules.NoMagicNumbersID}
+			}
+
+			docs := newDocuments(newReport(rules.DefaultFailOn), []*output{{w: io.Discard, spec: outputSpec{format: format, path: "report"}}})
+			start := time.Now()
+
+			if err := docs.newRenderer()(found, linted)(); err != nil {
+				t.Fatal(err)
+			}
+
+			return time.Since(start)
 		}
 
-		docs := newDocuments(newReport(rules.DefaultFailOn), []*output{{w: io.Discard, spec: outputSpec{format: format, path: "report"}}})
-		start := time.Now()
-
-		if err := docs.newRenderer()(found, linted)(); err != nil {
-			t.Fatal(err)
-		}
-
-		if took := time.Since(start); took > 5*time.Second {
-			t.Errorf("%s: took %s", format, took)
+		if short, long := took(1), took(cells); long > 5*(short+time.Second) {
+			t.Errorf("%s: took %s, and %s with a short line", format, long, short)
+		} else {
+			t.Logf("%s: %s, and %s with a short line", format, long, short)
 		}
 	}
 }

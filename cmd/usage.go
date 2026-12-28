@@ -123,7 +123,9 @@ func flagNames(cmd *cobra.Command) []string {
 // valueOf describes the values a flag takes.
 func valueOf(flag *pflag.Flag) string {
 	switch flag.Value.Type() {
-	case "int", "int64", "uint16":
+	case "uint16":
+		return "a whole number from 0 to 65535"
+	case "uint64":
 		return "a whole number"
 	case "bool":
 		return "true or false"
