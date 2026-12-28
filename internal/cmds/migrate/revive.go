@@ -424,7 +424,8 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 		set.Pattern = text(argument(args, 0))
 	case "file-header":
 		// It looks for the pattern in the comment without its marks and line ends.
-		set.Pattern = startOfText.ReplaceAllString(text(argument(args, 0)), `${1}^(//|/\*)`)
+		start := regexp.MustCompile(`^(\(\?\w+\))?\^`) // after the flags
+		set.Pattern = start.ReplaceAllString(text(argument(args, 0)), `${1}^(//|/\*)`)
 		p.note(it.from, "the pattern also sees the // and the line ends here, so one for several lines must have them")
 	}
 
@@ -517,9 +518,6 @@ func packageNaming(it *item, options map[string]any) bool {
 
 	return is("checkextrabadname") || !is("skipdefaultbadnamecheck") || !is("skiptoplevelcheck") || len(more) > 0
 }
-
-// startOfText matches the ^ that a pattern starts with, after its flags.
-var startOfText = regexp.MustCompile(`^(\(\?\w+\))?\^`)
 
 // documented sets the kinds of names that the rules about comments look at. The options of exported add
 // some kinds or leave them out, and one is about another rule here.
