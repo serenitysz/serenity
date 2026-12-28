@@ -66,8 +66,7 @@ func prepare(dir string) error {
 		args = append(args, "-race")
 	}
 
-	// GOCOVERDIR=<folder> go test ./internal/e2e tells which code no test here reaches: see go tool covdata.
-	if os.Getenv("GOCOVERDIR") != "" {
+	if coverage() != "" {
 		args = append(args, "-cover", "-coverpkg="+module+"/...")
 	}
 
@@ -87,6 +86,18 @@ func prepare(dir string) error {
 	}
 
 	return errors.Join(os.Mkdir(tools, 0o755), os.Symlink(git, filepath.Join(tools, "git")))
+}
+
+// coverage is where each run of serenity writes which code it reaches, or "" when nobody asked for it.
+// GOCOVERDIR=<folder> go test ./internal/e2e tells what no test here reaches: see go tool covdata. go test -cover
+// sets the variable too, but does not read what serenity writes there. And of those that start in the same
+// moment one can fail, as Go gives both files the same name.
+func coverage() string {
+	if testing.CoverMode() != "" {
+		return ""
+	}
+
+	return os.Getenv("GOCOVERDIR")
 }
 
 func exe() string {
