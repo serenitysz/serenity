@@ -535,7 +535,7 @@ func appendJSONChar(buf []byte, s string) (out []byte, rest string) {
 // order of their first one, which gives a rule its index: only the writer knows it, so results
 // leave room for it.
 func sarifFormat(r *report) format {
-	index := make([]int, len(ruleOutputs)+1) // of each slot, counted from 1; 0 has not reported
+	index := make([]int, rules.RuleIDLimit()+1) // of each slot, counted from 1; 0 has not reported
 	ids := make([]uint16, 0, typicalReportedRules)
 
 	return format{
@@ -588,7 +588,7 @@ func appendSARIFRules(buf []byte, ids []uint16) []byte {
 			buf = append(buf, ',')
 		}
 
-		rule := sarifRule(id)
+		rule := ruleOut(id)
 
 		buf = append(buf, `{"id":`...)
 		buf = append(buf, rule.jsonName...)
@@ -618,11 +618,11 @@ func (s *sarifResults) appendResult(c *chunk, issue *rules.Issue) {
 		s.uri = appendSARIFArtifact(s.uri[:0], s.paths.of(issue.Path), issue.Path)
 	}
 
-	slot := min(int(issue.ID), len(ruleOutputs))
+	slot := min(int(issue.ID), rules.RuleIDLimit()) // the last one is for ids that no rule has
 	start, end := issueSpan(issue)
 
 	buf := append(c.buf, ",\n"+`{"ruleId":`...)
-	buf = append(buf, sarifRule(uint16(slot)).jsonName...)
+	buf = append(buf, ruleOut(uint16(slot)).jsonName...)
 	buf = append(buf, `,"ruleIndex":`...)
 	buf = append(buf, "   "[:ruleIndexWidth]...)
 	c.ruleRefs = append(c.ruleRefs, ruleRef{end: len(buf), slot: uint16(slot)})
@@ -648,15 +648,6 @@ func (s *sarifResults) appendResult(c *chunk, issue *rules.Issue) {
 	buf = append(buf, fixState(issue)...)
 
 	c.buf = append(buf, `"}}`...)
-}
-
-// sarifRule returns the rule for a SARIF slot; the slot past the table holds unknown ids.
-func sarifRule(slot uint16) *ruleOutput {
-	if int(slot) >= len(ruleOutputs) {
-		return &unknownRule
-	}
-
-	return &ruleOutputs[slot]
 }
 
 // writeSARIFError writes a SARIF log with no results whose invocation reports err.

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"github.com/serenitysz/serenity/internal/changes"
@@ -210,7 +211,7 @@ func newRuleOutput(name string) ruleOutput {
 
 var unknownRule = newRuleOutput("unknown-rule")
 
-var ruleOutputs = func() []ruleOutput {
+var ruleOutputs = sync.OnceValue(func() []ruleOutput {
 	table := make([]ruleOutput, rules.RuleIDLimit())
 
 	for id := range table {
@@ -222,11 +223,11 @@ var ruleOutputs = func() []ruleOutput {
 	}
 
 	return table
-}()
+})
 
 func ruleOut(id uint16) *ruleOutput {
-	if int(id) < len(ruleOutputs) {
-		return &ruleOutputs[id]
+	if outputs := ruleOutputs(); int(id) < len(outputs) {
+		return &outputs[id]
 	}
 
 	return &unknownRule

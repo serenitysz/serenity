@@ -409,7 +409,8 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 		set.Pattern = text(argument(args, 0))
 	case "file-header":
 		// It looks for the pattern in the comment without its marks and line ends.
-		set.Pattern = startOfText.ReplaceAllString(text(argument(args, 0)), `${1}^(//|/\*)`)
+		start := regexp.MustCompile(`^(\(\?\w+\))?\^`) // after the flags
+		set.Pattern = start.ReplaceAllString(text(argument(args, 0)), `${1}^(//|/\*)`)
 		p.note(it.from, "the pattern also sees the // and the line ends here, so one for several lines must have them")
 	case "flag-parameter":
 		p.note(it.from, "there any condition on a bool parameter counts, and here only one that chooses between two bodies")
@@ -512,9 +513,6 @@ func packageNaming(it *item, options map[string]any) bool {
 
 	return is("checkextrabadname") || !is("skipdefaultbadnamecheck") || !is("skiptoplevelcheck") || it.set.Words != nil
 }
-
-// startOfText matches the ^ that a pattern starts with, after its flags.
-var startOfText = regexp.MustCompile(`^(\(\?\w+\))?\^`)
 
 // setStyle sets the style that a rule of Revive asks for, and returns false for "any". One of them can have
 // a style for parameters and another one for results.

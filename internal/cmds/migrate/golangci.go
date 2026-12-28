@@ -561,9 +561,6 @@ func (p *plan) goheader(c *golangciConfig) {
 	})
 }
 
-// valueOfHeader matches a value in a template of goheader, such as {{ YEAR }}, also after regexp.QuoteMeta.
-var valueOfHeader = regexp.MustCompile(`\\?\{\\?\{\s*([\w-]+)\s*\\?\}\\?\}`)
-
 // headerPattern returns the pattern for a template of goheader, which is the text of a header without the marks
 // of a comment.
 func (p *plan) headerPattern(from string, s *golangciSettings) string {
@@ -578,12 +575,14 @@ func (p *plan) headerPattern(from string, s *golangciSettings) string {
 		values[strings.ToLower(name)] = regexp.QuoteMeta(value)
 	}
 
+	// Such as {{ YEAR }}, also after regexp.QuoteMeta.
+	inTemplate := regexp.MustCompile(`\\?\{\\?\{\s*([\w-]+)\s*\\?\}\\?\}`)
 	text := regexp.QuoteMeta(strings.TrimSpace(s.Goheader.Template))
 	pattern := `^(//|/\*)? ?` + strings.ReplaceAll(text, "\n", `\n(// ?)?`)
 
 	for range values { // a value can have others
-		pattern = valueOfHeader.ReplaceAllStringFunc(pattern, func(name string) string {
-			value := values[strings.ToLower(valueOfHeader.FindStringSubmatch(name)[1])]
+		pattern = inTemplate.ReplaceAllStringFunc(pattern, func(name string) string {
+			value := values[strings.ToLower(inTemplate.FindStringSubmatch(name)[1])]
 			if value == year || value == years {
 				p.note(from, "any year is fine here, and not only the current one")
 			}
