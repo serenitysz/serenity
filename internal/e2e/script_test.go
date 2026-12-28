@@ -151,7 +151,7 @@ func newScript(t *testing.T) *script {
 		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=maintenance.auto", "GIT_CONFIG_VALUE_0=false",
 	}
 
-	if dir := os.Getenv("GOCOVERDIR"); dir != "" {
+	if dir := coverage(); dir != "" {
 		s.env = append(s.env, "GOCOVERDIR="+dir)
 	}
 
