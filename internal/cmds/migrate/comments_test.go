@@ -607,6 +607,8 @@ warn  1 difference
   mnd  it only looks at numbers in some places, and this
        rule anywhere
 
+info  nothing else is on in .golangci.yml, so it can go
+
 `
 	)
 

@@ -12,6 +12,8 @@ func TestReviveRules_Flow(t *testing.T) {
 	const (
 		jump       = "its allow-jump counts statements and max counts lines"
 		confidence = "Revive only shows it with a confidence of 0.3 or less"
+		noDefault  = "a switch with a single case, or whose cases all leave, needs no default here"
+		last       = "the last of several checks in a row is fine here"
 	)
 
 	for _, tt := range []struct {
@@ -23,16 +25,16 @@ func TestReviveRules_Flow(t *testing.T) {
 		{"[rule.early-return]\narguments = [\"preserve-scope\"]", `{"use-early-return":{"severity":"warn","keepScope":true}}`, ""},
 		{"[rule.early-return]\narguments = [\"allowJump\", \"preserveScope\"]", `{"use-early-return":{"severity":"warn","max":2,"keepScope":true}}`, jump},
 		{"[rule.superfluous-else]\narguments = [\"allow-jump\"]", `{"no-superfluous-else":"warn"}`, ""},
-		{`[rule.if-return]`, `{"no-redundant-if-return":"warn"}`, ""},
+		{`[rule.if-return]`, `{"no-redundant-if-return":"warn"}`, last},
 		{`[rule.unnecessary-if]`, `{"no-redundant-bool-if":"warn"}`, ""},
 		{`[rule.unnecessary-stmt]`, `{"no-single-case-switch":"warn","no-useless-break":"warn","no-useless-return":"warn"}`, ""},
 		{`[rule.useless-break]`, `{"no-useless-break":"warn"}`, ""},
 		{`[rule.useless-fallthrough]`, `{"no-useless-fallthrough":"warn"}`, ""},
 		{`[rule.optimize-operands-order]`, `{"use-cheap-operand-first":"warn"}`, confidence},
 		{"confidence = 0.3\n[rule.optimize-operands-order]", `{"use-cheap-operand-first":"warn"}`, ""},
-		{`[rule.enforce-switch-style]`, `{"use-default-last":"warn","use-switch-default":"warn"}`, ""},
+		{`[rule.enforce-switch-style]`, `{"use-default-last":"warn","use-switch-default":"warn"}`, noDefault},
 		{"[rule.enforce-switch-style]\narguments = [\"allow-no-default\"]", `{"use-default-last":"warn"}`, ""},
-		{"[rule.enforce-switch-style]\narguments = [\"allowDefaultNotLast\"]", `{"use-switch-default":"warn"}`, ""},
+		{"[rule.enforce-switch-style]\narguments = [\"allowDefaultNotLast\"]", `{"use-switch-default":"warn"}`, noDefault},
 		{"[rule.enforce-switch-style]\narguments = [\"allowDefaultNotLast\", \"allowNoDefault\"]", "", ""},
 	} {
 		content := tt.rule + "\n"

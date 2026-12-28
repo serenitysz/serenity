@@ -120,6 +120,9 @@ func position(err error) string {
 	}
 }
 
+// unread is what a note is about when a value of the config says nothing that can be used.
+const unread = "config"
+
 // decode puts a part of a config into v by its keys. A value of another type than the one that v has
 // stays out.
 func (p *plan) decode(part map[string]any, v any) error {
@@ -131,7 +134,7 @@ func (p *plan) decode(part map[string]any, v any) error {
 	var wrong *json.UnmarshalTypeError
 	if errors.As(err, &wrong) {
 		// Before Go 1.27, a field without a tag has the name that it has in v.
-		p.note("config", "%s has the wrong type (%s), left out", strings.ToLower(wrong.Field), wrong.Value)
+		p.note(unread, "%s has the wrong type (%s), left out", strings.ToLower(wrong.Field), wrong.Value)
 
 		return nil
 	}

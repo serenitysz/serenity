@@ -367,7 +367,7 @@ func (r *report) printRest(s render.Screen) {
 	switch {
 	case len(similar)+len(names) > 0:
 		fmt.Fprintln(s)
-	case len(r.Differences) == 0 && r.From != "":
+	case r.From != "" && !slices.ContainsFunc(r.Differences, func(n note) bool { return n.About == unread }):
 		s.Info("nothing else is on in %s, so it can go\n", r.From)
 	}
 }
