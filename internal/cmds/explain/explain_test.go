@@ -38,6 +38,7 @@ func TestRunPretty(t *testing.T) {
            strict • error • max 4
   fix      none
   max      The most parameters that a function can have.
+  same as  revive argument-limit
   docs     ` + site + `rules/max-params
 
 To set it, in linter.rules of serenity.json:
@@ -59,6 +60,7 @@ To ignore it, above the code or on its line:
            unsafe • --write --unsafe
   unsafe   outside the standard library, a package can have
            another name than its path
+  same as  revive redundant-import-alias
   docs     ` + site + `rules/no-redundant-import-alias
 
 To set it, in linter.rules of serenity.json:
@@ -84,6 +86,21 @@ To ignore it, above the code or on its line:
 
 	if got := run(t, "pretty", "parse-error", "max-params"); !strings.Contains(got, "output#special\n\nSerenity max-params\n") {
 		t.Errorf("two rules: got\n%s", got)
+	}
+}
+
+// The name that a rule has in another linter is that of the one here that takes its place.
+func TestRunTakesOtherNames(t *testing.T) {
+	for name, want := range map[string]string{
+		"argument-limit":        "max-params",
+		"revive argument-limit": "max-params",
+		"LLL":                   "max-line-length",
+		"s1002":                 "no-bool-literal-compare",
+		"wrapcheck":             "no-unwrapped-errors",
+	} {
+		if got := run(t, "json", name); got != run(t, "json", want) {
+			t.Errorf("%s: got %s", name, got)
+		}
 	}
 }
 

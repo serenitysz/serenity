@@ -1,5 +1,10 @@
 package rules
 
+import (
+	"slices"
+	"strings"
+)
+
 // RuleMetadata is what is known of a rule without running it.
 type RuleMetadata struct {
 	Name string
@@ -18,6 +23,9 @@ type RuleMetadata struct {
 	// Setting is the key of RuleConfig that only some rules have, or "", and Option describes it.
 	Setting string
 	Option  string
+	// Same has the rules of other linters that find the same, and Similar those that look for
+	// something close to it.
+	Same, Similar []string
 }
 
 // Takes reports whether the config of the rule can have a key.
@@ -48,6 +56,7 @@ var registry = [...]RuleMetadata{
 		Summary:  "Start error messages in lower case and end them without punctuation, to read well inside longer ones.",
 		Template: "error message should start with a lowercase letter and should not end with punctuation",
 		Fixes:    IssueFixableFlag,
+		Same:     []string{"revive error-strings", "staticcheck ST1005"},
 	},
 	NoUnwrappedErrorsID: {
 		Name:     "no-unwrapped-errors",
@@ -56,6 +65,7 @@ var registry = [...]RuleMetadata{
 		Template: "error should be wrapped before it is returned",
 		Fixes:    IssueUnsafeFixableFlag,
 		Unsafe:   "a wrapped error is no longer equal to the original, only errors.Is and errors.As find it",
+		Similar:  []string{"wrapcheck"},
 	},
 
 	NoDotImportsID: {
@@ -65,6 +75,7 @@ var registry = [...]RuleMetadata{
 		Template:    "dot import is not allowed",
 		Recommended: true,
 		Defaults:    RuleConfig{Severity: "error"},
+		Same:        []string{"revive dot-imports", "staticcheck ST1001"},
 	},
 	NoRestrictedImportsID: {
 		Name:     "no-restricted-imports",
@@ -74,6 +85,7 @@ var registry = [...]RuleMetadata{
 		Setting:  "packages",
 		Option: "The import paths to block: a list, or an object that says what to use instead of each. " +
 			"log is only that package, and log/... also has those below it.",
+		Same: []string{"revive imports-blocklist", "depguard", "gomodguard", "gomodguard_v2"},
 	},
 	NoRedundantImportAliasID: {
 		Name:     "no-redundant-import-alias",
@@ -82,6 +94,7 @@ var registry = [...]RuleMetadata{
 		Template: "import alias is redundant",
 		Fixes:    IssueFixableFlag | IssueUnsafeFixableFlag,
 		Unsafe:   "outside the standard library, a package can have another name than its path",
+		Same:     []string{"revive redundant-import-alias"},
 	},
 
 	NoDeferInLoopID: {
@@ -91,6 +104,7 @@ var registry = [...]RuleMetadata{
 		Template:    "avoid defer inside loops",
 		Recommended: true,
 		Defaults:    RuleConfig{Severity: "error"},
+		Same:        []string{"revive defer", "gocritic deferInLoop"},
 	},
 	UseContextFirstID: {
 		Name:        "use-context-first",
@@ -100,6 +114,7 @@ var registry = [...]RuleMetadata{
 		Fixes:       IssueUnsafeFixableFlag,
 		Unsafe:      "nothing updates the callers",
 		Recommended: true,
+		Same:        []string{"revive context-as-argument"},
 	},
 	NoBareReturnsID: {
 		Name:        "no-bare-returns",
@@ -110,6 +125,7 @@ var registry = [...]RuleMetadata{
 		Defaults:    RuleConfig{Severity: "error"},
 		Setting:     "max",
 		Option:      "The most lines of a function that can have bare returns. Without it, none can.",
+		Same:        []string{"revive bare-return", "nakedret"},
 	},
 	NoMagicNumbersID: {
 		Name:     "no-magic-numbers",
@@ -118,6 +134,7 @@ var registry = [...]RuleMetadata{
 		Template: "extract magic number into a named constant",
 		Setting:  "allow",
 		Option:   "The numbers that need no name, besides 0 and 1.",
+		Same:     []string{"revive add-constant", "mnd"},
 	},
 	UseSliceCapacityID: {
 		Name:        "use-slice-capacity",
@@ -127,6 +144,7 @@ var registry = [...]RuleMetadata{
 		Fixes:       IssueFixableFlag | IssueUnsafeFixableFlag,
 		Unsafe:      "a slice declared with var is no longer nil when the loop does not run",
 		Recommended: true,
+		Similar:     []string{"prealloc"},
 	},
 	MaxParamsID: {
 		Name:        "max-params",
@@ -137,6 +155,7 @@ var registry = [...]RuleMetadata{
 		Defaults:    RuleConfig{Max: new(uint16(defaultMaxParams))},
 		Setting:     "max",
 		Option:      "The most parameters that a function can have.",
+		Same:        []string{"revive argument-limit"},
 	},
 	NoEmptyStructsID: {
 		Name:        "no-empty-structs",
@@ -157,6 +176,7 @@ var registry = [...]RuleMetadata{
 		Group:    "Best practices",
 		Summary:  "Return something other than an error from a function named Get.",
 		Template: `functions whose names start with "Get" should return at least one non-error value`,
+		Same:     []string{"revive get-return"},
 	},
 
 	NoEmptyBlocksID: {
@@ -164,6 +184,7 @@ var registry = [...]RuleMetadata{
 		Group:    "Correctness",
 		Summary:  "Remove empty blocks, or write what they were meant to do.",
 		Template: "empty block; remove it or add a clarifying comment",
+		Same:     []string{"revive empty-block"},
 	},
 	NoAmbiguousReturnsID: {
 		Name:     "no-ambiguous-returns",
@@ -173,6 +194,8 @@ var registry = [...]RuleMetadata{
 		Defaults: RuleConfig{Max: new(uint16(1))},
 		Setting:  "max",
 		Option:   "The most results of one type that can go without names.",
+		Same:     []string{"revive confusing-results"},
+		Similar:  []string{"gocritic unnamedResult"},
 	},
 	NoBoolLiteralCompareID: {
 		Name:     "no-bool-literal-compare",
@@ -181,6 +204,7 @@ var registry = [...]RuleMetadata{
 		Template: "simplify boolean literal expressions",
 		Fixes:    IssueFixableFlag | IssueUnsafeFixableFlag,
 		Unsafe:   "the operand may not be a plain bool",
+		Same:     []string{"revive bool-literal-in-expr", "staticcheck S1002"},
 	},
 
 	MaxFuncLinesID: {
@@ -191,6 +215,7 @@ var registry = [...]RuleMetadata{
 		Defaults: RuleConfig{Max: new(uint16(defaultMaxFuncLines))},
 		Setting:  "max",
 		Option:   "The most lines that a function can have.",
+		Same:     []string{"revive function-length", "funlen"},
 	},
 	MaxLineLengthID: {
 		Name:     "max-line-length",
@@ -200,6 +225,7 @@ var registry = [...]RuleMetadata{
 		Defaults: RuleConfig{Max: new(uint16(defaultMaxLineLength))},
 		Setting:  "max",
 		Option:   "The most characters that a line can have.",
+		Same:     []string{"revive line-length-limit", "lll"},
 	},
 
 	MaxReceiverNameLengthID: {
@@ -210,6 +236,7 @@ var registry = [...]RuleMetadata{
 		Defaults: RuleConfig{Max: new(uint16(1))},
 		Setting:  "max",
 		Option:   "The most characters that a receiver name can have.",
+		Same:     []string{"revive receiver-naming"},
 	},
 	UseExportedNamePatternID: {
 		Name:     "use-exported-name-pattern",
@@ -228,6 +255,7 @@ var registry = [...]RuleMetadata{
 		Defaults: RuleConfig{Pattern: "^[a-z][a-z0-9]*$"},
 		Setting:  "pattern",
 		Option:   "The regular expression that each alias must match.",
+		Same:     []string{"revive import-alias-naming"},
 	},
 
 	UseIncDecID: {
@@ -236,6 +264,7 @@ var registry = [...]RuleMetadata{
 		Summary:  "Use ++ and -- to change a value by one.",
 		Template: "use ++ or -- instead of += 1 or -= 1",
 		Fixes:    IssueFixableFlag,
+		Same:     []string{"revive increment-decrement"},
 	},
 
 	UnusedSuppressionID: {
@@ -275,6 +304,22 @@ func RuleNamed(name string) *RuleMetadata {
 	}
 
 	return nil
+}
+
+// Replacing returns the rule that finds what one of another linter does, by a name such as "funlen",
+// "S1002" or "revive defer", and whether it finds the same. It is nil when none does.
+func Replacing(name string) (rule *RuleMetadata, same bool) {
+	is := func(other string) bool {
+		return strings.EqualFold(other, name) || strings.EqualFold(other[strings.LastIndexByte(other, ' ')+1:], name)
+	}
+
+	for i := range registry {
+		if same = slices.ContainsFunc(registry[i].Same, is); same || slices.ContainsFunc(registry[i].Similar, is) {
+			return &registry[i], same
+		}
+	}
+
+	return nil, false
 }
 
 // RuleIDLimit is one more than the largest rule id, for tables indexed by rule id.

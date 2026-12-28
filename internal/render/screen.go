@@ -56,8 +56,12 @@ func (s Screen) Title(about ...any) {
 	fmt.Fprintln(s, append([]any{s.Paint("Serenity", Bold)}, about...)...)
 }
 
-func (s Screen) Done(format string, args ...any) {
-	fmt.Fprintf(s, "%s %s\n", s.Paint("done ", Green), fmt.Sprintf(format, args...))
+func (s Screen) Done(format string, args ...any) { s.message("done", Green, format, args...) }
+func (s Screen) Warn(format string, args ...any) { s.message("warn", Yellow, format, args...) }
+func (s Screen) Info(format string, args ...any) { s.message("info", Blue, format, args...) }
+
+func (s Screen) message(tag, color, format string, args ...any) {
+	fmt.Fprintf(s, "%s  %s\n", s.Paint(tag, color), fmt.Sprintf(format, args...))
 }
 
 // Detail prints a label and a text with a note. With a URL the text is a link to it, or the URL

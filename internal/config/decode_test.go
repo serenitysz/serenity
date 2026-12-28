@@ -212,7 +212,7 @@ func FuzzDecode(f *testing.F) {
 
 func BenchmarkRead(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "serenity.json")
-	if err := Create(path, Strict); err != nil {
+	if err := Create(path, New(Strict), false); err != nil {
 		b.Fatal(err)
 	}
 

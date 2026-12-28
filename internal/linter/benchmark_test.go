@@ -566,7 +566,7 @@ func reportBenchmarkMetrics(b *testing.B, work benchmarkWork) {
 
 func newBenchmarkConfig(mode benchmarkRuleMode, cacheEnabled bool) *rules.Config {
 	path := filepath.Join(os.TempDir(), fmt.Sprintf("serenity-bench-%d.json", os.Getpid()))
-	if err := config.Create(path, config.Strict); err != nil {
+	if err := config.Create(path, config.New(config.Strict), false); err != nil {
 		panic(err)
 	}
 	defer os.Remove(path)

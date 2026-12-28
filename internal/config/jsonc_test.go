@@ -155,7 +155,7 @@ func TestCreateRoundTrips(t *testing.T) {
 
 	for _, preset := range []string{Recommended, Strict} {
 		path := filepath.Join(t.TempDir(), "serenity.jsonc")
-		if err := Create(path, preset); err != nil {
+		if err := Create(path, New(preset), false); err != nil {
 			t.Fatal(err)
 		}
 
@@ -169,7 +169,7 @@ func TestCreateRoundTrips(t *testing.T) {
 		}
 	}
 
-	if err := Create(filepath.Join(t.TempDir(), "serenity.toml"), Strict); err == nil {
+	if err := Create(filepath.Join(t.TempDir(), "serenity.toml"), New(Strict), false); err == nil {
 		t.Fatal("wrote a config in a format that is not read")
 	}
 }

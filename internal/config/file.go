@@ -21,7 +21,7 @@ const (
 	jsoncName = "serenity.jsonc"
 )
 
-// newFile is the config file that Create writes, but its schema and its preset.
+// newFile is a config file but its schema and its preset.
 const newFile = `{
 	"$schema": %q,
 	"linter": {
@@ -29,6 +29,11 @@ const newFile = `{
 	}
 }
 `
+
+// New returns a config file with a preset, and the schema of this Serenity.
+func New(preset string) []byte {
+	return fmt.Appendf(nil, newFile, version.SchemaURL(version.Published()), preset)
+}
 
 // removedNames are the names of the formats that Serenity used to read.
 var removedNames = [...]string{"serenity.yaml", "serenity.yml", "serenity.toml"}
@@ -104,10 +109,10 @@ func InDir(dir string) (string, error) {
 	return path, nil
 }
 
-// OtherInDir returns the config file in the folder of path that a second one, at path, would leave
+// otherInDir returns the config file in the folder of path that a second one, at path, would leave
 // Serenity with two of, or "". One with a name of its own is only read by --config, so it can stay
 // next to any.
-func OtherInDir(path string) (string, error) {
+func otherInDir(path string) (string, error) {
 	name := filepath.Base(path)
 	if name != jsonName && name != jsoncName {
 		return "", nil
@@ -142,6 +147,17 @@ func existing(dir, name string) string {
 	return path
 }
 
+// Flag returns the flag that a command needs to use the config at path, or "" when a search from this
+// folder finds it.
+func Flag(path string) string {
+	found, err := SearchConfigPath()
+	if abs, absErr := filepath.Abs(path); err == nil && absErr == nil && found == abs {
+		return ""
+	}
+
+	return " -c " + path
+}
+
 // CheckFormat returns an error unless the extension of path is one of a config file.
 func CheckFormat(path string) error {
 	switch ext := strings.ToLower(filepath.Ext(path)); ext {
@@ -164,13 +180,26 @@ func removedFormatError(path string) error {
 	)
 }
 
-// Create writes a config file with a preset, and the schema of this Serenity.
-func Create(path, preset string) error {
+// Create writes a new config file. It takes the place of the one at path only with force.
+func Create(path string, data []byte, force bool) error {
 	if err := CheckFormat(path); err != nil {
 		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
-	data := fmt.Appendf(nil, newFile, version.SchemaURL(version.Published()), preset)
+	if exists, err := Exists(path); err != nil {
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+	} else if exists && !force {
+		return exception.WithHint(exception.CommandError("%s already exists", path), "add --force to overwrite it")
+	}
+
+	if other, err := otherInDir(path); err != nil {
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+	} else if other != "" {
+		return exception.WithHint(
+			exception.CommandError("there is already a config, %s, and a folder can only have one", other), "delete it first",
+		)
+	}
+
 	if err := os.WriteFile(path, data, 0o644); errors.Is(err, fs.ErrNotExist) {
 		return exception.CommandError("the folder %q does not exist", filepath.Dir(path))
 	} else if err != nil {

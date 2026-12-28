@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 
 	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/cmds/document"
@@ -39,7 +40,10 @@ type rule struct {
 	Fixes   []string  `json:"fixes"`
 	// Unsafe is why some fixes are unsafe.
 	Unsafe string `json:"unsafe,omitempty"`
-	Docs   string `json:"docs"`
+	// SameAs has the rules of other linters that find the same, and SimilarTo those that are only close.
+	SameAs    []string `json:"sameAs,omitempty"`
+	SimilarTo []string `json:"similarTo,omitempty"`
+	Docs      string   `json:"docs"`
 }
 
 // settings is a rules.RuleConfig whose JSON is an object, even with only a severity.
@@ -51,12 +55,17 @@ type setting struct {
 	Summary string `json:"summary"`
 }
 
-// Run writes what the rules named do, and how to set and ignore them, or a list of all without any.
+// Run writes what the rules named do, and how to set and ignore them, or a list of all without any. A
+// name can also be that of the same rule in another linter.
 func Run(w io.Writer, names []string, format string) error {
 	return document.Write(w, format, "", func() (document.Document, error) {
 		doc := &answer{Version: schemaVersion, Serenity: version.Version, all: len(names) == 0}
 
 		for _, name := range names {
+			if rule, _ := rules.Replacing(name); rule != nil {
+				name = rule.Name
+			}
+
 			id, err := check.FindRule(name)
 			if err != nil {
 				return nil, err
@@ -82,6 +91,7 @@ func newRule(id uint16) rule {
 	r := rule{
 		ID: id, Name: meta.Name, Group: meta.Group, Summary: meta.Summary, Docs: version.RuleDocsURL(meta.Name),
 		Presets: map[string]settings{}, Fixes: []string{}, Unsafe: meta.Unsafe,
+		SameAs: meta.Same, SimilarTo: meta.Similar,
 	}
 
 	if meta.Group != rules.AlwaysOn {
@@ -185,6 +195,14 @@ func (r *rule) print(s render.Screen) {
 
 	if r.Setting != nil {
 		s.Text(r.Setting.Key, r.Setting.Summary)
+	}
+
+	if len(r.SameAs) > 0 {
+		s.Text("same as", strings.Join(r.SameAs, ", "))
+	}
+
+	if len(r.SimilarTo) > 0 {
+		s.Text("similar", strings.Join(r.SimilarTo, ", "))
 	}
 
 	s.Detail("docs", "docs/rules/"+r.Name, r.Docs, "")
