@@ -30,6 +30,7 @@ type source struct {
 	tokens  *token.File
 	eol     string
 	longest int // that a line can be, or 0
+	wide    int // how many characters a tab counts as
 	limit   int // of the lines with a comment of ours, when there is another place for it
 
 	issues   []issue
@@ -77,7 +78,7 @@ func (p *part) hides(it *issue, n names) bool {
 	return p.from <= it.line && it.line <= p.to && slices.Contains(n.rules[p.key], it.rule)
 }
 
-func newSource(file linter.Source, issues []issue, longest int) *source {
+func newSource(file linter.Source, issues []issue, longest, wide int) *source {
 	fset := token.NewFileSet()
 
 	tree, err := parser.ParseFile(fset, file.Path, file.Data, parser.ParseComments|parser.SkipObjectResolution)
@@ -87,7 +88,7 @@ func newSource(file linter.Source, issues []issue, longest int) *source {
 
 	s := &source{
 		src: file.Data, tree: tree, tokens: fset.File(tree.Package), eol: "\n", issues: issues,
-		longest: longest, limit: min(cmp.Or(longest, lllMaxLineLength), lllMaxLineLength),
+		longest: longest, wide: wide, limit: min(cmp.Or(longest, lllMaxLineLength), lllMaxLineLength),
 	}
 
 	if bytes.Contains(s.src, []byte("\r\n")) {
@@ -421,7 +422,7 @@ func (s *source) swap(c *comment) bool {
 	for _, p := range parts {
 		for _, it := range p.hits {
 			if it.rule == maxLineLength && it.line == c.line {
-				if width(s.with(c, rest)) <= it.limit {
+				if s.width(s.with(c, rest)) <= it.limit {
 					continue // only the comment makes the line too long
 				}
 
@@ -449,7 +450,10 @@ func (s *source) with(c *comment, text string) string {
 	return strings.TrimRight(string(s.src[s.start(c.line):c.start])+text, " \t")
 }
 
-func width(line string) int { return utf8.RuneCountInString(line) }
+// width returns how many characters a line counts as.
+func (s *source) width(line string) int {
+	return utf8.RuneCountInString(line) + (s.wide-1)*strings.Count(line, "\t")
+}
 
 // padding finds the spaces that line up some code with that of other lines, and strings, which have
 // spaces of their own.
@@ -524,10 +528,10 @@ func (s *source) placeAtEnd(c *comment, rest string) bool {
 		return false
 	}
 
-	last, size := s.lastOf(c.line), width(s.with(c, strings.TrimSpace(rest+" "+s.ours(c, ""))))
+	last, size := s.lastOf(c.line), s.width(s.with(c, strings.TrimSpace(rest+" "+s.ours(c, ""))))
 
 	// A comment above a line also ends the lines that gofmt lines up, so this one can become shorter.
-	long := c.limit > 0 && (last > c.line || width(padding().ReplaceAllString(s.with(c, rest), "$1$2")) <= c.limit)
+	long := c.limit > 0 && (last > c.line || s.width(padding().ReplaceAllString(s.with(c, rest), "$1$2")) <= c.limit)
 
 	switch {
 	case rest == "" && size <= s.limit, long:
@@ -536,7 +540,7 @@ func (s *source) placeAtEnd(c *comment, rest string) bool {
 		at, indent := s.code(c.line), s.indent(c.line)
 		s.edit(at, at, s.wrap(s.ours(c, ""), indent)+s.eol+indent)
 		s.cut(c, rest)
-	case s.longest > 0 && size > s.longest && width(s.with(c, c.text)) <= s.longest:
+	case s.longest > 0 && size > s.longest && s.width(s.with(c, c.text)) <= s.longest:
 		return false // ours would make the line too long
 	default:
 		s.put(c, "", rest)
@@ -594,13 +598,13 @@ func (s *source) wrap(text, indent string) string {
 	}
 
 	out += ":"
-	size := width(indent + out)
+	size := s.width(indent + out)
 
 	for i, word := range strings.Split(reason, " ") {
-		length := 1 + width(word)
+		length := 1 + s.width(word)
 		if i > 0 && size+length > s.limit {
 			out += s.eol + indent + "//"
-			size = width(indent) + len("//")
+			size = s.width(indent) + len("//")
 		}
 
 		out += " " + word

@@ -360,7 +360,7 @@ func a(b, c, d, e int) {}
 		"Revive for a range, in one group with a line that it shows": { // it starts at the last one
 			config: commentsTOML,
 			src: `//revive:disable:line-length-limit
-// ` + long + long + `
+// ` + strings.Repeat("a ", 60) + `
 //
 func a(b string) { a(` + long + `) }
 

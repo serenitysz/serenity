@@ -92,36 +92,36 @@ func TestReviveRules(t *testing.T) {
 		{"argument-limit", `arguments = [4]`, `{"max-params":{"severity":"warn","max":4}}`, ""},
 		{"argument-limit", `arguments = [0]`, `{"max-params":{"severity":"warn","max":1}}`, ""},
 		{"argument-limit", `arguments = [4]` + "\n" + `severity = "error"`, `{"max-params":{"severity":"error","max":4}}`, ""},
-		{"line-length-limit", ``, `{"max-line-length":{"severity":"warn","max":80}}`, "a tab counts as 4 characters there, and as 1 here"},
-		{"line-length-limit", `arguments = [{ max = 100, excludes = ["^//"] }]`, `{"max-line-length":{"severity":"warn","max":100}}`, "its excludes have no equivalent"},
+		{"line-length-limit", ``, `{"max-line-length":{"severity":"warn","max":80,"tabWidth":4}}`, ""},
+		{"line-length-limit", `arguments = [{ max = 100, excludes = ["^//"] }]`, `{"max-line-length":{"severity":"warn","max":100,"tabWidth":4,"allow":["^//"]}}`, ""},
 		{
 			"add-constant", `arguments = [{ allowInts = "0,1,10,0x10,2", allow-floats = "0.0,1.5" }]`,
 			`{"no-magic-numbers":{"severity":"warn","allow":[1.5,2,10,16]},"no-repeated-strings":{"severity":"warn","max":2}}`,
 			"strings of tests, logs and formats do not count here",
 		},
 		{"bare-return", ``, `{"no-bare-returns":"warn"}`, ""},
-		{"bool-literal-in-expr", ``, `{"no-bool-literal-compare":"warn"}`, ""},
+		{"bool-literal-in-expr", ``, `{"no-bool-literal-compare":"warn"}`, "it also finds true and false next to"},
 		{"confusing-results", ``, `{"no-ambiguous-returns":"warn"}`, ""},
 		{"context-as-argument", ``, `{"use-context-first":"warn"}`, ""},
-		{"context-as-argument", `arguments = [{ allowTypesBefore = "*testing.T,*app.Test" }]`, `{"use-context-first":"warn"}`, "*app.Test cannot come before the context here"},
+		{"context-as-argument", `arguments = [{ allowTypesBefore = "*testing.T,*app.Test" }]`, `{"use-context-first":{"severity":"warn","allow":["*app.Test"]}}`, ""},
 		{"defer", ``, `{"no-defer-in-loop":"warn","no-deferred-call-chains":"warn","no-exit-after-defer":"warn","no-recover-outside-defer":"warn","no-return-in-defer":"warn"}`, "its method-call check is not here: it only finds a deferred T.Method(v)"},
 		{"defer", `arguments = [["call-chain", "loop"]]`, `{"no-defer-in-loop":"warn","no-deferred-call-chains":"warn"}`, ""},
 		{"defer", `arguments = [["immediateRecover"]]`, `{"no-recover-outside-defer":"warn"}`, ""},
 		{"defer", `arguments = [["recover", "return", "exit-after-defer", "methodCall"]]`, `{"no-exit-after-defer":"warn","no-recover-outside-defer":"warn","no-return-in-defer":"warn"}`, "its method-call check is not here"},
 		{"defer", `arguments = [["method-call"]]`, "", "its method-call check is not here"},
 		{"dot-imports", ``, `{"no-dot-imports":"warn"}`, ""},
-		{"dot-imports", `arguments = [{ allowed-packages = ["github.com/onsi/gomega"] }]`, `{"no-dot-imports":"warn"}`, "its allowed-packages are not allowed here"},
+		{"dot-imports", `arguments = [{ allowed-packages = ["github.com/onsi/gomega"] }]`, `{"no-dot-imports":{"severity":"warn","allow":["github.com/onsi/gomega"]}}`, ""},
 		{"empty-block", ``, `{"no-empty-blocks":"warn"}`, ""},
 		{"error-strings", ``, `{"use-error-string-format":"warn"}`, "here it also finds a capital letter at the start"},
-		{"error-strings", `arguments = ["fail.New"]`, `{"use-error-string-format":"warn"}`, "its other functions are not looked at here"},
+		{"error-strings", `arguments = ["fail.New"]`, `{"use-error-string-format":{"severity":"warn","functions":["fail.New"]}}`, "here it also finds a capital letter at the start"},
 		{"get-return", ``, `{"use-getter-return":"warn"}`, ""},
 		{"import-alias-naming", ``, `{"use-import-alias-pattern":"warn"}`, ""},
 		{"import-alias-naming", `arguments = ["^[a-z]+$"]`, `{"use-import-alias-pattern":{"severity":"warn","pattern":"^[a-z]+$"}}`, ""},
-		{"import-alias-naming", `arguments = [{ allow-regex = "^x", deny-regex = "y" }]`, `{"use-import-alias-pattern":{"severity":"warn","pattern":"^x"}}`, "its deny-regex has no equivalent"},
-		{"import-alias-naming", `arguments = [{ denyRegex = "y" }]`, "", ""},
+		{"import-alias-naming", `arguments = [{ allow-regex = "^x", deny-regex = "y" }]`, `{"use-import-alias-pattern":{"severity":"warn","pattern":"^x","deny":["y"]}}`, ""},
+		{"import-alias-naming", `arguments = [{ denyRegex = "y" }]`, `{"use-import-alias-pattern":{"severity":"warn","pattern":".","deny":["y"]}}`, ""},
 		{"imports-blocklist", `arguments = ["log", "net/**"]`, `{"no-restricted-imports":{"severity":"warn","packages":["log","net/..."]}}`, ""},
 		{"imports-blacklist", `arguments = ["crypto/md5"]`, `{"no-restricted-imports":{"severity":"warn","packages":["crypto/md5"]}}`, ""},
-		{"imports-blocklist", `arguments = ["log", "crypto/**/pkix"]`, `{"no-restricted-imports":{"severity":"warn","packages":["log"]}}`, "crypto/**/pkix cannot be blocked here"},
+		{"imports-blocklist", `arguments = ["log", "crypto/**/pkix"]`, `{"no-restricted-imports":{"severity":"warn","packages":["crypto/.../pkix","log"]}}`, ""},
 		{"identical-branches", ``, `{"no-identical-branches":"warn"}`, "here it also finds the cases of a switch that do the same"},
 		{"identical-ifelseif-branches", ``, `{"no-identical-branches":"warn"}`, "here it also finds the cases of a switch that do the same"},
 		{"identical-switch-branches", ``, `{"no-identical-branches":"warn"}`, ""},
@@ -245,16 +245,26 @@ func TestEveryEquivalentIsMigrated(t *testing.T) {
 	const all = `version: "2"
 linters:
   default: none
-  enable: [cyclop, depguard, errname, forbidigo, forcetypeassert, funlen, gocognit, goconst, gocritic, gocyclo, goheader, gomodguard, gomodguard_v2, govet, lll, mnd, modernize, nakedret, nestif, perfsprint, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck]
+  enable: [cyclop, depguard, errname, forbidigo, forcetypeassert, funlen, gocognit, goconst, gocritic, gocyclo, goheader, gomodguard, gomodguard_v2, govet, lll, mnd, modernize, nakedret, nestif, perfsprint, prealloc, predeclared, revive, staticcheck, unparam, whitespace, wrapcheck]
   settings:
     depguard: { rules: { main: { deny: [{ pkg: log$, desc: use log/slog }] } } }
-    gocritic: { enabled-checks: [builtinShadow, builtinShadowDecl, deferInLoop, importShadow, nestingReduce, tooManyResultsChecker, unnamedResult] }
+    gocritic: { enabled-checks: [builtinShadow, builtinShadowDecl, deferInLoop, dupImport, importShadow, nestingReduce, paramTypeCombine, tooManyResultsChecker, unnamedResult] }
     goheader: { template: Copyright }
     gomodguard: { blocked: { modules: [{ github.com/pkg/errors: { recommendations: [errors] } }] } }
     gomodguard_v2: { blocked: [{ module: github.com/a/b, reason: old }] }
     revive:
       enable-all-rules: true
-      rules: [{ name: comments-density, arguments: [5] }, { name: file-header, arguments: [Copyright] }, { name: file-length-limit, arguments: [{ max: 9 }] }, { name: imports-blocklist, arguments: [fmt] }, { name: receiver-naming, arguments: [{ max-length: 1 }] }]
+      rules:
+        - { name: comments-density, arguments: [5] }
+        - { name: file-header, arguments: [Copyright] }
+        - { name: file-length-limit, arguments: [{ max: 9 }] }
+        - { name: imports-blocklist, arguments: [fmt] }
+        - { name: receiver-naming, arguments: [{ max-length: 1 }] }
+        - { name: banned-characters, arguments: [é] }
+        - { name: enforce-map-style, arguments: [make] }
+        - { name: enforce-slice-style, arguments: [nil] }
+        - { name: enforce-repeated-arg-type-style, arguments: [short] }
+        - { name: string-format, arguments: [[panic, /^a/]] }
     staticcheck: { checks: [all] }
 `
 
@@ -278,7 +288,7 @@ linters:
 	}
 
 	if want := []string{
-		"gocritic", "govet", "modernize", "revive", "revive inefficient-map-lookup", "revive redundant-var-decl", "revive string-of-int",
+		"gocritic", "govet", "modernize", "revive inefficient-map-lookup", "revive redundant-var-decl", "revive string-of-int",
 		"revive time-equal", "revive unclosed-http-body", "revive unhandled-error", "staticcheck",
 	}; !slices.Equal(r.Unmatched, want) {
 		t.Errorf("unmatched: %v", r.Unmatched)
@@ -402,7 +412,7 @@ func TestGolangciRules(t *testing.T) {
 		"lll, tabs": {
 			`enable: [lll]
   settings: { lll: { line-length: 140, tab-width: 4 } }`,
-			`{"max-line-length":{"severity":"error","max":140}}`, ``, []string{"a tab counts as 4 characters there, and as 1 here"},
+			`{"max-line-length":{"severity":"error","max":140,"tabWidth":4}}`, ``, nil,
 		},
 		"nakedret": {
 			`enable: [nakedret]`, `{"no-bare-returns":{"severity":"error","max":31}}`, ``, nil,
@@ -414,20 +424,20 @@ func TestGolangciRules(t *testing.T) {
 		},
 		"mnd": {
 			`enable: [mnd]
-  settings: { mnd: { ignored-numbers: ["0644", 10, "2"], ignored-files: ["enc.*\\.go"], ignored-functions: ["^math\\."] } }`,
-			`{"no-magic-numbers":{"severity":"error","allow":[2,10,420]}}`,
-			`{"files":["*_test.go","enc*.go"],"rules":{"no-magic-numbers":"off"}}`,
-			[]string{"the numbers in the calls of its ignored-functions count here", "it only looks at numbers in some places, and this rule anywhere"},
+  settings: { mnd: { ignored-numbers: ["0644", 10, "2"], ignored-files: ["enc.*\\.go,/gen/"], ignored-functions: ["^math\\.,p?flag\\.", "^os\\."] } }`,
+			`{"no-magic-numbers":{"severity":"error","allow":[2,10,420],"allowIn":["^math\\.","p?flag\\.","^os\\."]}}`,
+			`{"files":["*_test.go","enc*.go","gen/"],"rules":{"no-magic-numbers":"off"}}`,
+			[]string{"it only looks at numbers in some places, and this rule anywhere"},
 		},
 		"staticcheck": {
 			`enable: [staticcheck]`,
-			`{"no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-dot-imports":"error","no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-redundant-bool-if":"error","no-redundant-var-declarations":"error","no-unconditional-recursion":"error","no-useless-break":"error","no-useless-return":"error","no-value-receiver-changes":"error","use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-errorf":"error"}`,
+			`{"no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-dot-imports":"error","no-duplicate-imports":"error","no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-param-reassign":"error","no-redundant-bool-if":"error","no-redundant-var-declarations":"error","no-unconditional-recursion":"error","no-useless-break":"error","no-useless-return":"error","no-value-receiver-changes":"error","use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-errorf":"error"}`,
 			`{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-dot-imports":"off"}}`, nil,
 		},
 		"staticcheck, checks": {
 			`enable: [staticcheck, lll]
   settings: { staticcheck: { checks: [all, "-ST*", "ST1005", "-S1002"] } }`,
-			`{"max-line-length":{"severity":"error","max":120},"no-basic-context-keys":"error","no-blank-range-value":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-redundant-bool-if":"error","no-redundant-var-declarations":"error","no-unconditional-recursion":"error","no-useless-break":"error","no-useless-return":"error","no-value-receiver-changes":"error","use-error-string-format":"error","use-errorf":"error"}`, ``, nil,
+			`{"max-line-length":{"severity":"error","max":120},"no-basic-context-keys":"error","no-blank-range-value":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-param-reassign":"error","no-redundant-bool-if":"error","no-redundant-var-declarations":"error","no-unconditional-recursion":"error","no-useless-break":"error","no-useless-return":"error","no-value-receiver-changes":"error","use-error-string-format":"error","use-errorf":"error"}`, ``, nil,
 		},
 		"staticcheck, only negatives": {
 			`enable: [staticcheck, lll]
@@ -443,7 +453,7 @@ func TestGolangciRules(t *testing.T) {
 		"staticcheck, a prefix": {
 			`enable: [staticcheck]
   settings: { staticcheck: { checks: ["ST1*", "-ST1001"], dot-import-whitelist: [fmt] } }`,
-			`{"no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-redundant-var-declarations":"error","use-consistent-receiver-names":"error","use-doc-comment-format":"error",` +
+			`{"no-duplicate-imports":"error","no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-redundant-var-declarations":"error","use-consistent-receiver-names":"error","use-doc-comment-format":"error",` +
 				`"use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-go-naming":"error",` +
 				`"use-initialisms":{"severity":"error","allow":["IDS","LHS","RHS"],"words":["GID","SIP","RTP","AMQP","DB","TS"]},"use-package-comments":"error","use-package-name-format":"error"}`, ``, nil,
 		},
@@ -455,8 +465,7 @@ func TestGolangciRules(t *testing.T) {
 		"stylecheck is staticcheck": {
 			`enable: [stylecheck]
   settings: { staticcheck: { checks: ["ST1001"], dot-import-whitelist: [fmt] } }`,
-			`{"no-dot-imports":"error"}`, `{"files":["*_test.go"],"rules":{"no-dot-imports":"off"}}`,
-			[]string{"its dot-import-whitelist is not allowed here"},
+			`{"no-dot-imports":{"severity":"error","allow":["fmt"]}}`, `{"files":["*_test.go"],"rules":{"no-dot-imports":"off"}}`, nil,
 		},
 		"gocritic": {
 			`enable: [gocritic]`,
@@ -465,7 +474,7 @@ func TestGolangciRules(t *testing.T) {
 		"gocritic, a tag": {
 			`enable: [gocritic]
   settings: { gocritic: { enabled-tags: [experimental], disabled-checks: [dupCase, dupSubExpr] } }`,
-			`{"max-results":{"severity":"error","max":5},"no-builtin-shadowing":"error","no-defer-in-loop":"error","no-exit-after-defer":"error","no-identical-branches":"error","no-single-case-switch":"error","use-comment-spacing":"error","use-lowercase-locals":"error"}`, ``, []string{"it looks at variables too here", codeIsFine},
+			`{"max-results":{"severity":"error","max":5},"no-builtin-shadowing":"error","no-defer-in-loop":"error","no-duplicate-imports":"error","no-exit-after-defer":"error","no-identical-branches":"error","no-single-case-switch":"error","use-comment-spacing":"error","use-lowercase-locals":"error"}`, ``, []string{"it looks at variables too here", codeIsFine},
 		},
 		"gocritic, only some": {
 			`enable: [gocritic]
@@ -497,8 +506,8 @@ func TestGolangciRules(t *testing.T) {
 		},
 		"predeclared and errname": {
 			`enable: [predeclared, errname]
-  settings: { predeclared: { ignore: [max, min], qualified-name: true } }`,
-			`{"no-builtin-shadowing":{"severity":"error","allow":["max","min"]},"use-error-naming":"error"}`, ``,
+  settings: { predeclared: { ignore: ["max, min", any], qualified-name: true } }`,
+			`{"no-builtin-shadowing":{"severity":"error","allow":["max","min","any"]},"use-error-naming":"error"}`, ``,
 			[]string{"it also looks at the names of error types", "it also looks at methods and fields"},
 		},
 		"comments left out": {
@@ -509,21 +518,20 @@ func TestGolangciRules(t *testing.T) {
 		},
 		"gomodguard": {
 			`enable: [gomodguard]
-  settings: { gomodguard: { blocked: { modules: [{ github.com/pkg/errors: { recommendations: [errors, github.com/a/b], reason: archived } }], versions: [{ github.com/x/y: { version: "< 1" } }] }, allowed: { domains: [golang.org] } } }`,
+  settings: { gomodguard: { blocked: { modules: [{ github.com/pkg/errors: { recommendations: [errors, github.com/a/b], reason: archived } }], versions: [{ github.com/x/y: { version: "< 1" } }], local-replace-directives: true }, allowed: { domains: [golang.org] } } }`,
 			`{"no-restricted-imports":{"severity":"error","packages":{"github.com/pkg/errors/...":"use errors or github.com/a/b: archived"}}}`, ``,
-			[]string{"what it allows has no equivalent", "its versions have no equivalent"},
+			[]string{"its versions have no equivalent", localReplaces, "what it allows was left out, as no go.mod says which packages are your own"},
 		},
 		"gomodguard_v2": {
 			`enable: [gomodguard_v2]
-  settings: { gomodguard_v2: { blocked: [{ module: github.com/a/b, reason: old }, { module: "x/.*", match-type: regex }, { module: github.com/c/d, version: "< 2" }] } }`,
+  settings: { gomodguard_v2: { blocked: [{ module: github.com/a/b, reason: old }, { module: "x/.*", match-type: regex }, { module: github.com/c/d, version: "< 2" }], local-replace-directives: true } }`,
 			`{"no-restricted-imports":{"severity":"error","packages":{"github.com/a/b/...":"old"}}}`, ``,
-			[]string{"x/.* cannot be blocked here", "github.com/c/d cannot be blocked by its version here"},
+			[]string{"x/.* cannot be blocked here", "github.com/c/d cannot be blocked by its version here", localReplaces},
 		},
 		"depguard": {
 			`enable: [depguard]
   settings: { depguard: { rules: { main: { deny: [{ pkg: "log$", desc: "use log/slog" }, { pkg: github.com/pkg/errors/, desc: "a\n b" }, { pkg: $gostd }], allow: [fmt] } } } }`,
-			`{"no-restricted-imports":{"severity":"error","packages":{"github.com/pkg/errors/...":"a b","log":"use log/slog"}}}`, ``,
-			[]string{"what the list main allows has no equivalent", "$gostd/... cannot be blocked here"},
+			`{"no-restricted-imports":{"severity":"error","packages":{"...":"","github.com/pkg/errors/...":"a b","log":"use log/slog","std":""}}}`, ``, nil,
 		},
 		"depguard, lists": {
 			`enable: [depguard]
@@ -544,9 +552,9 @@ func TestGolangciRules(t *testing.T) {
     lll: { line-length: 100 }
     funlen: { lines: 40, statements: 0, ignore-comments: false }
     revive: { severity: warning, rules: [{ name: line-length-limit, arguments: [90], exclude: [TEST] }, { name: function-length, arguments: [0, 60] }] }`,
-			`{"max-func-lines":{"severity":"error","max":42},"max-func-statements":{"severity":"error","max":40},"max-line-length":{"severity":"error","max":90}}`,
+			`{"max-func-lines":{"severity":"error","max":42},"max-func-statements":{"severity":"error","max":40},"max-line-length":{"severity":"error","max":90,"tabWidth":4}}`,
 			`{"files":["*_test.go"],"rules":{"max-line-length":{"severity":"error","max":100}}}`,
-			[]string{"the statements of every function literal count here", "a tab counts as 4 characters there, and as 1 here"},
+			[]string{"the statements of every function literal count here"},
 		},
 		"revive without settings": {
 			`enable: [revive]`,
@@ -577,12 +585,11 @@ func TestGolangciRules(t *testing.T) {
       - { text: "^defer:", path: api/, linters: [revive] }
       - { source: "^//go:generate", linters: [lll] }
       - { text: "dot-imports: should not use dot imports", linters: [revive] }`,
-			`{"max-line-length":{"severity":"error","max":120},"no-defer-in-loop":"error","no-dot-imports":"error"}`,
+			`{"max-line-length":{"severity":"error","max":120,"allow":["^//go:generate"]},"no-defer-in-loop":"error","no-dot-imports":"error"}`,
 			`{"files":["*_test.go"],"rules":{"max-line-length":"off"}}` +
 				`{"files":["/api/","/gen/"],"rules":{"max-line-length":"off","no-defer-in-loop":"off","no-dot-imports":"off"}}` +
 				`{"files":["api/"],"rules":{"no-defer-in-loop":"off"}}`,
 			[]string{
-				"its exclusion by source has no equivalent: ^//go:generate",
 				"its exclusion by text has no equivalent: dot-imports: should not use dot imports",
 				"these match no file, left out: nothing/",
 			},
@@ -641,7 +648,7 @@ func TestGolangciConfig(t *testing.T) {
 	}{
 		"standard": {
 			"version: \"2\"\n", "",
-			`{"preset":"none","rules":{"no-atomic-assign":"error","no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-dot-imports":"error","no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-redundant-bool-if":"error","no-redundant-var-declarations":"error","no-sync-by-value":"error","no-unconditional-recursion":"error","no-unreachable-code":"error","no-useless-break":"error","no-useless-return":"error","no-value-receiver-changes":"error","use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-errorf":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-dot-imports":"off"}}]}`,
+			`{"preset":"none","rules":{"no-atomic-assign":"error","no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-dot-imports":"error","no-duplicate-imports":"error","no-duration-unit-suffix":"error","no-generic-receiver-names":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-param-reassign":"error","no-redundant-bool-if":"error","no-redundant-var-declarations":"error","no-sync-by-value":"error","no-unconditional-recursion":"error","no-unreachable-code":"error","no-useless-break":"error","no-useless-return":"error","no-value-receiver-changes":"error","use-error-last":"error","use-error-naming":"error","use-error-string-format":"error","use-errorf":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-dot-imports":"off"}}]}`,
 		},
 		"a number as the version": {
 			"version: 2\nlinters: { default: none, enable: [nakedret] }\n", "",
@@ -657,7 +664,7 @@ func TestGolangciConfig(t *testing.T) {
 		},
 		"fast": {
 			"version: \"2\"\nlinters: { default: fast, disable: [mnd, funlen, lll, depguard] }\n", "",
-			`{"preset":"none","rules":{"max-cognitive-complexity":{"severity":"error","max":30},"max-cyclomatic-complexity":{"severity":"error","max":10},"no-bare-returns":{"severity":"error","max":31}}}`,
+			`{"preset":"none","rules":{"max-cognitive-complexity":{"severity":"error","max":30},"max-cyclomatic-complexity":{"severity":"error","max":10},"no-bare-returns":{"severity":"error","max":31},"no-padded-blocks":"error"}}`,
 		},
 		"no tests": {
 			"version: \"2\"\nrun: { tests: false }\nlinters: { default: none, enable: [mnd] }\n", "",
@@ -677,7 +684,7 @@ func TestGolangciConfig(t *testing.T) {
 		},
 		"version 1": {
 			"linters: { enable: [gomnd, stylecheck] }\nlinters-settings: { gomnd: { ignored-numbers: [\"5\"] }, stylecheck: { checks: [ST1005] } }\n", "",
-			`{"preset":"none","rules":{"no-atomic-assign":"error","no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-magic-numbers":{"severity":"error","allow":[5]},"no-redundant-bool-if":"error","no-sync-by-value":"error","no-unconditional-recursion":"error","no-unreachable-code":"error","no-useless-break":"error","no-useless-return":"error","no-value-receiver-changes":"error","use-error-string-format":"error","use-errorf":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-magic-numbers":"off"}}]} {"exclude":["third_party/"]}`,
+			`{"preset":"none","rules":{"no-atomic-assign":"error","no-basic-context-keys":"error","no-blank-range-value":"error","no-bool-literal-compare":"error","no-identical-conditions":"error","no-identical-operands":"error","no-invalid-struct-tags":"error","no-magic-numbers":{"severity":"error","allow":[5]},"no-param-reassign":"error","no-redundant-bool-if":"error","no-sync-by-value":"error","no-unconditional-recursion":"error","no-unreachable-code":"error","no-useless-break":"error","no-useless-return":"error","no-value-receiver-changes":"error","use-error-string-format":"error","use-errorf":"error"},"overrides":[{"files":["*_test.go"],"rules":{"no-bool-literal-compare":"off","no-magic-numbers":"off"}}]} {"exclude":["third_party/"]}`,
 		},
 		"version 1, its exclusions": {
 			"run: { skip-files: [\"x\\\\.go\"] }\nlinters: { disable-all: true, enable: [lll, nakedret] }\nissues: { exclude-dirs-use-default: false, exclude-dirs: [mocks], exclude-files: [\".*\\\\.pb\\\\.go$\"], exclude-rules: [{ path: _test\\.go, linters: [lll] }], exclude-generated: disable }\nseverity: { default-severity: warning }\n", "",
@@ -689,7 +696,11 @@ func TestGolangciConfig(t *testing.T) {
 		},
 		"version 1, all": {
 			"linters: { enable-all: true, fast: true, disable: [gomnd, lll, funlen, depguard] }\nlinters-settings: { predeclared: { ignore: \"new, len\", q: true } }\nrun: { skip-dirs-use-default: false }\n", "",
-			`{"preset":"none","rules":{"max-cognitive-complexity":{"severity":"error","max":30},"max-cyclomatic-complexity":{"severity":"error","max":10},"no-bare-returns":{"severity":"error","max":31},"no-builtin-shadowing":{"severity":"error","allow":["new","len"]}}}`,
+			`{"preset":"none","rules":{"max-cognitive-complexity":{"severity":"error","max":30},"max-cyclomatic-complexity":{"severity":"error","max":10},"no-bare-returns":{"severity":"error","max":31},"no-builtin-shadowing":{"severity":"error","allow":["new","len"]},"no-padded-blocks":"error"}}`,
+		},
+		"version 1, funlen": { // its last release leaves comments out unless told not to
+			"linters: { disable-all: true, enable: [funlen] }\nrun: { skip-dirs-use-default: false }\n", "",
+			`{"preset":"none","rules":{"max-func-lines":{"severity":"error","max":62,"skip":["comments"]},"max-func-statements":{"severity":"error","max":40}}}`,
 		},
 		"version 1, comments": {
 			"linters: { disable-all: true, enable: [revive, stylecheck] }\nlinters-settings: { revive: { rules: [{ name: exported }, { name: package-comments }] }, stylecheck: { checks: [ST1000, ST1016, ST1020] } }\nrun: { skip-dirs-use-default: false }\n", "all",
@@ -887,7 +898,7 @@ info  no match here, keep them in golangci-lint:
 
   check    serenity check ./...
 `},
-		"all": {".golangci.yml", "version: \"2\"\nlinters: { default: all, disable: [cyclop, depguard, errname, forbidigo, forcetypeassert, funlen, gocognit, goconst, gocyclo, gomodguard, gomodguard_v2, govet, lll, mnd, modernize, nestif, perfsprint, prealloc, predeclared, revive, staticcheck, unparam, wrapcheck, gocritic] }\n", Options{}, `done  created serenity.json from .golangci.yml, with 1 rule
+		"all": {".golangci.yml", "version: \"2\"\nlinters: { default: all, disable: [cyclop, depguard, errname, forbidigo, forcetypeassert, funlen, gocognit, goconst, gocyclo, gomodguard, gomodguard_v2, govet, lll, mnd, modernize, nestif, perfsprint, prealloc, predeclared, revive, staticcheck, unparam, whitespace, wrapcheck, gocritic] }\n", Options{}, `done  created serenity.json from .golangci.yml, with 1 rule
 
   nakedret  no-bare-returns • max 31
 

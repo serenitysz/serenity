@@ -25,5 +25,9 @@ func two(id int, ctx context.Context, name string, parent context.Context) {} //
 
 func late(ctx context.Context, id int, parent context.Context) {} // want `parameter "parent" in function "late" has type context.Context and must be the first parameter`
 
+func third(first, second context.Context, id int, last context.Context) {} // want `parameter "last" in function "third" has type context.Context and must be the first parameter`
+
+func helperLate(t *testing.T, ctx context.Context, name string, parent context.Context) {} // want `parameter "parent" in function "helperLate" has type context.Context and must be the first parameter`
+
 // want `parameter "ctx" in function "testHelper" has type context.Context and must be the first parameter`
 func testHelper(t *testing.T, name string, ctx context.Context) {}

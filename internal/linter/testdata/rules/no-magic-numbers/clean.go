@@ -3,6 +3,7 @@ package sample
 import (
 	"os"
 	"strconv"
+	"time"
 )
 
 const timeout = 30
@@ -31,3 +32,5 @@ func conventional(text string) error {
 
 	return os.WriteFile(strconv.FormatInt(n, 16), nil, 0o600)
 }
+
+func release() time.Time { return time.Date(2026, time.March, 14, 9, 30, 0, 0, time.UTC) }

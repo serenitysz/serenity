@@ -113,8 +113,11 @@ func TestRunPretty(t *testing.T) {
 func TestRunWithoutRules(t *testing.T) {
 	enter(t, map[string]string{"a.go": "package a\n"})
 
-	if got := run(t, "", "pretty"); !strings.HasPrefix(got, "Serenity • no config file\n\n  linter.preset       default      recommended\n") ||
-		!strings.Contains(got, "\n  max-params          recommended  warn  max 5\n") {
+	got := run(t, "", "pretty")
+
+	// The spaces depend on the longest name of the preset.
+	if words := strings.Join(strings.Fields(got), " "); !strings.HasPrefix(words, "Serenity • no config file linter.preset default recommended ") ||
+		!strings.Contains(words, " max-params recommended warn max 5 ") {
 		t.Errorf("without a config: got\n%s", got)
 	}
 

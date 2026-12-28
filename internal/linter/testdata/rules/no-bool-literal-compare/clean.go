@@ -21,6 +21,13 @@ func logical(ok bool) bool {
 	return ok && true
 }
 
+// A part of a condition that never changes is how some code turns another part off.
+func disabled(ok bool) bool {
+	const debug = false || true
+
+	return false && ok || debug && (true || ok)
+}
+
 type option interface{ apply() }
 
 type options = map[string]any

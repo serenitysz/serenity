@@ -2,16 +2,46 @@ package complexity
 
 import (
 	"bytes"
+	"go/token"
+	"slices"
+	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// lines has how many lines of a file have code, how many of these also have a comment, how many only have
-// comments, and how many blank ones are in a comment. The others are blank too, also when they are in a string.
-type lines struct{ code, both, comments, gaps int }
+// The kinds of lines that a limit can leave out.
+const (
+	Comments   = "comments"
+	BlankLines = "blank-lines"
+)
 
-// countLines counts the lines of a file. Without the comments of its syntax tree, all that they have is code.
-func countLines(runner *rules.Runner) (count lines) {
+// namesOf returns the kinds of lines in skip as a message has them.
+func namesOf(skip []string) string {
+	return strings.ReplaceAll(strings.Join(skip, " and "), "-", " ")
+}
+
+// linesWithout returns how many lines there are between two positions but for the kinds in skip.
+func linesWithout(skip []string, runner *rules.Runner, from, to token.Pos) int {
+	lines := countLines(runner, from, to)
+
+	count := lines.code
+	if !slices.Contains(skip, Comments) {
+		count += lines.comments
+	}
+
+	if !slices.Contains(skip, BlankLines) {
+		count += lines.blank
+	}
+
+	return count
+}
+
+// lines has how many lines have code, how many of these also have a comment, how many only have comments, and how
+// many are blank, also those in a string. The blank ones in a comment are none of these.
+type lines struct{ code, both, comments, blank int }
+
+// countLines counts the lines between two positions. Without the comments of the syntax tree, they are code.
+func countLines(runner *rules.Runner, from, to token.Pos) (count lines) {
 	var hasCode, hasComment bool
 
 	read := func(text []byte, has *bool) {
@@ -31,18 +61,22 @@ func countLines(runner *rules.Runner) (count lines) {
 				count.code++
 			case hasComment:
 				count.comments++
-			case has == &hasComment:
-				count.gaps++
+			case has == &hasCode:
+				count.blank++
 			}
 
 			hasCode, hasComment, text = false, false, rest
 		}
 	}
 
-	src := runner.Src
-	at := len(src) - len(bytes.TrimPrefix(src, []byte("\ufeff"))) // a byte order mark is not code
+	src, at := runner.Src[:runner.Offset(to)], int(runner.Offset(from))
+	at = len(src) - len(bytes.TrimPrefix(src[at:], []byte("\ufeff"))) // a byte order mark is not code
 
 	for _, group := range runner.File.Comments {
+		if group.Pos() < from || group.Pos() >= to {
+			continue
+		}
+
 		for _, comment := range group.List {
 			start := int(runner.Offset(comment.Pos()))
 			end := start + commentLength(src[start:])
@@ -55,7 +89,10 @@ func countLines(runner *rules.Runner) (count lines) {
 	}
 
 	read(src[at:], &hasCode)
-	read([]byte("\n"), &hasCode) // it ends the last line
+
+	if !bytes.HasSuffix(src, []byte("\n")) {
+		read([]byte("\n"), &hasCode) // it ends the last line
+	}
 
 	return count
 }

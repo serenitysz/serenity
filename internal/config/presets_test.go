@@ -43,8 +43,11 @@ func TestPresets(t *testing.T) {
 		return strings.Join(all, " ")
 	}
 
-	recommended := "max-params=warn no-bare-returns=error no-defer-in-loop=error no-dot-imports=error " +
-		"no-empty-structs=warn use-const=warn use-context-first=warn use-slice-capacity=warn"
+	recommended := "max-params=warn no-atomic-assign=error no-bare-returns=error no-captured-results=error " +
+		"no-defer-in-loop=error no-dot-imports=error no-empty-structs=warn no-identical-conditions=error " +
+		"no-identical-operands=error no-recover-outside-defer=error no-return-in-defer=error no-sync-by-value=error " +
+		"no-unconditional-recursion=error no-value-receiver-changes=error use-const=warn use-context-first=warn " +
+		"use-slice-capacity=warn"
 
 	if got := severities(Default()); got != recommended {
 		t.Errorf("without a config the rules are\n%s\nwant\n%s", got, recommended)
@@ -144,7 +147,7 @@ func TestRulesOnTopOfThePreset(t *testing.T) {
 		"no-empty-structs":          {Off: true, Severity: "warn", Fix: "none"},
 		"max-params":                {Severity: "warn", Max: new(uint16(9))},
 		"max-func-lines":            {Severity: "warn", Max: new(uint16(60))},
-		"max-line-length":           {Severity: "info", Max: new(uint16(80))},
+		"max-line-length":           {Severity: "info", Max: new(uint16(80)), TabWidth: new(uint16(1))},
 		"no-defer-in-loop":          {Severity: "error"},
 		"no-bare-returns":           {Severity: "info"},
 		"use-slice-capacity":        {Severity: "warn", Fix: "none"},

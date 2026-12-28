@@ -6,10 +6,15 @@ var errorRules = []RuleMetadata{
 		Name:    "use-error-string-format",
 		Summary: "Start error messages in lower case and end them without punctuation, to read well inside longer ones.",
 		Message: "error message %1[ in function %2]" +
-			"{ should start with a lowercase letter and should not end with punctuation" +
-			"| should start with a lowercase letter| should not end with punctuation}",
+			"{ should start with a lowercase letter and should not end with punctuation or a newline" +
+			"| should start with a lowercase letter| should not end with punctuation or a newline}",
 		Preset: Strict,
 		Fixes:  IssueFixableFlag,
+		Settings: []Setting{{
+			Key: "functions", Example: `["status.Error"]`,
+			Summary: "Other functions that take the message of an error, as the code calls them. Those of errors, " +
+				"fmt and github.com/pkg/errors always count.",
+		}},
 		Wrong: `
 func parse(token string) error {
 	return errors.New("Invalid token.")

@@ -113,13 +113,13 @@ func (it *item) about() (all []string) {
 	for _, list := range []struct {
 		long int
 		noun string
-	}{{len(set.Packages), "package"}, {len(set.Kinds), "kind"}} {
+	}{{len(set.Packages), "package"}, {len(set.Kinds), "kind"}, {len(set.Patterns), "pattern"}} {
 		if list.long > 0 {
 			all = append(all, plural(list.long, list.noun))
 		}
 	}
 
-	set.Packages, set.Kinds = nil, nil
+	set.Packages, set.Kinds, set.Patterns = nil, nil, nil
 
 	if ends := strings.Count(set.Pattern, `\n`); ends > 0 { // a header can be a whole license
 		all = append(all, "pattern of "+plural(ends+1, "line"))

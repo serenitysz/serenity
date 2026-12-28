@@ -116,6 +116,7 @@ func objectSchema(v reflect.Value, rule *rules.RuleMetadata) schema {
 	var (
 		keys     properties
 		required []string
+		one      []schema // those that have one of the keys of which one is enough
 	)
 
 	for field := range v.Type().Fields() {
@@ -137,14 +138,21 @@ func objectSchema(v reflect.Value, rule *rules.RuleMetadata) schema {
 
 		keys = append(keys, property{key, value})
 
-		if field.Tag.Get("required") != "" {
+		switch field.Tag.Get("required") {
+		case "true":
 			required = append(required, key)
+		case "one":
+			one = append(one, schema{"required": []string{key}})
 		}
 	}
 
 	object := schema{"type": "object", "properties": keys, "additionalProperties": false}
 	if required != nil {
 		object["required"] = required
+	}
+
+	if one != nil {
+		object["anyOf"] = one
 	}
 
 	return object

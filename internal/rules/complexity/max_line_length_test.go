@@ -15,7 +15,7 @@ func TestMaxLineLength(t *testing.T) {
 
 	const limit = 20
 
-	fits := "// " + strings.Repeat("x", limit-3)
+	fits := "// x " + strings.Repeat("x", limit-5)
 	long := fits + "yy"
 
 	for _, tc := range []struct {
@@ -33,8 +33,8 @@ func TestMaxLineLength(t *testing.T) {
 		{"last line at the limit", "package p\n" + fits, nil},
 		{"last line with a line feed", "package p\n" + fits + "\n", nil},
 		{"last line over the limit", "package p\n" + long + "\n", []uint32{22}},
-		{"characters, not bytes", "package p\n// " + strings.Repeat("é", limit-3) + "\n", nil},
-		{"too many characters", "package p\n// " + strings.Repeat("é", limit-2) + "\n", []uint32{21}},
+		{"characters, not bytes", "package p\n// é " + strings.Repeat("é", limit-5) + "\n", nil},
+		{"too many characters", "package p\n// é " + strings.Repeat("é", limit-4) + "\n", []uint32{21}},
 		{"last line after a directive", "package p\n//line a.go:90\n" + fits + "\n", nil},
 		{"over the limit after a directive", "package p\n//line a.go:90\n" + long + "\nvar a = 1\n", []uint32{22}},
 	} {
@@ -51,7 +51,7 @@ func TestMaxLineLength(t *testing.T) {
 
 			var issues []rules.Issue
 			runner := rules.Runner{File: file, Fset: fset, Src: []byte(tc.src), Issues: &issues}
-			runner.Run([]rules.Rule{{Check: MaxLineLength(limit)}}, file)
+			runner.Run([]rules.Rule{{Check: MaxLineLength(limit, 1, nil)}}, file)
 
 			var got []uint32
 			for _, issue := range issues {
@@ -71,11 +71,15 @@ func TestMaxLineLength_Columns(t *testing.T) {
 
 	for _, tc := range []struct {
 		line       string
+		tabWidth   int
 		start, end uint32
 	}{
-		{"// 45678901", 11, 12},
-		{"// é5678901", 12, 13},
-		{"// 4567890éé\r", 11, 15},
+		{"// 45 78901", 1, 11, 12},
+		{"// é5 78901", 1, 12, 13},
+		{"// 45 7890éé\r", 1, 11, 15},
+		{"\tvar a = 1", 4, 8, 11},
+		{"var a\t\t= 1", 4, 7, 11}, // the second tab starts within the limit
+		{"// é\t8901", 4, 9, 11},
 	} {
 		src := "package p\n" + tc.line + "\n"
 		fset := token.NewFileSet()
@@ -87,7 +91,7 @@ func TestMaxLineLength_Columns(t *testing.T) {
 
 		var issues []rules.Issue
 		runner := rules.Runner{File: file, Fset: fset, Src: []byte(src), Issues: &issues}
-		runner.Run([]rules.Rule{{Check: MaxLineLength(10)}}, file)
+		runner.Run([]rules.Rule{{Check: MaxLineLength(10, tc.tabWidth, nil)}}, file)
 
 		if len(issues) != 1 || issues[0].Line != 2 || issues[0].Column != tc.start || issues[0].EndColumn != tc.end {
 			t.Errorf("%q: got %+v, want columns %d to %d", tc.line, issues, tc.start, tc.end)

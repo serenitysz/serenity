@@ -23,3 +23,16 @@ func factory(name string, base func() context.Context) {}
 func helper(t *testing.T, ctx context.Context) {}
 
 func anyHelper(tb testing.TB, ctx context.Context, name string) {}
+
+func nestedHelper(t *testing.T, ctx context.Context, parent context.Context, name string) {}
+
+// Context is a type of this package.
+type Context struct{}
+
+func local(name string, ctx Context) {}
+
+var callback = func(name string, ctx context.Context) {}
+
+type server interface {
+	Serve(name string, ctx context.Context)
+}

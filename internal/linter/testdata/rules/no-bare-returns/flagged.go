@@ -20,3 +20,22 @@ func outer() {
 
 	return
 }
+
+// Each function literal has results of its own.
+func nested() (err error) {
+	go func() (n int) {
+		return // want `avoid bare returns in function "anonymous function"`
+	}()
+
+	defer func() (n int) {
+		return n
+	}()
+
+	func() (n int) {
+		return func() (n int) {
+			return // want `avoid bare returns in function "anonymous function"`
+		}()
+	}()
+
+	return // want `avoid bare returns in function "nested"`
+}

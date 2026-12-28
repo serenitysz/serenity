@@ -32,6 +32,7 @@ const (
 	reviveMaxStatements = 50
 	reviveMaxStrings    = 2
 	reviveMaxStructs    = 5
+	reviveTabWidth      = 4
 	reviveConfidence    = 0.8
 	// capitalConfidence is how sure Revive is that an error message should not start with a capital.
 	capitalConfidence = 0.6
@@ -118,13 +119,6 @@ func (p *plan) reviveFile(tree map[string]any, none bool) error {
 
 // revive adds the rules that a config of Revive has on. severity is that of a rule without one.
 func (p *plan) revive(cfg *reviveConfig, severity string) {
-	if cfg.EnableAllRules {
-		p.others = p.others || !p.inside
-		if p.inside {
-			p.unmatched = append(p.unmatched, revive)
-		}
-	}
-
 	set := cfg.rules()
 	p.identicalBranches(set)
 
@@ -342,25 +336,19 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 		return p.functionLength(it, whole(argument(args, 1), reviveMaxFuncLines), statements)
 	case "line-length-limit":
 		set.Max = limit(whole(options["max"], whole(argument(args, 0), reviveMaxLineLength)))
-		p.note(it.from, "a tab counts as 4 characters there, and as 1 here")
-
-		if options["excludes"] != nil {
-			p.note(it.from, "its excludes have no equivalent")
-		}
+		set.TabWidth = limit(reviveTabWidth)
+		set.Allow = listOf(options["excludes"])
 	case "error-strings":
-		if len(args) > 0 {
-			p.note(it.from, "its other functions are not looked at here")
-		}
+		set.Functions = split(rules.Strings(args)...)
 	case "add-constant":
 		if it.rule == "no-repeated-strings" {
 			p.repeatedStrings(it, options)
 		} else {
 			set.Allow = numbers(options["allowints"], options["allowfloats"])
-
-			if options["ignorefuncs"] != nil {
-				p.note(it.from, "the numbers in the calls of its ignore-funcs count here")
-			}
+			set.AllowIn = split(text(options["ignorefuncs"]))
 		}
+	case "bool-literal-in-expr":
+		p.note(it.from, "it also finds true and false next to && and ||, which no rule here does")
 	case "receiver-naming":
 		if it.rule == "max-receiver-name-length" {
 			set.Max = limit(whole(options["maxlength"], 0))
@@ -370,7 +358,7 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 		return documented(it, args)
 	case "var-naming":
 		return p.varNaming(it, args)
-	case "unused-parameter":
+	case "unused-parameter", "unused-receiver":
 		if allow := text(options["allowregex"]); allow != "" {
 			set.Allow = []any{allow}
 		}
@@ -399,26 +387,23 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 			set.Allow = []any{"_"}
 		}
 	case "import-alias-naming":
-		return p.aliasPattern(it, args, options)
+		aliasPattern(it, args, options)
 	case "context-as-argument":
-		for typ := range strings.SplitSeq(text(options["allowtypesbefore"]), ",") {
-			if name := strings.TrimPrefix(typ, "*"); name != "" && !strings.HasPrefix(name, "testing.") {
-				p.note(it.from, "%s cannot come before the context here", typ)
+		for _, typ := range split(text(options["allowtypesbefore"])) {
+			if !strings.HasPrefix(strings.TrimPrefix(typ, "*"), "testing.") { // those always can
+				set.Allow = append(set.Allow, typ)
 			}
 		}
 	case "dot-imports":
-		if options["allowedpackages"] != nil {
-			p.note(it.from, "its allowed-packages are not allowed here")
-		}
+		set.Allow = listOf(options["allowedpackages"])
 	case "package-naming":
 		return packageNaming(it, options)
 	case "package-directory-mismatch":
-		folders, _ := options["ignoredirectories"].([]any)
-		set.Allow = unlessEmpty(folders)
+		set.Allow = listOf(options["ignoredirectories"])
 	case "confusing-naming":
 		p.note(it.from, "names such as Close and close are fine here")
 	case "comment-spacings":
-		set.Allow = unlessEmpty(args)
+		set.Allow = listOf(args)
 		p.note(it.from, codeIsFine)
 	case "filename-format":
 		set.Pattern = text(argument(args, 0))
@@ -427,6 +412,17 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 		start := regexp.MustCompile(`^(\(\?\w+\))?\^`) // after the flags
 		set.Pattern = start.ReplaceAllString(text(argument(args, 0)), `${1}^(//|/\*)`)
 		p.note(it.from, "the pattern also sees the // and the line ends here, so one for several lines must have them")
+	case "flag-parameter":
+		p.note(it.from, "there any condition on a bool parameter counts, and here only one that chooses between two bodies")
+	case "modifies-parameter":
+		p.note(it.from, "there any new value of a parameter counts, with a confidence of 0.5 or less; "+
+			"here only one that drops what the caller passed")
+	case "banned-characters":
+		set.Characters = rules.Strings(args)
+	case "enforce-map-style", "enforce-slice-style", "enforce-repeated-arg-type-style":
+		return setStyle(it, args, options)
+	case "string-format":
+		p.textPatterns(it, args)
 	}
 
 	return true
@@ -493,8 +489,7 @@ func packageNaming(it *item, options map[string]any) bool {
 		return !is("skipcollisionwithcommonstd")
 	}
 
-	more, _ := options["userdefinedbadnames"].([]any)
-	it.set.Words = unlessEmpty(rules.Strings(more))
+	it.set.Words = rules.Strings(listOf(options["userdefinedbadnames"]))
 
 	allow := func(names ...string) {
 		for _, name := range names {
@@ -516,7 +511,45 @@ func packageNaming(it *item, options map[string]any) bool {
 		allow("pkg")
 	}
 
-	return is("checkextrabadname") || !is("skipdefaultbadnamecheck") || !is("skiptoplevelcheck") || len(more) > 0
+	return is("checkextrabadname") || !is("skipdefaultbadnamecheck") || !is("skiptoplevelcheck") || it.set.Words != nil
+}
+
+// setStyle sets the style that a rule of Revive asks for, and returns false for "any". One of them can have
+// a style for parameters and another one for results.
+func setStyle(it *item, args []any, options map[string]any) bool {
+	of := map[string]any{
+		"use-param-type-style":  options["funcargstyle"],
+		"use-result-type-style": options["funcretvalstyle"],
+	}
+	it.set.Style = cmp.Or(text(argument(args, 0)), text(of[it.rule]), "any")
+
+	return it.set.Style != "any"
+}
+
+// textPatterns sets what string-format of Revive asks of the texts that functions get. Each argument has the
+// functions, an expression between slashes, with ! before it for one that must not match, and a message.
+func (p *plan) textPatterns(it *item, args []any) {
+	const message = 2
+
+	for _, arg := range args {
+		list, _ := arg.([]any)
+		pattern := rules.TextPattern{In: text(argument(list, 0)), Message: text(argument(list, message))}
+		expr, not := strings.CutPrefix(text(argument(list, 1)), "!")
+		expr = strings.TrimSuffix(strings.TrimPrefix(expr, "/"), "/")
+
+		if not {
+			pattern.Not = expr
+		} else {
+			pattern.Pattern = expr
+		}
+
+		if strings.Contains(expr, `\\`) {
+			p.note(it.from, "there %s gets a text as the code has it, such as \\n for a line end, "+
+				"and here the text itself", expr)
+		}
+
+		it.set.Patterns = append(it.set.Patterns, pattern)
+	}
 }
 
 // documented sets the kinds of names that the rules about comments look at. The options of exported add
@@ -546,8 +579,7 @@ func documented(it *item, args []any) bool {
 func (p *plan) varNaming(it *item, args []any) bool {
 	const third = 2 // the first two are lists
 
-	list, _ := argument(args, third).([]any)
-	options := optionsOf(list)
+	options := optionsOf(listOf(argument(args, third)))
 	is := func(option string) bool { return fmt.Sprint(options[option]) == "true" }
 
 	if it.rule == "use-go-naming" {
@@ -559,20 +591,9 @@ func (p *plan) varNaming(it *item, args []any) bool {
 		return true
 	}
 
-	allow, _ := argument(args, 0).([]any)
-	words, _ := argument(args, 1).([]any)
-	it.set.Allow, it.set.Words = unlessEmpty(allow), unlessEmpty(rules.Strings(words))
+	it.set.Allow, it.set.Words = listOf(argument(args, 0)), rules.Strings(listOf(argument(args, 1)))
 
 	return !is("skipinitialismnamechecks")
-}
-
-// unlessEmpty returns nil for a list without anything, as two settings are the same with either.
-func unlessEmpty[T any](list []T) []T {
-	if len(list) == 0 {
-		return nil
-	}
-
-	return list
 }
 
 // flags returns the options of a rule that are only names, without dashes and in lower case.
@@ -640,23 +661,13 @@ func (p *plan) repeatedStrings(it *item, options map[string]any) {
 	p.note(it.from, "strings of tests, logs and formats do not count here")
 }
 
-func (p *plan) aliasPattern(it *item, args []any, options map[string]any) bool {
-	allow, deny := text(options["allowregex"]), text(options["denyregex"])
-	if allow == "" {
-		allow = text(argument(args, 0))
+func aliasPattern(it *item, args []any, options map[string]any) {
+	it.set.Pattern = cmp.Or(text(options["allowregex"]), text(argument(args, 0)))
+
+	if deny := text(options["denyregex"]); deny != "" {
+		it.set.Deny = []string{deny}
+		it.set.Pattern = cmp.Or(it.set.Pattern, ".") // without a pattern, it allows any other name
 	}
-
-	if deny != "" {
-		if allow == "" {
-			return false
-		}
-
-		p.note(it.from, "its deny-regex has no equivalent")
-	}
-
-	it.set.Pattern = allow
-
-	return true
 }
 
 // blocklist adds the imports that Revive blocks: paths, or a map with the files that they are for.
@@ -690,18 +701,20 @@ func (p *plan) blocklist(it item, args []any) {
 	}
 }
 
-// reviveImport returns an import path as it is here: Revive writes those below one with **.
+// reviveImport returns the pattern for import paths where Revive writes any part of one as **, or the path as
+// it is when there is none.
 func reviveImport(path any) string {
-	if start, below := strings.CutSuffix(text(path), "/**"); below {
-		return start + rules.Below
+	pattern := strings.ReplaceAll(text(path), "**", rules.AnyImport)
+	if rules.ValidateImport(pattern) != nil {
+		return text(path)
 	}
 
-	return text(path)
+	return pattern
 }
 
 // blockPath adds an import path to those that are blocked, unless it is one that no config here has.
 func (p *plan) blockPath(from string, blocked rules.Imports, path, message string) {
-	if err := rules.ValidateImport(path); err != nil || strings.HasPrefix(path, "$") {
+	if rules.ValidateImport(path) != nil {
 		p.note(from, "%s cannot be blocked here", path)
 		return
 	}
@@ -737,9 +750,18 @@ func text(value any) string {
 	return s
 }
 
-// split returns the parts of a text that has commas between them.
-func split(text string) (parts []string) {
-	for part := range strings.SplitSeq(text, ",") {
+// listOf returns a value that is a list, or nil when it has nothing: two settings are the same with either.
+func listOf(value any) []any {
+	if all, _ := value.([]any); len(all) > 0 {
+		return all
+	}
+
+	return nil
+}
+
+// split returns the parts of some texts, which can have commas between them.
+func split(texts ...string) (parts []string) {
+	for part := range strings.SplitSeq(strings.Join(texts, ","), ",") {
 		if part = strings.TrimSpace(part); part != "" {
 			parts = append(parts, part)
 		}

@@ -150,11 +150,17 @@ func (o Order) Total() int { return sum(o.Items) }`,
 		ID:       MaxFuncLinesID,
 		Name:     "max-func-lines",
 		Summary:  "Split long functions into steps with clear names.",
-		Message:  "function[ %1] has %m lines; limit is %n",
+		Message:  "function[ %1] has %m lines[ without %b]; limit is %n",
 		Preset:   All,
 		Defaults: RuleConfig{Max: new(uint16(40))},
-		Settings: []Setting{{Key: "max", Summary: "The most lines that a function can have."}},
-		With:     `{ "max": 4 }`,
+		Settings: []Setting{
+			{Key: "max", Summary: "The most lines that a function can have."},
+			{
+				Key: "skip", Values: `enum:"comments,blank-lines"`, Example: `["comments", "blank-lines"]`,
+				Summary: "The lines that do not count: those that only have \"comments\", and \"blank-lines\".",
+			},
+		},
+		With: `{ "max": 4 }`,
 		Wrong: `
 func greet(name string) {
 	name = strings.TrimSpace(name)
@@ -218,9 +224,17 @@ func clean(user User) User {
 		Summary:  "Wrap long lines, so that they fit in reviews and split panes.",
 		Message:  "line has %m characters; limit is %n",
 		Preset:   All,
-		Defaults: RuleConfig{Max: new(uint16(80))},
-		Settings: []Setting{{Key: "max", Summary: "The most characters that a line can have."}},
-		With:     `{ "max": 40 }`,
+		Defaults: RuleConfig{Max: new(uint16(80)), TabWidth: new(uint16(1))},
+		Settings: []Setting{
+			{Key: "max", Summary: "The most characters that a line can have."},
+			{Key: "tabWidth", Summary: "How many characters a tab counts as."},
+			{
+				Key: "allow", Values: `check:"regexp"`, Example: `["https?://"]`,
+				Summary: "Regular expressions for the lines that can be longer, besides imports, directives and " +
+					"comments with a URL that fits in no line.",
+			},
+		},
+		With: `{ "max": 40 }`,
 		Wrong: `
 func send(ctx context.Context, to, subject string) error`,
 		Right: `

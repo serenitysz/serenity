@@ -60,3 +60,26 @@ func loops(next func() bool, events chan empty, seq func(func(int) bool), q quie
 
 	return last
 }
+
+type cursor struct{ next func(*int) bool }
+
+func calls(c *cursor, process func() bool) {
+	n := 0
+	for c.next(&n) {
+	}
+
+	for process() {
+	}
+
+	for process() || n > 0 {
+	}
+
+	if process() {
+		// Nothing else to do.
+	} else {
+		n++
+	}
+
+	go process()
+	select {}
+}

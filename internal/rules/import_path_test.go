@@ -63,3 +63,42 @@ func TestLastName(t *testing.T) {
 		}
 	}
 }
+
+// The path itself is the closest, and then the longest pattern that has it.
+func TestClosestImport(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		path     string
+		patterns []string
+		want     string
+	}{
+		{"log", nil, ""},
+		{"log", []string{"log"}, "log"},
+		{"log", []string{"log/..."}, "log/..."},
+		{"log", []string{"log/slog", "lo", "logs", "a/log", "log/slog/..."}, ""},
+		{"log/slog", []string{"log", "log/..."}, "log/..."},
+		{"log/slog", []string{"log/...", "log/slog"}, "log/slog"},
+		{"log/slog", []string{"...", "std", "log/..."}, "log/..."},
+		{"log/slog/internal", []string{"log/slog/...", "log/.../internal", "log/..."}, "log/.../internal"},
+		{"a/x/b/y/c", []string{"a/.../b/.../c"}, "a/.../b/.../c"},
+		{"a/b/c", []string{"a/.../b/.../c"}, "a/.../b/.../c"},
+		{"a/x/b", []string{"a/.../b/.../c", ".../a/b", "a/b/..."}, ""},
+		{"b", []string{".../b"}, ".../b"},
+		{"a/a/b", []string{".../a/b"}, ".../a/b"},
+
+		// Of two with the same length, the one with a name instead of dots.
+		{"a/b/c/d", []string{"a/.../d", "a/b/..."}, "a/b/..."},
+		{"a/b/c/d", []string{"a/b/...", "a/.../d"}, "a/b/..."},
+
+		{"net/http", []string{"std"}, "std"},
+		{"C", []string{"std"}, "std"},
+		{"example.com/std", []string{"std"}, ""},
+		{"example/a.b", []string{"std"}, "std"},
+		{"example.com/net", []string{".../std", "std"}, ""},
+	} {
+		if got := ClosestImport(tt.patterns, tt.path); got != tt.want {
+			t.Errorf("ClosestImport(%q, %q) = %q, want %q", tt.patterns, tt.path, got, tt.want)
+		}
+	}
+}

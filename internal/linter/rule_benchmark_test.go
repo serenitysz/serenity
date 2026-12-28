@@ -204,7 +204,7 @@ type Store%[1]d struct {
 func (s *Store%[1]d) Load(ctx context.Context, path string) ([]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read %%s: %%w", path, err)
+		return nil, fmt.Errorf("read %%s for %%s: %%w", path, s.Name, err)
 	}
 
 	var kept []string
@@ -355,13 +355,11 @@ func TestRulesDoNotAllocateOnCleanCode(t *testing.T) {
 			continue
 		}
 
-		// With the race detector, the pools of regexp lose some of what they get: one try without any is enough.
-		allocs := 1.0
-		for try := 0; try < 10 && allocs != 0; try++ {
-			allocs = testing.AllocsPerRun(10, func() { f.run() })
+		if raceDetector {
+			continue // the pools of regexp lose some of what they get
 		}
 
-		if allocs != 0 {
+		if allocs := testing.AllocsPerRun(10, func() { f.run() }); allocs != 0 {
 			t.Errorf("%s: %v allocations per run, want none", f.name, allocs)
 		}
 	}

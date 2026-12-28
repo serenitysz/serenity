@@ -2,42 +2,41 @@ package bestpractices
 
 import (
 	"go/ast"
+	"slices"
 
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/rules/scope"
 )
 
-// UseContextFirst reports each context.Context that comes after other parameters.
-func UseContextFirst(runner *rules.Runner, node ast.Node) {
-	fn := node.(*ast.FuncDecl)
+// UseContextFirst returns the check for each context.Context that comes after other parameters. Those of a
+// type in allow, as the code writes it, and those of testing, such as *testing.T, can come before it.
+func UseContextFirst(allow []string) rules.Check {
+	return func(runner *rules.Runner, node ast.Node) {
+		fn := node.(*ast.FuncDecl)
+		params := fn.Type.Params.List
 
-	params := fn.Type.Params.List
-	if len(params) <= 1 {
-		return
-	}
+		first := 0 // the first one that no context can come after
+		for first < len(params) && (isContextType(params[first].Type) || canComeFirst(runner, params[first].Type, allow)) {
+			first++
+		}
 
-	first := 0
-
-	// Only one context can come first: others may follow it, as in (ctx, parent context.Context).
-	for first < len(params) && isContextType(params[first].Type) {
-		first++
-	}
-
-	// A test helper takes its *testing.T first, then the context.
-	if first == 0 && scope.IsTestType(params[0].Type) {
-		first = 1
-	}
-
-	for i := first + 1; i < len(params); i++ {
-		if isContextType(params[i].Type) {
-			reportContexts(runner, fn, i)
-			return
+		for i := first + 1; i < len(params); i++ {
+			if isContextType(params[i].Type) {
+				reportContexts(runner, fn, first)
+				return
+			}
 		}
 	}
 }
 
-// reportContexts reports every context parameter from the first misplaced one on. The issues do
-// not pass through a slice: most functions have none.
+func canComeFirst(runner *rules.Runner, typ ast.Expr, allow []string) bool {
+	return scope.IsTestType(typ) || slices.ContainsFunc(allow, func(name string) bool {
+		return string(runner.Text(typ.Pos(), typ.End())) == name
+	})
+}
+
+// reportContexts reports every context after the parameter that none can come after. The issues do not pass
+// through a slice: most functions have none.
 func reportContexts(runner *rules.Runner, fn *ast.FuncDecl, first int) {
 	params := fn.Type.Params.List
 
@@ -47,7 +46,7 @@ func reportContexts(runner *rules.Runner, fn *ast.FuncDecl, first int) {
 	// reorders the whole list, so one suppressed offender keeps it as is.
 	if !rules.HasComment(runner.Text(fn.Type.Params.Opening, fn.Type.Params.Closing)) &&
 		!anySuppressed(runner, params[first:]) {
-		fix = reorderContextParams(runner, params)
+		fix = reorderContextParams(runner, params, first)
 	}
 
 	for i := first; i < len(params); i++ {
@@ -67,19 +66,13 @@ func reportContexts(runner *rules.Runner, fn *ast.FuncDecl, first int) {
 	}
 }
 
-// reorderContextParams returns the edit that moves the contexts before the other parameters, but
-// after the *testing.T of a test helper. What is between two parameters stays in its place, so a
-// list with one per line stays that way.
-func reorderContextParams(runner *rules.Runner, params []*ast.Field) *rules.Edit {
-	reordered := make([]*ast.Field, 0, len(params))
-
-	rest := params
-	if scope.IsTestType(params[0].Type) {
-		reordered, rest = append(reordered, params[0]), params[1:]
-	}
+// reorderContextParams returns the edit that moves the contexts to where the first other parameter is. What
+// is between two parameters stays in its place, so a list with one per line stays that way.
+func reorderContextParams(runner *rules.Runner, params []*ast.Field, first int) *rules.Edit {
+	reordered := slices.Clone(params[:first])
 
 	for _, contexts := range []bool{true, false} {
-		for _, param := range rest {
+		for _, param := range params[first:] {
 			if isContextType(param.Type) == contexts {
 				reordered = append(reordered, param)
 			}

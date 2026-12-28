@@ -446,4 +446,168 @@ func usage(w io.Writer) {
 		Same:    []string{"revive unnecessary-format"},
 		Similar: []string{"staticcheck S1039", "perfsprint"},
 	},
+	{
+		ID:      NoPaddedBlocksID,
+		Name:    "no-padded-blocks",
+		Summary: "Start and end a block with code, and not with an empty line.",
+		Message: "drop the empty line at the {start|end} of this block",
+		Preset:  All,
+		Fixes:   IssueFixableFlag,
+		Wrong: `
+func area(width, height int) int {
+
+	return width * height
+
+}`,
+		Right: `
+func area(width, height int) int {
+	return width * height
+}`,
+		Same: []string{"revive empty-lines", "whitespace"},
+	},
+	{
+		ID:      NoMultilineIfInitID,
+		Name:    "no-multiline-if-init",
+		Summary: "Write a statement of several lines above an if, and not before its condition.",
+		Message: "the statement before the condition takes %n lines; write it above the if",
+		Preset:  All,
+		Wrong: `
+func open(name string) error {
+	if err := connect(Options{
+		Name:  name,
+		Retry: true,
+	}); err != nil {
+		return fmt.Errorf("open %s: %w", name, err)
+	}
+
+	return nil
+}`,
+		Right: `
+func open(name string) error {
+	err := connect(Options{
+		Name:  name,
+		Retry: true,
+	})
+	if err != nil {
+		return fmt.Errorf("open %s: %w", name, err)
+	}
+
+	return nil
+}`,
+		Same: []string{"revive multiline-if-init"},
+	},
+	{
+		ID:      NoNestedStructsID,
+		Name:    "no-nested-structs",
+		Summary: "Give the struct in a field a name, so that other code can use its type.",
+		Message: "the struct in field %1 has no name; declare a type for it",
+		Preset:  All,
+		Wrong: `
+type Config struct {
+	Server struct {
+		Host string
+		Port int
+	}
+}`,
+		Right: `
+type Config struct {
+	Server Server
+}
+
+type Server struct {
+	Host string
+	Port int
+}`,
+		Same: []string{"revive nested-structs"},
+	},
+	{
+		ID:      UseMapStyleID,
+		Name:    "use-map-style",
+		Summary: "Write all empty maps the same: with make, or as a literal.",
+		Message: "{use make for an empty map, not a literal|use a literal for an empty map, not make}",
+		Fixes:   IssueFixableFlag,
+		Settings: []Setting{{
+			Key: "style", Values: `enum:"make,literal"`, Example: `"make"`,
+			Summary: "How to write an empty map: \"make\" for make(map[K]V), or \"literal\" for map[K]V{}.",
+		}},
+		With: `{ "style": "make" }`,
+		Wrong: `
+func count(words []string) map[string]int {
+	counts := map[string]int{}
+	for _, word := range words {
+		counts[word]++
+	}
+
+	return counts
+}`,
+		Right: `
+func count(words []string) map[string]int {
+	counts := make(map[string]int)
+	for _, word := range words {
+		counts[word]++
+	}
+
+	return counts
+}`,
+		Same: []string{"revive enforce-map-style"},
+	},
+	{
+		ID:      UseSliceStyleID,
+		Name:    "use-slice-style",
+		Summary: "Write all empty slices the same: with make, as a literal, or as nil.",
+		Message: "{use make for an empty slice, not a literal|use a literal for an empty slice, not make|" +
+			"use nil for an empty slice: declare it without a value, or write nil}",
+		Fixes: IssueFixableFlag,
+		Settings: []Setting{{
+			Key: "style", Values: `enum:"make,literal,nil"`, Example: `"literal"`,
+			Summary: "How to write an empty slice: \"make\" for make([]T, 0), \"literal\" for []T{}, or \"nil\" for " +
+				"var list []T. The last one has no fix: a nil slice is null in JSON.",
+		}},
+		With: `{ "style": "literal" }`,
+		Wrong: `
+func tags() []string {
+	return make([]string, 0)
+}`,
+		Right: `
+func tags() []string {
+	return []string{}
+}`,
+		Same: []string{"revive enforce-slice-style"},
+	},
+	{
+		ID:      UseParamTypeStyleID,
+		Name:    "use-param-type-style",
+		Summary: "Write the type of parameters that share it the same everywhere: once, or after each name.",
+		Message: "parameters %1 and %2 {have the same type; write it once, after the last name|" +
+			"share a type; write it after each name}",
+		Fixes: IssueFixableFlag,
+		Settings: []Setting{{
+			Key: "style", Values: `enum:"short,full"`, Example: `"short"`,
+			Summary: "How to write the types: \"short\" for a, b int, or \"full\" for a int, b int.",
+		}},
+		With: `{ "style": "short" }`,
+		Wrong: `
+func resize(width int, height int) error`,
+		Right: `
+func resize(width, height int) error`,
+		Same: []string{"revive enforce-repeated-arg-type-style", "gocritic paramTypeCombine"},
+	},
+	{
+		ID:      UseResultTypeStyleID,
+		Name:    "use-result-type-style",
+		Summary: "Write the type of results that share it the same everywhere: once, or after each name.",
+		Message: "results %1 and %2 {have the same type; write it once, after the last name|" +
+			"share a type; write it after each name}",
+		Fixes: IssueFixableFlag,
+		Settings: []Setting{{
+			Key: "style", Values: `enum:"short,full"`, Example: `"short"`,
+			Summary: "How to write the types: \"short\" for a, b int, or \"full\" for a int, b int.",
+		}},
+		With: `{ "style": "short" }`,
+		Wrong: `
+func bounds() (low int, high int)`,
+		Right: `
+func bounds() (low, high int)`,
+		Same: []string{"revive enforce-repeated-arg-type-style", "gocritic paramTypeCombine"},
+	},
 }

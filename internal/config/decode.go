@@ -223,10 +223,27 @@ func (d *decoder) object(v reflect.Value, rule *rules.RuleMetadata) {
 		return
 	}
 
+	var (
+		one []string // the keys of which one is enough
+		has bool     // whether the object has one of them
+	)
+
 	for field := range v.Type().Fields() {
-		if field.Tag.Get("required") != "" && v.FieldByIndex(field.Index).Len() == 0 {
-			d.report(begin, "", "%s changes nothing without %q", d.name(), keyOf(field))
+		required := field.Tag.Get("required")
+		if required == "" {
+			continue
 		}
+
+		switch set := v.FieldByIndex(field.Index).Len() > 0; {
+		case required == "one":
+			one, has = append(one, strconv.Quote(keyOf(field))), has || set
+		case !set:
+			d.report(begin, "", "%s does nothing without %q", d.name(), keyOf(field))
+		}
+	}
+
+	if one != nil && !has {
+		d.report(begin, "", "%s does nothing without %s", d.name(), oneOf(one))
 	}
 }
 
@@ -382,6 +399,14 @@ func (d *decoder) check(start int, s string, tag reflect.StructTag) {
 	case "glob":
 		if err := rules.ValidateGlob(s); err != nil {
 			d.report(start, "", "%s: %v", d.name(), err)
+		}
+	case "call":
+		if _, err := rules.ParseTextArguments(s); err != nil {
+			d.report(start, "", "%s: %v", d.name(), err)
+		}
+	case "text":
+		if s == "" {
+			d.report(start, "", "%s is empty, which every name has", d.name())
 		}
 	case "regexp":
 		if _, err := regexp.Compile(s); err != nil {

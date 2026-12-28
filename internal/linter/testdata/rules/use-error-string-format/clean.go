@@ -35,3 +35,40 @@ func messages(name string, step int) error {
 
 	return nil
 }
+
+// These end with the signs that they are about, or with dots that say that something is left out.
+var signs = []error{
+	errors.New("values must be separated by ;"),
+	errors.New("a name cannot have any of .!:;"),
+	errors.New("the queries are select, insert..."),
+	errors.New("did you mean --config?"),
+}
+
+// A first word with another capital letter, a digit or a dot has a case of its own.
+var spelled = []error{
+	errors.New("XML time"),
+	errors.New("OTP should be ok"),
+	errors.New("H264 should be ok"),
+	errors.New("I/O should be ok"),
+	errors.New("U.S. should be ok"),
+	errors.New("Wi-Fi should be ok"),
+	errors.New("Version Negotiation failed"),
+}
+
+type stack struct{ items []string }
+
+func (s *stack) New(name string) {}
+
+func (s *stack) Errorf(format string, args ...any) {}
+
+// Only what the constructors of errors get is a message, and only when all of it is known.
+func others(errs *stack, format, prefix string) error {
+	errs.New("A name.")
+	errs.Errorf("Done with %s.", prefix)
+
+	if prefix != "" {
+		return errors.New(prefix + "Name.")
+	}
+
+	return fmt.Errorf(format, "A name.")
+}

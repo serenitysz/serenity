@@ -80,15 +80,33 @@ func TestReadReportsProblems(t *testing.T) {
 		"message":            {inRules(`"no-restricted-imports":{"packages":{"log":1}}`), `packages.log must be a string, not 1`, ""},
 		"duplicate package":  {inRules(`"no-restricted-imports":{"packages":{"log":"a","log":"b"}}`), `duplicate key "log"`, ""},
 		"glob of packages":   {inRules(`"no-restricted-imports":{"packages":["log/*"]}`), `packages[0]: "log/*" is not an import path: write log for one package, and log/... for`, ""},
-		"key of packages":    {inRules(`"no-restricted-imports":{"packages":{"log/...":"","a/.../b":""}}`), `packages.a/.../b: "a/.../b" is not an import path`, ""},
+		"key of packages":    {inRules(`"no-restricted-imports":{"packages":{"log/...":"","a/b...":""}}`), `packages.a/b...: "a/b..." is not an import path`, ""},
+		"allowed package":    {inRules(`"no-dot-imports":{"allow":["$gostd"]}`), `allow[0]: "$gostd" is not an import path`, ""},
+		"tab":                {inRules(`"max-line-length":{"tabWidth":0}`), `tabWidth must be a whole number from 1 to 65535, not 0`, ""},
+		"denied":             {inRules(`"use-import-alias-pattern":{"deny":["^v1$","(v"]}`), `deny[1] is not a valid regular expression`, ""},
+		"missing style":      {inRules(`"use-map-style":"warn"`), `linter.rules.use-map-style does nothing without "style"`, ""},
+		"style":              {inRules(`"use-map-style":{"style":"nil"}`), `unknown value "nil" for linter.rules.use-map-style.style; use "make" or "literal"`, ""},
+		"typo in a style":    {inRules(`"use-map-style":{"style":"litteral"}`), `did you mean "literal"?`, "literal"},
+		"characters":         {inRules(`"no-restricted-characters":{"characters":"é"}`), `characters must be a list of strings, not "é"`, ""},
+		"no characters":      {inRules(`"no-restricted-characters":{"characters":[]}`), `does nothing without "characters"`, ""},
+		"empty character":    {inRules(`"no-restricted-characters":{"characters":["é",""]}`), `characters[1] is empty, which every name has`, ""},
+		"patterns":           {inRules(`"use-string-patterns":{"patterns":{"in":"panic"}}`), `patterns must be a list of objects, not an object`, ""},
+		"no patterns":        {inRules(`"use-string-patterns":{"patterns":[]}`), `does nothing without "patterns"`, ""},
+		"pattern as a text":  {inRules(`"use-string-patterns":{"patterns":["panic"]}`), `patterns[0] must be an object, not "panic"`, ""},
+		"pattern of nothing": {inRules(`"use-string-patterns":{"patterns":[{"not":"a"}]}`), `patterns[0] does nothing without "in"`, ""},
+		"idle pattern":       {inRules(`"use-string-patterns":{"patterns":[{"in":"panic","message":"a"}]}`), `patterns[0] does nothing without "pattern" or "not"`, ""},
+		"key of a pattern":   {inRules(`"use-string-patterns":{"patterns":[{"in":"panic","patern":"a"}]}`), `unknown key "patern"; did you mean "pattern"?`, "pattern"},
+		"regexp in a list":   {inRules(`"use-string-patterns":{"patterns":[{"in":"panic","not":"("}]}`), `patterns[0].not is not a valid regular expression`, ""},
+		"function":           {inRules(`"use-string-patterns":{"patterns":[{"in":"panic, fmt.Errorf[x]","not":"a"}]}`), `patterns[0].in: "fmt.Errorf[x]" is not a function: write fmt.Errorf, `, ""},
+		"no function":        {inRules(`"use-string-patterns":{"patterns":[{"in":"panic,","not":"a"}]}`), `patterns[0].in: "" is not a function`, ""},
 		"allow":              {inRules(`"no-magic-numbers":{"allow":10}`), `allow must be a list of numbers, not 10`, ""},
 		"allowed":            {inRules(`"no-magic-numbers":{"allow":[10,"0x20"]}`), `allow[1] must be a number, at least 0, not "0x20"`, ""},
 		"negative allowed":   {inRules(`"no-magic-numbers":{"allow":[-1]}`), `allow[0] must be a number, at least 0, not -1`, ""},
 		"overrides":          {`{"linter":{"overrides":{}}}`, `linter.overrides must be a list of objects, not an object`, ""},
 		"override":           {`{"linter":{"overrides":["a"]}}`, `linter.overrides[0] must be an object, not "a"`, ""},
-		"override of all":    {override(`"rules":{"use-const":"off"}`), `linter.overrides[0] changes nothing without "files"`, ""},
-		"override of none":   {override(`"files":[],"rules":{"use-const":"off"}`), `linter.overrides[0] changes nothing without "files"`, ""},
-		"idle override":      {override(`"files":["a"]`), `linter.overrides[0] changes nothing without "rules"`, ""},
+		"override of all":    {override(`"rules":{"use-const":"off"}`), `linter.overrides[0] does nothing without "files"`, ""},
+		"override of none":   {override(`"files":[],"rules":{"use-const":"off"}`), `linter.overrides[0] does nothing without "files"`, ""},
+		"idle override":      {override(`"files":["a"]`), `linter.overrides[0] does nothing without "rules"`, ""},
 		"null":               {`{"linter":null}`, `linter must be an object, not null`, ""},
 		"root":               {`[1]`, `the config must be an object, not a list`, ""},
 		"duplicate":          {`{"linter":{"preset":"none","preset":"strict"}}`, `duplicate key "preset"; keep one of them`, ""},
@@ -199,12 +217,30 @@ func TestEveryRuleHasSettings(t *testing.T) {
 	}
 }
 
+// A rule that does nothing without a setting takes it from any part of the config, and is a problem only once.
+func TestIdleRules(t *testing.T) {
+	t.Parallel()
+
+	src := `{"linter":{"rules":{"use-map-style":"warn","use-slice-style":"warn","no-restricted-imports":{},"use-string-patterns":"off"},
+		"overrides":[{"files":["a"],"rules":{"use-slice-style":{"style":"nil"},"use-map-style":"error"}}]}}`
+
+	var got []string
+	for _, p := range decode("a", []byte(src), base(), nil) {
+		got = append(got, p.Key)
+	}
+
+	if want := []string{"linter.rules.use-map-style", "linter.rules.no-restricted-imports"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 // Reading must end and never panic, whatever the file holds.
 func FuzzDecode(f *testing.F) {
 	for _, src := range []string{
 		`{"linter":{"rules":{"no-magic-numbers":"warn","max-params":{"max":1},"max-func-lines":3}}}`,
 		`{"linter":{"overrides":[{"files":["a"],"rules":{"use-const":{"use":false}}},{}]}}`,
 		`{"a":[[{}],"\"",1e5],"files":{"exclude":[1,null,{}]}} // x`, `[]`, `"`, `1`, `{"":{"":""}}`,
+		`{"linter":{"rules":{"use-string-patterns":{"patterns":[{"in":"a.b[0].c, d","not":"a"},{}]},"use-map-style":{"style":"make"}}}}`,
 	} {
 		f.Add([]byte(src))
 	}
@@ -248,7 +284,13 @@ func TestReadOptions(t *testing.T) {
 		`"no-restricted-imports":{"packages":{"b":"use a","a/...":""}}`: `{"severity":"warn","packages":{"a/...":"","b":"use a"}}`,
 		`"no-magic-numbers":{"allow":[1e3,0.5,24]}`:                     `{"severity":"warn","allow":[1000,0.5,24]}`,
 		`"no-bare-returns":30`:                                          `{"severity":"error","max":30}`,
+		`"max-line-length":100`:                                         `{"severity":"warn","max":100,"tabWidth":1}`,
+		`"max-line-length":{"tabWidth":4,"allow":["a"]}`:                `{"severity":"warn","max":80,"tabWidth":4,"allow":["a"]}`,
 		`"no-bare-returns":"warn"`:                                      `"warn"`,
+
+		`"use-slice-style":{"style":"nil","fix":"none"}`:                   `{"severity":"warn","style":"nil","fix":"none"}`,
+		`"no-restricted-characters":{"characters":["é","__"]}`:             `{"severity":"warn","characters":["é","__"]}`,
+		`"use-string-patterns":{"patterns":[{"not":"\\.$","in":"panic"}]}`: `{"severity":"warn","patterns":[{"in":"panic","not":"\\.$"}]}`,
 	} {
 		path := filepath.Join(t.TempDir(), "serenity.json")
 		writeConfig(t, path, `{"linter":{"preset":"none","rules":{`+src+`}}}`)
@@ -272,8 +314,10 @@ func TestValidateImport(t *testing.T) {
 
 	for path, valid := range map[string]bool{
 		"log": true, "log/...": true, "C": true, "github.com/pkg/errors": true, "gopkg.in/yaml.v3/...": true, "../a": true,
-		"": false, "...": false, "/...": false, "log...": false, "log/": false, "log//...": false, "./log": false, "a/.../b": false,
-		"log/*": false, "log/**": false, "!log": false, "use log": false, "/log": true,
+		"...": true, "a/.../b": true, ".../a": true, "a/.../b/...": true, "std": true,
+		"": false, "/log": false, "/...": false, "log...": false, "...log": false, "a/b.../c": false, "a/.../...": false, "log/": false, "log//...": false,
+		"./log": false, "log/*": false, "log/**": false, "!log": false, "$gostd": false, "use log": false,
+		"log|os": false, `a\b`: false, "x.y/a+b~c@d-e_f": true,
 	} {
 		if err := rules.ValidateImport(path); (err == nil) != valid {
 			t.Errorf("%q: got %v, want valid: %v", path, err, valid)

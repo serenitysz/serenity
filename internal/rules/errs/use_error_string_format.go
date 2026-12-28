@@ -13,91 +13,118 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// UseErrorStringFormat reports the message of a returned error that starts with a capital letter, or
-// ends with punctuation.
-func UseErrorStringFormat(runner *rules.Runner, node ast.Node) {
-	for _, res := range node.(*ast.ReturnStmt).Results {
-		if lit, msg, ok := errorMessageLiteral(res); ok {
-			checkErrorMessage(runner, lit, msg)
+// UseErrorStringFormat returns the check for the message of an error that starts with a capital letter, or
+// ends with punctuation or a newline. functions has the names of others that take one. No one but the author
+// reads those of a test.
+func UseErrorStringFormat(functions []string) rules.Check {
+	return func(runner *rules.Runner, node ast.Node) {
+		call := node.(*ast.CallExpr)
+
+		for _, arg := range call.Args[:min(messagePlaces(call, functions), len(call.Args))] {
+			if lit, ok := arg.(*ast.BasicLit); ok && lit.Kind == token.STRING && !runner.IsTest() {
+				checkErrorMessage(runner, lit)
+				return
+			}
 		}
 	}
 }
 
-// errorMessageLiteral returns the string literal an error constructor in a return gets as its
-// message, with its value.
-func errorMessageLiteral(res ast.Expr) (*ast.BasicLit, string, bool) {
-	call, ok := res.(*ast.CallExpr)
-	if !ok || len(call.Args) == 0 || !rules.IsErrorConstructor(call) {
-		return nil, "", false
+// messagePlaces returns how many of the first arguments of a call can be the message of an error, by the name of
+// its function: one of the standard library, of a package such as github.com/pkg/errors, or of functions.
+func messagePlaces(call *ast.CallExpr, functions []string) int {
+	const first, afterError = 1, 2
+
+	if rules.IsErrorConstructor(call) {
+		return first
 	}
 
-	lit, ok := call.Args[0].(*ast.BasicLit)
-	if !ok || lit.Kind != token.STRING {
-		return nil, "", false
+	if fn, ok := call.Fun.(*ast.SelectorExpr); ok && isIdent(fn.X, "errors") {
+		switch fn.Sel.Name {
+		case "Errorf":
+			return first
+		case "Wrap", "Wrapf", "WithMessage", "WithMessagef":
+			return afterError
+		}
 	}
 
-	msg, err := strconv.Unquote(lit.Value)
-	if err != nil {
-		return nil, "", false
+	if slices.ContainsFunc(functions, func(name string) bool { return isCalled(call.Fun, name) }) {
+		return afterError
 	}
 
-	return lit, msg, true
+	return 0
 }
 
-func checkErrorMessage(runner *rules.Runner, lit *ast.BasicLit, msg string) {
-	capitalized, punctuated := startsCapitalized(runner, msg), endsWithPunctuation(msg)
+// isCalled reports whether the code has a name for a function, such as fail or fail.New.
+func isCalled(fun ast.Expr, name string) bool {
+	if sel, ok := fun.(*ast.SelectorExpr); ok {
+		pkg, fn, _ := strings.Cut(name, ".")
+		return sel.Sel.Name == fn && isIdent(sel.X, pkg)
+	}
 
+	return isIdent(fun, name)
+}
+
+func checkErrorMessage(runner *rules.Runner, lit *ast.BasicLit) {
 	const (
 		both = iota // what the options of the message of the rule are for
-		onlyCapital
-		onlyPunctuation
+		onlyStart
+		onlyEnd
 	)
 
 	var problem uint32
 
+	msg, _ := strconv.Unquote(lit.Value) // the parser accepts no other one
+	kept, capitalized := withoutEnd(msg), startsCapitalized(runner, msg)
+
 	switch {
-	case !capitalized && !punctuated:
-		return
-	case !punctuated:
-		problem = onlyCapital
-	case !capitalized:
-		problem = onlyPunctuation
-	default:
+	case capitalized && kept != msg:
 		problem = both
+	case capitalized:
+		problem = onlyStart
+	case kept != msg:
+		problem = onlyEnd
+	default:
+		return
 	}
 
 	issue := rules.Issue{ArgStr1: rules.PackContext2(msg, rules.CurrentFunctionName(runner)), ArgInt1: problem}
-	runner.ReportFixable(lit.Pos(), issue, fixErrorLiteral(runner, lit, capitalized, punctuated))
+	runner.ReportFixable(lit.Pos(), issue, fixErrorLiteral(runner, lit, msg[len(kept):], capitalized))
 }
 
-// errorPunctuation leaves out the question mark: did you mean --config? is a fine message.
-const errorPunctuation = ".!:;"
+// punctuation leaves out the question mark: did you mean --config? is a fine message.
+const punctuation = ".!:;"
 
-func endsWithPunctuation(msg string) bool {
-	if msg == "" || strings.IndexByte(errorPunctuation, msg[len(msg)-1]) < 0 {
-		return false
+// withoutEnd returns msg without the punctuation and the newlines at its end. Three dots after some text say
+// that it was cut, and signs after a space are what the message is about, as in separated by ; so both stay.
+func withoutEnd(msg string) string {
+	for {
+		if line := strings.TrimRight(msg, "\n"); line != msg {
+			msg = strings.TrimRight(line, " \n")
+		}
+
+		text := strings.TrimRight(msg, punctuation)
+		if text == msg || strings.HasSuffix(text, " ") || text != "" && strings.HasSuffix(msg, "...") {
+			return msg
+		}
+
+		msg = text
 	}
-
-	// Three dots after some text say that it was cut.
-	text, cut := strings.CutSuffix(msg, "...")
-
-	return !cut || text == ""
 }
 
 // startsCapitalized reports whether msg starts with a capital letter that is not part of an
 // initialism or a name. Like staticcheck's ST1005, a first word with another capital letter
 // or a digit after its first letter (HTTP, JSONError, GitHub, IPv6), with a dot, underscore
-// or parenthesis (os.Open, Read()), or that names a type, function or method of the package
-// keeps its case. So does a name of several words, such as Version Negotiation.
+// or parenthesis in it (os.Open, Read()), or that names a type, function or method of the package
+// keeps its case. So does a name of several words, such as Version Negotiation, but not an article before one.
 func startsCapitalized(runner *rules.Runner, msg string) bool {
 	first, size := utf8.DecodeRuneInString(msg)
 	if !unicode.IsUpper(first) {
 		return false
 	}
 
-	word := msg
-	if i := strings.IndexByte(msg, ' '); i >= 0 {
-		word = msg[:i]
+	word, rest := msg, ""
+	if i := strings.IndexFunc(msg, unicode.IsSpace); i >= 0 {
+		word, rest = msg[:i], strings.TrimSpace(msg[i:])
 	}
 
 	// The pronoun I, alone or in a contraction such as I'm, is always capitalized.
@@ -105,19 +132,21 @@ func startsCapitalized(runner *rules.Runner, msg string) bool {
 		return false
 	}
 
-	for _, r := range word[size:] {
+	for _, r := range strings.TrimRight(word[size:], punctuation) {
 		if unicode.IsUpper(r) || unicode.IsDigit(r) || r == '.' || r == '_' || r == '(' {
 			return false
 		}
 	}
 
-	if next, _ := utf8.DecodeRuneInString(strings.TrimPrefix(msg[len(word):], " ")); unicode.IsUpper(next) {
+	next, _ := utf8.DecodeRuneInString(rest)
+	if unicode.IsUpper(next) && word != "A" && word != "An" && word != "The" {
 		return false
 	}
 
 	name := strings.TrimRightFunc(word, unicode.IsPunct)
 
-	return !isProperName(name) && !declaredInPackage(runner, name)
+	// Any package with a type of error has a method called Error.
+	return !isProperName(name) && (name == "Error" || !declaredInPackage(runner, name))
 }
 
 // isProperName reports the names that error messages often start with and that are never written
@@ -168,18 +197,27 @@ func declaresTopLevel(file *ast.File, name string) bool {
 	return false
 }
 
-// fixErrorLiteral returns the edits that drop the trailing punctuation of a string literal and
-// lowercase its first letter. They change the literal as written, so escape sequences and the
-// quote style survive. No escape sequence ends in punctuation, so a trailing punctuation byte in
-// the source is always a literal character. There is no fix when it would leave an empty message
-// or the first letter is written as an escape.
-func fixErrorLiteral(runner *rules.Runner, lit *ast.BasicLit, lower, trim bool) *rules.Edit {
+// fixErrorLiteral returns the edits that drop the end of the message in a string literal, and that write
+// its first letter in lower case. They change the literal as written, so escape sequences and the quote
+// style survive. There is no fix when it would leave an empty message, or when an escape sequence stands
+// for the first letter or for some of the punctuation.
+func fixErrorLiteral(runner *rules.Runner, lit *ast.BasicLit, end string, lower bool) *rules.Edit {
 	start := lit.Pos() + 1 // after the quote
 	body := runner.Text(start, literalEnd(runner, lit)-1)
 	kept := body
 
-	if trim {
-		kept = bytes.TrimRight(bytes.TrimRight(body, errorPunctuation), " ")
+	for i := len(end); i > 0; i-- {
+		char := end[i-1 : i]
+		if char == "\n" && lit.Value[0] == '"' {
+			char = `\n`
+		}
+
+		var ok bool
+		if kept, ok = bytes.CutSuffix(kept, []byte(char)); !ok {
+			return nil
+		}
+
+		kept = bytes.TrimSuffix(kept, []byte("\r")) // before a line break in a raw string
 	}
 
 	if len(kept) == 0 || lower && kept[0] == '\\' {
@@ -188,7 +226,7 @@ func fixErrorLiteral(runner *rules.Runner, lit *ast.BasicLit, lower, trim bool) 
 
 	var fix *rules.Edit
 
-	if trim {
+	if end != "" {
 		fix = &rules.Edit{Start: runner.Offset(start) + uint32(len(kept)), End: runner.Offset(start) + uint32(len(body))}
 	}
 

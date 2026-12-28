@@ -136,14 +136,14 @@ func replaceComments(cfg *rules.Config, matches []match, linterName string, writ
 	}
 
 	var (
-		sources = make([]*source, len(files))
-		errs    = make([]error, len(files))
-		longest = lineLimit(&cfg.Linter)
-		n       = namesOf(&cfg.Linter, matches, linterName)
+		sources       = make([]*source, len(files))
+		errs          = make([]error, len(files))
+		longest, wide = lineLimit(&cfg.Linter)
+		n             = namesOf(&cfg.Linter, matches, linterName)
 	)
 
 	parallel.For(runtime.GOMAXPROCS(0), len(files), func(i int) {
-		s := newSource(files[i], issues[files[i].Path], longest)
+		s := newSource(files[i], issues[files[i].Path], longest, wide)
 		s.find(n)
 		s.replace()
 
@@ -215,8 +215,11 @@ func ruleSets(cfg *rules.LinterConfig) []rules.RuleSet {
 	return sets
 }
 
-// lineLimit returns how long a line can be in any file, or 0 when no rule says so.
-func lineLimit(cfg *rules.LinterConfig) (longest int) {
+// lineLimit returns how long a line can be in any file, or 0 when no rule says so, and how many characters a
+// tab counts as.
+func lineLimit(cfg *rules.LinterConfig) (longest, tabWidth int) {
+	tabWidth = 1
+
 	for _, set := range ruleSets(cfg) {
 		if !set.On(maxLineLength) {
 			continue
@@ -227,7 +230,11 @@ func lineLimit(cfg *rules.LinterConfig) (longest int) {
 		} else if longest == 0 {
 			longest = int(*rules.RuleNamed(maxLineLength).Defaults.Max)
 		}
+
+		if width := set[maxLineLength].TabWidth; width != nil {
+			tabWidth = max(tabWidth, int(*width))
+		}
 	}
 
-	return longest
+	return longest, tabWidth
 }

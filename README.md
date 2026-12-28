@@ -828,30 +828,34 @@ config error: 3 problems in the config file
 <!-- rules: go test ./internal/rules -update writes this table -->
 <table>
   <tr><th align="left">Errors</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
-  <tr><td><code>use-error-string-format</code></td><td>Start error messages in lower case and end them without punctuation, to read well inside longer ones.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>use-error-string-format</code></td><td>Start error messages in lower case and end them without punctuation, to read well inside longer ones.</td><td>strict</td><td><code>functions</code></td><td>safe</td></tr>
   <tr><td><code>no-unwrapped-errors</code></td><td>Wrap an error with fmt.Errorf and %w before returning it, so that its message can say where it came from.</td><td>strict</td><td></td><td>unsafe</td></tr>
   <tr><td><code>use-error-last</code></td><td>Return an error after the other results, where callers look for it.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>use-errorf</code></td><td>Use fmt.Errorf, or the Errorf of a test, instead of formatting the message first.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>no-redundant-if-return</code></td><td>Return the error of the last call as it is, instead of looking whether there is one.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
   <tr><td><code>use-errors-new</code></td><td>Use errors.New for a message that has nothing to format.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><th align="left">Imports</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
-  <tr><td><code>no-dot-imports</code></td><td>Keep the package name at each call, so that readers can tell where a name comes from.</td><td>recommended (error)</td><td></td><td></td></tr>
-  <tr><td><code>no-restricted-imports</code></td><td>Block the imports that your team agreed not to use.</td><td>none</td><td><code>packages</code></td><td></td></tr>
+  <tr><td><code>no-dot-imports</code></td><td>Keep the package name at each call, so that readers can tell where a name comes from.</td><td>recommended (error)</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>no-restricted-imports</code></td><td>Block the imports that your team agreed not to use.</td><td>none</td><td><code>packages</code>, <code>allow</code></td><td></td></tr>
   <tr><td><code>no-redundant-import-alias</code></td><td>Remove an import alias that repeats the name of the package.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>no-duplicate-imports</code></td><td>Import a package once, under one name.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-blank-imports</code></td><td>Import a package only for its effects in package main or in a test, or say why in a comment.</td><td>strict</td><td></td><td></td></tr>
   <tr><th align="left">Best practices</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>no-defer-in-loop</code></td><td>Do not defer inside a loop: the calls only run when the function returns, not after each turn.</td><td>recommended (error)</td><td></td><td></td></tr>
-  <tr><td><code>use-context-first</code></td><td>Put context.Context first among the parameters, as the standard library does.</td><td>recommended (warn)</td><td></td><td>unsafe</td></tr>
+  <tr><td><code>use-context-first</code></td><td>Put context.Context first among the parameters, as the standard library does.</td><td>recommended (warn)</td><td><code>allow</code></td><td>unsafe</td></tr>
   <tr><td><code>no-bare-returns</code></td><td>Write the values of each return, even when the results have names.</td><td>recommended (error)</td><td><code>max</code></td><td></td></tr>
-  <tr><td><code>no-magic-numbers</code></td><td>Give numbers a name that says what they mean.</td><td>all</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>no-magic-numbers</code></td><td>Give numbers a name that says what they mean.</td><td>all</td><td><code>allow</code>, <code>allowIn</code></td><td></td></tr>
   <tr><td><code>no-repeated-strings</code></td><td>Make constants of the strings that a file repeats.</td><td>all</td><td><code>max: 2</code>, <code>allow</code>, <code>allowIn</code></td><td></td></tr>
   <tr><td><code>use-slice-capacity</code></td><td>Create a slice with its final capacity when a loop appends one element per turn.</td><td>recommended (warn)</td><td></td><td>safe or unsafe</td></tr>
   <tr><td><code>max-params</code></td><td>Group parameters in a struct when a function takes too many.</td><td>recommended (warn)</td><td><code>max: 5</code></td><td></td></tr>
   <tr><td><code>no-empty-structs</code></td><td>Question named types that hold no data.</td><td>recommended (warn)</td><td></td><td></td></tr>
   <tr><td><code>use-const</code></td><td>Declare a value as a constant when nothing changes it.</td><td>recommended (warn)</td><td></td><td></td></tr>
-  <tr><td><code>use-getter-return</code></td><td>Return something other than an error from a function named Get.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>use-getter-return</code></td><td>Return something other than an error from a function whose name starts with Get.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-unexported-returns</code></td><td>Return types that callers can name from exported functions.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-unused-params</code></td><td>Remove the parameters that a function does not use, or call them _ when its type asks for them.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>no-unused-receivers</code></td><td>Leave out the name of a receiver that the method does not use.</td><td>all</td><td><code>allow</code></td><td>safe</td></tr>
+  <tr><td><code>no-flag-params</code></td><td>Write two functions instead of one whose bool parameter chooses between two bodies.</td><td>all</td><td></td><td></td></tr>
+  <tr><td><code>no-param-reassign</code></td><td>Keep the value that the caller passes: put another one in a new variable, and not in the parameter.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-deep-exit</code></td><td>End the program in main or init only, and return an error everywhere else.</td><td>all</td><td><code>allow</code></td><td></td></tr>
   <tr><td><code>no-deferred-call-chains</code></td><td>Do not defer what a call returns in the same line: the first call is not deferred.</td><td>all</td><td></td><td></td></tr>
   <tr><td><code>no-explicit-gc</code></td><td>Let the runtime choose when to collect garbage.</td><td>all</td><td></td><td></td></tr>
@@ -860,6 +864,7 @@ config error: 3 problems in the config file
   <tr><td><code>use-decimal-dates</code></td><td>Write the numbers of a date in decimal digits, without a zero in front: that makes them octal.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>use-cheap-operand-first</code></td><td>Compare variables before calling a function that goes through a text or a list.</td><td>all</td><td></td><td></td></tr>
   <tr><td><code>use-fmt-print</code></td><td>Use fmt to print: print and println are for the runtime of Go, and may leave the language.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>use-string-patterns</code></td><td>Give some functions only texts that look as your team agreed.</td><td>none</td><td><code>patterns</code></td><td></td></tr>
   <tr><th align="left">Correctness</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>no-empty-blocks</code></td><td>Remove empty blocks, or write what they were meant to do.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-ambiguous-returns</code></td><td>Name results that share a type, so that callers can tell them apart.</td><td>strict</td><td><code>max: 1</code></td><td></td></tr>
@@ -868,20 +873,20 @@ config error: 3 problems in the config file
   <tr><td><code>no-unreachable-code</code></td><td>Remove code that never runs, such as what comes after a return.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-exit-after-defer</code></td><td>Do not end the program in a function that has deferred something: it does not run.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-identical-branches</code></td><td>Do not write the same code in two branches of an if or a switch.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
-  <tr><td><code>no-identical-conditions</code></td><td>Do not ask the same twice in a chain of else if, or in a switch.</td><td>strict</td><td></td><td></td></tr>
-  <tr><td><code>no-identical-operands</code></td><td>Do not give an operator the same on both sides.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-identical-conditions</code></td><td>Do not ask the same twice in a chain of else if, or in a switch.</td><td>recommended (error)</td><td></td><td></td></tr>
+  <tr><td><code>no-identical-operands</code></td><td>Do not give an operator the same on both sides.</td><td>recommended (error)</td><td></td><td></td></tr>
   <tr><td><code>no-invalid-dates</code></td><td>Give time.Date numbers that a date can have: it makes another date of the others.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-invalid-struct-tags</code></td><td>Write struct tags that the packages which read them understand: they ignore the others.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
-  <tr><td><code>no-recover-outside-defer</code></td><td>Call recover in a function that is deferred: it does nothing anywhere else.</td><td>strict</td><td></td><td></td></tr>
-  <tr><td><code>no-return-in-defer</code></td><td>Do not return a value from a deferred function: nothing gets it.</td><td>strict</td><td></td><td></td></tr>
-  <tr><td><code>no-unconditional-recursion</code></td><td>Do not write a function that calls itself every time that it runs: it never ends.</td><td>strict</td><td></td><td></td></tr>
-  <tr><td><code>no-value-receiver-changes</code></td><td>Give a method that changes its receiver a pointer: any other receiver is a copy.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-recover-outside-defer</code></td><td>Call recover in a function that is deferred: it does nothing anywhere else.</td><td>recommended (error)</td><td></td><td></td></tr>
+  <tr><td><code>no-return-in-defer</code></td><td>Do not return a value from a deferred function: nothing gets it.</td><td>recommended (error)</td><td></td><td></td></tr>
+  <tr><td><code>no-unconditional-recursion</code></td><td>Do not write a function that calls itself every time that it runs: it never ends.</td><td>recommended (error)</td><td></td><td></td></tr>
+  <tr><td><code>no-value-receiver-changes</code></td><td>Give a method that changes its receiver a pointer: any other receiver is a copy.</td><td>recommended (error)</td><td></td><td></td></tr>
   <tr><td><code>no-wrong-marshal-receiver</code></td><td>Give methods such as MarshalJSON a value receiver, and those such as UnmarshalJSON a pointer.</td><td>all</td><td></td><td></td></tr>
   <tr><td><code>no-redundant-bool-if</code></td><td>Use a condition as it is instead of an if that turns it into true or false.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
   <tr><th align="left">Concurrency</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
-  <tr><td><code>no-atomic-assign</code></td><td>Do not assign the result of a function of sync/atomic to the variable that it changes.</td><td>strict</td><td></td><td>safe</td></tr>
-  <tr><td><code>no-captured-results</code></td><td>Do not share a named result with a goroutine that can run after the function returns.</td><td>strict</td><td></td><td></td></tr>
-  <tr><td><code>no-sync-by-value</code></td><td>Pass a lock, and what has one, by pointer: a copy is another lock.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-atomic-assign</code></td><td>Do not assign the result of a function of sync/atomic to the variable that it changes.</td><td>recommended (error)</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-captured-results</code></td><td>Do not share a named result with a goroutine that can run after the function returns.</td><td>recommended (error)</td><td></td><td></td></tr>
+  <tr><td><code>no-sync-by-value</code></td><td>Pass a lock, and what has one, by pointer: a copy is another lock.</td><td>recommended (error)</td><td></td><td></td></tr>
   <tr><td><code>no-waitgroup-go-misuse</code></td><td>Do not call Done, or panic, in a function given to the Go method of a sync.WaitGroup.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>use-waitgroup-go</code></td><td>Start a goroutine with the Go method of a sync.WaitGroup, which calls Add and Done itself.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><th align="left">Complexity</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
@@ -889,16 +894,16 @@ config error: 3 problems in the config file
   <tr><td><code>max-cyclomatic-complexity</code></td><td>Split functions with many paths, since each one needs a test.</td><td>all</td><td><code>max: 10</code></td><td></td></tr>
   <tr><td><code>max-exported-structs</code></td><td>Split files with many exported structs by what these are about.</td><td>all</td><td><code>max: 5</code></td><td></td></tr>
   <tr><td><code>max-file-lines</code></td><td>Split long files by what their parts are about.</td><td>all</td><td><code>max: 500</code>, <code>skip</code></td><td></td></tr>
-  <tr><td><code>max-func-lines</code></td><td>Split long functions into steps with clear names.</td><td>all</td><td><code>max: 40</code></td><td></td></tr>
+  <tr><td><code>max-func-lines</code></td><td>Split long functions into steps with clear names.</td><td>all</td><td><code>max: 40</code>, <code>skip</code></td><td></td></tr>
   <tr><td><code>max-func-statements</code></td><td>Split functions that do many things into steps with clear names.</td><td>all</td><td><code>max: 50</code></td><td></td></tr>
-  <tr><td><code>max-line-length</code></td><td>Wrap long lines, so that they fit in reviews and split panes.</td><td>all</td><td><code>max: 80</code></td><td></td></tr>
+  <tr><td><code>max-line-length</code></td><td>Wrap long lines, so that they fit in reviews and split panes.</td><td>all</td><td><code>max: 80</code>, <code>tabWidth</code>, <code>allow</code></td><td></td></tr>
   <tr><td><code>max-nesting</code></td><td>Return early, or move code to a function, instead of nesting control flow deeply.</td><td>all</td><td><code>max: 5</code></td><td></td></tr>
   <tr><td><code>max-results</code></td><td>Return a struct when a function has many results.</td><td>all</td><td><code>max: 3</code></td><td></td></tr>
   <tr><td><code>min-comment-density</code></td><td>Write comments in files that have few of them.</td><td>none</td><td><code>min</code></td><td></td></tr>
   <tr><th align="left">Naming</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>max-receiver-name-length</code></td><td>Use short receiver names, as is usual in Go.</td><td>strict</td><td><code>max: 1</code></td><td></td></tr>
   <tr><td><code>use-exported-name-pattern</code></td><td>Use exported names that match a pattern.</td><td>all</td><td><code>pattern</code></td><td></td></tr>
-  <tr><td><code>use-import-alias-pattern</code></td><td>Use import aliases that match a pattern.</td><td>strict</td><td><code>pattern</code></td><td></td></tr>
+  <tr><td><code>use-import-alias-pattern</code></td><td>Use import aliases that match a pattern.</td><td>strict</td><td><code>pattern</code>, <code>deny</code></td><td></td></tr>
   <tr><td><code>no-builtin-shadowing</code></td><td>Keep the names of the language, such as len and error, for what they are.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
   <tr><td><code>no-duration-unit-suffix</code></td><td>Leave units of time out of the name of a time.Duration, which is the same in all of them.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-generic-receiver-names</code></td><td>Name a receiver after its type, not this or self, and leave it out when the method does not use it.</td><td>strict</td><td></td><td>safe</td></tr>
@@ -916,6 +921,7 @@ config error: 3 problems in the config file
   <tr><td><code>use-lowercase-locals</code></td><td>Start the names of parameters, results and local variables with a lower-case letter.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>use-matching-package-name</code></td><td>Give a package the name of its folder, which is what people see when they import it.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
   <tr><td><code>use-package-name-format</code></td><td>Write the name of a package in lower case and without underscores.</td><td>strict</td><td><code>pattern</code></td><td></td></tr>
+  <tr><td><code>no-restricted-characters</code></td><td>Write names without the characters that your team agreed to avoid.</td><td>none</td><td><code>characters</code></td><td></td></tr>
   <tr><th align="left">Comments</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>use-doc-comment-format</code></td><td>Start the comment on an exported name with that name, so that go doc and searches read well.</td><td>all</td><td><code>kinds</code></td><td></td></tr>
   <tr><td><code>use-exported-comments</code></td><td>Say what each exported name is for in a comment.</td><td>all</td><td><code>kinds</code></td><td></td></tr>
@@ -941,6 +947,13 @@ config error: 3 problems in the config file
   <tr><td><code>use-slices-concat</code></td><td>Join slices with slices.Concat instead of an append for each: it is easier to read, and allocates once.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
   <tr><td><code>use-slices-sort</code></td><td>Sort with the package slices: it is faster than sort, and the compiler checks what it compares.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>no-redundant-format</code></td><td>Do not call a function that formats, such as fmt.Printf, for a text that has nothing to format.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-padded-blocks</code></td><td>Start and end a block with code, and not with an empty line.</td><td>all</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-multiline-if-init</code></td><td>Write a statement of several lines above an if, and not before its condition.</td><td>all</td><td></td><td></td></tr>
+  <tr><td><code>no-nested-structs</code></td><td>Give the struct in a field a name, so that other code can use its type.</td><td>all</td><td></td><td></td></tr>
+  <tr><td><code>use-map-style</code></td><td>Write all empty maps the same: with make, or as a literal.</td><td>none</td><td><code>style</code></td><td>safe</td></tr>
+  <tr><td><code>use-slice-style</code></td><td>Write all empty slices the same: with make, as a literal, or as nil.</td><td>none</td><td><code>style</code></td><td>safe</td></tr>
+  <tr><td><code>use-param-type-style</code></td><td>Write the type of parameters that share it the same everywhere: once, or after each name.</td><td>none</td><td><code>style</code></td><td>safe</td></tr>
+  <tr><td><code>use-result-type-style</code></td><td>Write the type of results that share it the same everywhere: once, or after each name.</td><td>none</td><td><code>style</code></td><td>safe</td></tr>
 </table>
 <!-- /rules -->
 

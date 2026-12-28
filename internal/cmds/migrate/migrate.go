@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/serenitysz/serenity/internal/cmds/document"
 	"github.com/serenitysz/serenity/internal/config"
@@ -204,6 +205,19 @@ func (p *plan) config(preset string) newConfig {
 	schema, linter := version.SchemaURL(version.Published()), p.linterConfig(preset)
 
 	return newConfig{schema, linter, p.files, p.issues}
+}
+
+// moduleOf returns the path of the module that a folder is in, or "" when there is none.
+func moduleOf(dir string) string {
+	mod, _ := os.ReadFile(filepath.Join(up(dir, "go.mod"), "go.mod"))
+
+	for line := range strings.Lines(string(mod)) {
+		if words := strings.Fields(line); len(words) > 1 && words[0] == "module" {
+			return strings.Trim(words[1], "\"`")
+		}
+	}
+
+	return ""
 }
 
 // up returns the closest folder with a file or folder of this name, from dir up, or dir when there is

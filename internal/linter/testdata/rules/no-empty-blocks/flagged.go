@@ -21,6 +21,26 @@ func branches(items []int, seen map[string]bool) {
 	}
 }
 
+func forms(events chan int, ready func() bool) {
+	// want `empty block in function "forms"; remove it or add a clarifying comment`
+	{
+	}
+
+	// want `empty block in function "forms"; remove it or add a clarifying comment`
+	if ok := ready(); ok {
+	} else if ok = ready(); ok {
+		_ = events
+	}
+
+	select {
+	case _, ok := <-events:
+		// want `empty block in function "forms"; remove it or add a clarifying comment`
+		if ok {
+		}
+	case events <- 1:
+	}
+}
+
 func spin(kind int) {
 	// want `empty block in function "spin"; remove it or add a clarifying comment`
 	switch kind {

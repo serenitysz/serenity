@@ -234,6 +234,17 @@
                   "minimum": 1,
                   "type": "integer"
                 },
+                "skip": {
+                  "description": "The lines that do not count: those that only have \"comments\", and \"blank-lines\".",
+                  "items": {
+                    "enum": [
+                      "comments",
+                      "blank-lines"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "fix": {
                   "$ref": "#/definitions/fix"
                 }
@@ -309,6 +320,21 @@
                   "maximum": 65535,
                   "minimum": 1,
                   "type": "integer"
+                },
+                "tabWidth": {
+                  "default": 1,
+                  "description": "How many characters a tab counts as.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "allow": {
+                  "description": "Regular expressions for the lines that can be longer, besides imports, directives and comments with a URL that fits in no line.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "fix": {
                   "$ref": "#/definitions/fix"
@@ -682,8 +708,40 @@
           "description": "Do not defer what a call returns in the same line: the first call is not deferred.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-deferred-call-chains"
         },
         "no-dot-imports": {
-          "$ref": "#/definitions/rule",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "allow": {
+                  "description": "The import paths of the packages that can have one.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
           "description": "Keep the package name at each call, so that readers can tell where a name comes from.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-dot-imports"
+        },
+        "no-duplicate-imports": {
+          "$ref": "#/definitions/rule",
+          "description": "Import a package once, under one name.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-duplicate-imports"
         },
         "no-duration-unit-suffix": {
           "$ref": "#/definitions/rule",
@@ -704,6 +762,10 @@
         "no-explicit-gc": {
           "$ref": "#/definitions/rule",
           "description": "Let the runtime choose when to collect garbage.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-explicit-gc"
+        },
+        "no-flag-params": {
+          "$ref": "#/definitions/rule",
+          "description": "Write two functions instead of one whose bool parameter chooses between two bodies.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-flag-params"
         },
         "no-generic-receiver-names": {
           "$ref": "#/definitions/rule",
@@ -845,6 +907,14 @@
                   },
                   "type": "array"
                 },
+                "allowIn": {
+                  "description": "Regular expressions for the functions whose arguments need no name, such as time.Sleep.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "fix": {
                   "$ref": "#/definitions/fix"
                 }
@@ -853,6 +923,22 @@
             }
           ],
           "description": "Give numbers a name that says what they mean.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-magic-numbers"
+        },
+        "no-multiline-if-init": {
+          "$ref": "#/definitions/rule",
+          "description": "Write a statement of several lines above an if, and not before its condition.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-multiline-if-init"
+        },
+        "no-nested-structs": {
+          "$ref": "#/definitions/rule",
+          "description": "Give the struct in a field a name, so that other code can use its type.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-nested-structs"
+        },
+        "no-padded-blocks": {
+          "$ref": "#/definitions/rule",
+          "description": "Start and end a block with code, and not with an empty line.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-padded-blocks"
+        },
+        "no-param-reassign": {
+          "$ref": "#/definitions/rule",
+          "description": "Keep the value that the caller passes: put another one in a new variable, and not in the parameter.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-param-reassign"
         },
         "no-recover-outside-defer": {
           "$ref": "#/definitions/rule",
@@ -943,6 +1029,38 @@
           ],
           "description": "Make constants of the strings that a file repeats.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-repeated-strings"
         },
+        "no-restricted-characters": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "characters": {
+                  "description": "The characters that no name can have. A text of several is for names with all of them in a row.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Write names without the characters that your team agreed to avoid.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-restricted-characters"
+        },
         "no-restricted-imports": {
           "anyOf": [
             {
@@ -974,7 +1092,15 @@
                       "type": "object"
                     }
                   ],
-                  "description": "The import paths to block: a list, or an object that says what to use instead of each. log is only that package, and log/... also has those below it."
+                  "description": "The import paths to block: a list, or an object that says what to use instead of each. log is only that package, log/... also has those below it, and ... has all."
+                },
+                "allow": {
+                  "description": "The import paths that can stay, such as log/slog when log/... is blocked: the longest path that fits a package decides. \"std\" is the standard library.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "fix": {
                   "$ref": "#/definitions/fix"
@@ -1145,6 +1271,38 @@
           ],
           "description": "Remove the parameters that a function does not use, or call them _ when its type asks for them.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-unused-params"
         },
+        "no-unused-receivers": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "allow": {
+                  "description": "Regular expressions for the names that a receiver without a use can have, besides _.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Leave out the name of a receiver that the method does not use.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-unused-receivers"
+        },
         "no-unwrapped-errors": {
           "$ref": "#/definitions/rule",
           "description": "Wrap an error with fmt.Errorf and %w before returning it, so that its message can say where it came from.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-unwrapped-errors"
@@ -1259,7 +1417,34 @@
           "description": "Declare a value as a constant when nothing changes it.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-const"
         },
         "use-context-first": {
-          "$ref": "#/definitions/rule",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "allow": {
+                  "description": "The types that can come before it, as the code writes them. Those of testing always can.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
           "description": "Put context.Context first among the parameters, as the standard library does.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-context-first"
         },
         "use-decimal-dates": {
@@ -1363,7 +1548,34 @@
           "description": "Start the names of error variables with Err, or with err when only the package uses them.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-error-naming"
         },
         "use-error-string-format": {
-          "$ref": "#/definitions/rule",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "functions": {
+                  "description": "Other functions that take the message of an error, as the code calls them. Those of errors, fmt and github.com/pkg/errors always count.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
           "description": "Start error messages in lower case and end them without punctuation, to read well inside longer ones.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-error-string-format"
         },
         "use-errorf": {
@@ -1509,7 +1721,7 @@
         },
         "use-getter-return": {
           "$ref": "#/definitions/rule",
-          "description": "Return something other than an error from a function named Get.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-getter-return"
+          "description": "Return something other than an error from a function whose name starts with Get.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-getter-return"
         },
         "use-go-naming": {
           "anyOf": [
@@ -1563,6 +1775,14 @@
                   "description": "The regular expression that each alias must match.",
                   "minLength": 1,
                   "type": "string"
+                },
+                "deny": {
+                  "description": "Regular expressions that no alias can match.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "fix": {
                   "$ref": "#/definitions/fix"
@@ -1618,6 +1838,38 @@
         "use-lowercase-locals": {
           "$ref": "#/definitions/rule",
           "description": "Start the names of parameters, results and local variables with a lower-case letter.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-lowercase-locals"
+        },
+        "use-map-style": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "style": {
+                  "description": "How to write an empty map: \"make\" for make(map[K]V), or \"literal\" for map[K]V{}.",
+                  "enum": [
+                    "make",
+                    "literal"
+                  ],
+                  "type": "string"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Write all empty maps the same: with make, or as a literal.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-map-style"
         },
         "use-matching-package-name": {
           "anyOf": [
@@ -1688,9 +1940,106 @@
           ],
           "description": "Write the name of a package in lower case and without underscores.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-package-name-format"
         },
+        "use-param-type-style": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "style": {
+                  "description": "How to write the types: \"short\" for a, b int, or \"full\" for a int, b int.",
+                  "enum": [
+                    "short",
+                    "full"
+                  ],
+                  "type": "string"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Write the type of parameters that share it the same everywhere: once, or after each name.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-param-type-style"
+        },
+        "use-result-type-style": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "style": {
+                  "description": "How to write the types: \"short\" for a, b int, or \"full\" for a int, b int.",
+                  "enum": [
+                    "short",
+                    "full"
+                  ],
+                  "type": "string"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Write the type of results that share it the same everywhere: once, or after each name.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-result-type-style"
+        },
         "use-slice-capacity": {
           "$ref": "#/definitions/rule",
           "description": "Create a slice with its final capacity when a loop appends one element per turn.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-slice-capacity"
+        },
+        "use-slice-style": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "style": {
+                  "description": "How to write an empty slice: \"make\" for make([]T, 0), \"literal\" for []T{}, or \"nil\" for var list []T. The last one has no fix: a nil slice is null in JSON.",
+                  "enum": [
+                    "make",
+                    "literal",
+                    "nil"
+                  ],
+                  "type": "string"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Write all empty slices the same: with make, as a literal, or as nil.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-slice-style"
         },
         "use-slices-concat": {
           "$ref": "#/definitions/rule",
@@ -1699,6 +2048,74 @@
         "use-slices-sort": {
           "$ref": "#/definitions/rule",
           "description": "Sort with the package slices: it is faster than sort, and the compiler checks what it compares.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-slices-sort"
+        },
+        "use-string-patterns": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "patterns": {
+                  "description": "A list of objects: \"in\" has the functions, \"pattern\" a regular expression that the text has to match, \"not\" one that it must not match, and \"message\" what to say of another text. The text is the first argument: fmt.Errorf[1] is about the second one, and mail.Send[0].Subject about a field.",
+                  "items": {
+                    "additionalProperties": false,
+                    "anyOf": [
+                      {
+                        "required": [
+                          "pattern"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "not"
+                        ]
+                      }
+                    ],
+                    "properties": {
+                      "in": {
+                        "description": "The functions that get the text, with commas between them: \"errors.New, fmt.Errorf\". The text is their first argument. \"slog.Log[2]\" is about the third one, and \"mail.Send[0].Subject\" about a field of a struct.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "pattern": {
+                        "description": "A regular expression that the text has to match.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "not": {
+                        "description": "A regular expression that the text must not match.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "message": {
+                        "description": "What to say of a text that is not as it should be.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "in"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Give some functions only texts that look as your team agreed.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-string-patterns"
         },
         "use-switch-default": {
           "$ref": "#/definitions/rule",
