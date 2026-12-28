@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -32,7 +33,7 @@ func TestTheRegistryIsTrue(t *testing.T) {
 			linters := withSettings(t, meta)
 			for _, minor := range []int{rules.NewestGo, goMinor(mod), oldestGo} {
 				l := New(f.cfg, Options{})
-				l.goVersions.minors = map[string]int{noFolder: minor}
+				l.goVersions.minors = map[string]int{filepath.FromSlash(noFolder): minor}
 				linters = append(linters, l)
 			}
 
