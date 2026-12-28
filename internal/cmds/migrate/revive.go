@@ -119,13 +119,6 @@ func (p *plan) reviveFile(tree map[string]any, none bool) error {
 
 // revive adds the rules that a config of Revive has on. severity is that of a rule without one.
 func (p *plan) revive(cfg *reviveConfig, severity string) {
-	if cfg.EnableAllRules {
-		p.others = p.others || !p.inside
-		if p.inside {
-			p.unmatched = append(p.unmatched, revive)
-		}
-	}
-
 	set := cfg.rules()
 	p.identicalBranches(set)
 

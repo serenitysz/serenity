@@ -99,9 +99,7 @@ func isReplaceable(runner *rules.Runner) bool {
 		}
 	}
 
-	hidden, _ := scope.Find(runner.Stack, &ast.Ident{Name: "make", NamePos: runner.Ancestor(0).Pos()})
-
-	return hidden == nil
+	return scope.IsPredeclared(runner, "make")
 }
 
 func isParen(node ast.Node) bool {

@@ -288,7 +288,7 @@ linters:
 	}
 
 	if want := []string{
-		"gocritic", "govet", "modernize", "revive", "revive inefficient-map-lookup", "revive redundant-var-decl", "revive string-of-int",
+		"gocritic", "govet", "modernize", "revive inefficient-map-lookup", "revive redundant-var-decl", "revive string-of-int",
 		"revive time-equal", "revive unclosed-http-body", "revive unhandled-error", "staticcheck",
 	}; !slices.Equal(r.Unmatched, want) {
 		t.Errorf("unmatched: %v", r.Unmatched)

@@ -79,7 +79,7 @@ func (l *lineLimit) check(runner *rules.Runner, start, end int) {
 // hasToBeLong reports whether a line is a comment that no one can break: a directive such as //go:generate, or
 // one that is only too long by words that fit in no line, such as a URL.
 func (l *lineLimit) hasToBeLong(line []byte, length int) bool {
-	text := bytes.TrimLeft(line, " \t")
+	text := bytes.TrimLeft(line, " \t\ufeff") // a byte order mark can be before the first comment
 
 	comment, ok := bytes.CutPrefix(text, []byte("//"))
 	if !ok {
