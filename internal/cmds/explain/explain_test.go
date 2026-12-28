@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"go/format"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -280,8 +282,8 @@ func TestExamplesOfCode(t *testing.T) {
 func importsOf(code string) string {
 	var b strings.Builder
 
-	for _, name := range []string{"context", "errors", "fmt", "os", "time"} {
-		if strings.Contains(code, name+".") {
+	for _, name := range []string{"context", "errors", "fmt", "log", "os", "runtime", "sync", "sync/atomic", "time"} {
+		if regexp.MustCompile(`\b` + path.Base(name) + `\.`).MatchString(code) {
 			b.WriteString("import " + strconv.Quote(name) + "\n\n")
 		}
 	}

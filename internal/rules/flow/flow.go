@@ -96,34 +96,61 @@ func ofCall(runner *rules.Runner, expr ast.Expr) End {
 		return None
 	}
 
-	switch fn := call.Fun.(type) {
-	case *ast.Ident:
-		if fn.Name == "panic" {
-			return Panic
-		}
-	case *ast.SelectorExpr:
-		if exits(runner, fn) {
-			return Exit
-		}
+	if scope.IsNamed(call.Fun, "panic") {
+		return Panic
+	}
+
+	if Panics(runner, call) || EndsProgram(runner, call) || endsGoroutine(runner, call.Fun) {
+		return Exit
 	}
 
 	return None
 }
 
-// exits reports whether fn is a function of the standard library that never returns, or a method that
-// ends a test.
-func exits(runner *rules.Runner, fn *ast.SelectorExpr) bool {
+// Panics reports whether a call is one of panic, or of a function of log that does.
+func Panics(runner *rules.Runner, call *ast.CallExpr) bool {
+	switch fn := call.Fun.(type) {
+	case *ast.Ident:
+		return fn.Name == "panic"
+	case *ast.SelectorExpr:
+		switch name := fn.Sel.Name; name {
+		case "Panic", "Panicf", "Panicln":
+			return scope.Is(runner, fn, "log", name)
+		}
+	}
+
+	return false
+}
+
+// EndsProgram reports whether a call ends the program at once, without the deferred calls.
+func EndsProgram(runner *rules.Runner, call *ast.CallExpr) bool {
+	fn, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+
 	switch name := fn.Sel.Name; name {
 	case "Exit":
-		return scope.Is(runner, fn, "os", name)
-	case "Goexit":
-		return scope.Is(runner, fn, "runtime", name)
-	case "Fatalln", "Panic", "Panicf", "Panicln":
+		return scope.Is(runner, fn, "os", name) || scope.Is(runner, fn, "syscall", name)
+	case "Fatal", "Fatalf", "Fatalln":
 		return scope.Is(runner, fn, "log", name)
-	case "Fatal", "Fatalf":
-		return scope.Is(runner, fn, "log", name) || scope.IsTesting(runner, fn.X)
-	case "FailNow":
-		return scope.IsTesting(runner, fn.X)
+	}
+
+	return false
+}
+
+// endsGoroutine reports whether fn is the function that ends a goroutine, or a method that ends a test.
+func endsGoroutine(runner *rules.Runner, fn ast.Expr) bool {
+	sel, ok := fn.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+
+	switch sel.Sel.Name {
+	case "Goexit":
+		return scope.Is(runner, sel, "runtime", "Goexit")
+	case "Fatal", "Fatalf", "FailNow":
+		return scope.IsTesting(runner, sel.X)
 	}
 
 	return false

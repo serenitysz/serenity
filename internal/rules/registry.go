@@ -82,6 +82,7 @@ var groups = [...]struct {
 	{"Imports", importRules},
 	{"Best practices", practiceRules},
 	{"Correctness", correctnessRules},
+	{"Concurrency", concurrencyRules},
 	{"Complexity", complexityRules},
 	{"Naming", namingRules},
 	{"Comments", commentRules},

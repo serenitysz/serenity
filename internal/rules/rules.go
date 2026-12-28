@@ -17,6 +17,12 @@ type Runner struct {
 	// Declaring returns the files of the package that may declare a name, at package level or as a
 	// method, File among them. Nil stands for a package of its own.
 	Declaring func(name string) iter.Seq[*ast.File]
+	// Locks reports whether another file of the package may declare a type with something of the packages
+	// sync and sync/atomic in it. Nil stands for a package of its own.
+	Locks func(name string) bool
+	// Defers reports whether the package may defer a function or a method with a name, or give it to
+	// something that does. Nil stands for a file that nobody else sees.
+	Defers func(name string) bool
 	// Headers has those of the files in the folder, File among them, whatever their package. The ones of the
 	// run come first, in the order in which readers look for what a package says of itself: doc.go, then
 	// the file with its name, and then the others. Nil stands for a file without a folder.
@@ -87,6 +93,12 @@ func (r *Runner) Lines(node ast.Node) int {
 	}
 
 	return file.PositionFor(node.End(), false).Line - file.PositionFor(node.Pos(), false).Line + 1
+}
+
+// Line returns the line of a position, or 0 for a file without positions.
+func (r *Runner) Line(pos token.Pos) uint32 {
+	_, line, _ := r.locate(pos)
+	return uint32(line)
 }
 
 // FunctionContext is about the function that has the node being visited.
@@ -389,6 +401,30 @@ const (
 	NoBlankRangeValueID
 	NoRedundantVarDeclarationsID
 	NoSuperfluousElseID
+
+	// Those that find bugs.
+
+	NoAtomicAssignID
+	NoCapturedResultsID
+	NoSyncByValueID
+	NoWaitgroupGoMisuseID
+	NoExitAfterDeferID
+	NoIdenticalBranchesID
+	NoIdenticalConditionsID
+	NoIdenticalOperandsID
+	NoInvalidDatesID
+	NoInvalidStructTagsID
+	NoRecoverOutsideDeferID
+	NoReturnInDeferID
+	NoUnconditionalRecursionID
+	NoValueReceiverChangesID
+	NoWrongMarshalReceiverID
+	NoDeepExitID
+	NoDeferredCallChainsID
+	NoExplicitGCID
+	NoInsecureURLsID
+	NoUncheckedTypeAssertionsID
+	UseDecimalDatesID
 
 	ruleIDLimit
 )

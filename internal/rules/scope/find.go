@@ -5,6 +5,7 @@ package scope
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 )
 
 // commaOkValues is how many values a comma-ok form gives: the value and the bool.
@@ -50,9 +51,7 @@ func Find(stack []ast.Node, ident *ast.Ident) (*Declaration, int) {
 				return &Declaration{}, i
 			}
 		case *ast.FuncDecl:
-			if d = inFields(name, n.Type.TypeParams); d == nil && isIn(n.Body, use) {
-				d = inFields(name, n.Recv, n.Type.Params, n.Type.Results)
-			}
+			d = inFuncDecl(n, name, use)
 		case *ast.FuncLit:
 			if isIn(n.Body, use) {
 				d = inFields(name, n.Type.Params, n.Type.Results)
@@ -69,6 +68,37 @@ func Find(stack []ast.Node, ident *ast.Ident) (*Declaration, int) {
 	}
 
 	return nil, 0
+}
+
+func inFuncDecl(fn *ast.FuncDecl, name string, use token.Pos) *Declaration {
+	if fn.Recv != nil && len(fn.Recv.List) > 0 && IsReceiverTypeParam(fn.Recv.List[0].Type, name) {
+		return &Declaration{}
+	}
+
+	if d := inFields(name, fn.Type.TypeParams); d != nil || !isIn(fn.Body, use) {
+		return d
+	}
+
+	return inFields(name, fn.Recv, fn.Type.Params, fn.Type.Results)
+}
+
+// IsReceiverTypeParam reports whether recv, a receiver type such as *Set[K, V], names one of
+// its type parameters name.
+func IsReceiverTypeParam(recv ast.Expr, name string) bool {
+	for {
+		switch t := recv.(type) {
+		case *ast.ParenExpr:
+			recv = t.X
+		case *ast.StarExpr:
+			recv = t.X
+		case *ast.IndexExpr:
+			return IsNamed(t.Index, name)
+		case *ast.IndexListExpr:
+			return slices.ContainsFunc(t.Indices, func(e ast.Expr) bool { return IsNamed(e, name) })
+		default:
+			return false
+		}
+	}
 }
 
 // isIn reports whether use is in the body of a function or a loop, which is where the names before it are

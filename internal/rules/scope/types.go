@@ -15,6 +15,8 @@ const maxTypeSteps = 8
 // Types finds the types that the source spells out.
 type Types struct {
 	Runner *rules.Runner
+	// Quick makes LockOf miss the types of other files whose lock is in one of their parts.
+	Quick bool
 	// Foreign is set when the type comes from a function or method of another package.
 	Foreign bool
 	steps   int
@@ -47,7 +49,7 @@ func (r *Types) Of(stack []ast.Node, expr ast.Expr) ast.Expr {
 	case *ast.IndexExpr:
 		return r.Elem(r.Of(stack, e.X))
 	case *ast.SelectorExpr:
-		return r.field(r.Of(stack, e.X), e.Sel.Name)
+		return r.Field(r.Of(stack, e.X), e.Sel.Name)
 	case *ast.CallExpr:
 		return r.result(stack, e)
 	case *ast.Ident:
@@ -213,7 +215,8 @@ func (r *Types) imports(name string) bool {
 	})
 }
 
-func (r *Types) field(typ ast.Expr, name string) ast.Expr {
+// Field returns the type of a field that a struct has itself, or nil.
+func (r *Types) Field(typ ast.Expr, name string) ast.Expr {
 	if ptr, ok := typ.(*ast.StarExpr); ok {
 		typ = ptr.X
 	}
@@ -274,17 +277,32 @@ func (r *Types) Underlying(typ ast.Expr) ast.Expr {
 
 // Spec returns the declaration of a type at package level, or nil.
 func (r *Types) Spec(name string) *ast.TypeSpec {
-	for file := range r.Runner.FilesDeclaring(name) {
-		for _, decl := range file.Decls {
-			gen, ok := decl.(*ast.GenDecl)
-			if !ok {
-				continue
-			}
+	spec, _ := r.spec(name)
 
-			for _, spec := range gen.Specs {
-				if ts, ok := spec.(*ast.TypeSpec); ok && ts.Name.Name == name {
-					return ts
-				}
+	return spec
+}
+
+// spec is Spec with the file that has the declaration.
+func (r *Types) spec(name string) (*ast.TypeSpec, *ast.File) {
+	for file := range r.Runner.FilesDeclaring(name) {
+		if spec := specIn(file, name); spec != nil {
+			return spec, file
+		}
+	}
+
+	return nil, nil
+}
+
+func specIn(file *ast.File, name string) *ast.TypeSpec {
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+
+		for _, spec := range gen.Specs {
+			if ts, ok := spec.(*ast.TypeSpec); ok && ts.Name.Name == name {
+				return ts
 			}
 		}
 	}

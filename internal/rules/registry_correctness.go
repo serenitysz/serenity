@@ -99,4 +99,272 @@ func load(path string) []byte {
 }`,
 		Same: []string{"revive unreachable-code", "govet unreachable"},
 	},
+	{
+		ID:      NoExitAfterDeferID,
+		Name:    "no-exit-after-defer",
+		Summary: "Do not end the program in a function that has deferred something: it does not run.",
+		Message: "%a ends the program, so what line %n defers does not run",
+		Preset:  Strict,
+		Wrong: `
+func main() {
+	f, err := os.Create("report.txt")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer f.Close()
+
+	if err := write(f); err != nil {
+		log.Fatal(err)
+	}
+}`,
+		Right: `
+func main() {
+	if err := report(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func report() error {
+	f, err := os.Create("report.txt")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	return write(f)
+}`,
+		Same: []string{"revive defer", "gocritic exitAfterDefer"},
+	},
+	{
+		ID:      NoIdenticalBranchesID,
+		Name:    "no-identical-branches",
+		Summary: "Do not write the same code in two branches of an if or a switch.",
+		Message: "{both branches do the same, so the condition decides nothing|" +
+			"this branch does the same as the one at line %m; join them}",
+		Preset: Strict,
+		Settings: []Setting{{
+			Key: "allow", Values: `enum:"default"`, Example: `["default"]`,
+			Summary: "With \"default\", the default of a switch can do the same as one of its cases.",
+		}},
+		Wrong: `
+func price(member bool, amount int) int {
+	if member {
+		return amount * 9 / 10
+	} else {
+		return amount * 9 / 10
+	}
+}`,
+		Right: `
+func price(member bool, amount int) int {
+	if member {
+		return amount * 9 / 10
+	}
+
+	return amount
+}`,
+		Same: []string{
+			"revive identical-branches", "revive identical-ifelseif-branches", "revive identical-switch-branches",
+			"gocritic dupBranchBody",
+		},
+	},
+	{
+		ID:      NoIdenticalConditionsID,
+		Name:    "no-identical-conditions",
+		Summary: "Do not ask the same twice in a chain of else if, or in a switch.",
+		Message: "line %n asks the same, so this is never true here",
+		Preset:  Strict,
+		Wrong: `
+func grade(score int) string {
+	switch {
+	case score > 90:
+		return "A"
+	case score > 90:
+		return "B"
+	}
+
+	return "C"
+}`,
+		Right: `
+func grade(score int) string {
+	switch {
+	case score > 90:
+		return "A"
+	case score > 80:
+		return "B"
+	}
+
+	return "C"
+}`,
+		Same: []string{
+			"revive identical-ifelseif-conditions", "revive identical-switch-conditions",
+			"staticcheck SA4014", "gocritic dupCase",
+		},
+	},
+	{
+		ID:      NoIdenticalOperandsID,
+		Name:    "no-identical-operands",
+		Summary: "Do not give an operator the same on both sides.",
+		Message: "%a has the same operand twice; one of them should be something else",
+		Preset:  Strict,
+		Wrong: `
+func isInside(x, y, size int) bool {
+	return x < size && x < size
+}`,
+		Right: `
+func isInside(x, y, size int) bool {
+	return x < size && y < size
+}`,
+		Same:    []string{"revive constant-logical-expr", "staticcheck SA4000", "gocritic dupSubExpr"},
+		Similar: []string{"govet bools"},
+	},
+	{
+		ID:      NoInvalidDatesID,
+		Name:    "no-invalid-dates",
+		Summary: "Give time.Date numbers that a date can have: it makes another date of the others.",
+		Message: "{there is no %a %b, so time.Date gives another date|" +
+			"time.Date panics when the location is nil; use time.UTC or time.Local}",
+		Preset: Strict,
+		Wrong: `
+var deadline = time.Date(2026, 11, 31, 0, 0, 0, 0, time.UTC)`,
+		Right: `
+var deadline = time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)`,
+		Same: []string{"revive time-date"},
+	},
+	{
+		ID:      NoInvalidStructTagsID,
+		Name:    "no-invalid-struct-tags",
+		Summary: "Write struct tags that the packages which read them understand: they ignore the others.",
+		Message: "{the struct tag is malformed; write key:\"value\", with a space before the next key|" +
+			"the tag has %a twice, and only the first one counts|" +
+			"another field has the name %2 for %a too|" +
+			"%a has no option %2|" +
+			"before Go 1.24, %a has no option %2|" +
+			"%a does not see %b, which is not exported|" +
+			"with an option after it, - is the name of the field for %a; write only - to leave it out|" +
+			"%2 is not a value of the type of the field}",
+		Preset: Strict,
+		Settings: []Setting{{
+			Key: "allow", Example: `["db", "json:inline"]`,
+			Summary: "The keys to leave alone, such as \"db\", and the options to accept, such as \"json:inline\".",
+		}},
+		Wrong: "\ntype User struct {\n" +
+			"	Name  string `json:\"name\"`\n" +
+			"	Email string `json:\"email,omitemtpy\"`\n" +
+			"}",
+		Right: "\ntype User struct {\n" +
+			"	Name  string `json:\"name\"`\n" +
+			"	Email string `json:\"email,omitempty\"`\n" +
+			"}",
+		Same: []string{"revive struct-tag", "govet structtag", "staticcheck SA5008"},
+	},
+	{
+		ID:      NoRecoverOutsideDeferID,
+		Name:    "no-recover-outside-defer",
+		Summary: "Call recover in a function that is deferred: it does nothing anywhere else.",
+		Message: "{recover runs too early here to stop a panic|nothing defers this function, so recover stops no panic|" +
+			"nothing defers %a, so recover stops no panic}; defer a function that calls it",
+		Preset: Strict,
+		Wrong: `
+func run(job func()) {
+	defer recover()
+
+	job()
+}`,
+		Right: `
+func run(job func()) {
+	defer func() {
+		if cause := recover(); cause != nil {
+			log.Println("job failed:", cause)
+		}
+	}()
+
+	job()
+}`,
+		Same: []string{"revive defer"},
+	},
+	{
+		ID:      NoReturnInDeferID,
+		Name:    "no-return-in-defer",
+		Summary: "Do not return a value from a deferred function: nothing gets it.",
+		Message: "nothing gets what a deferred function returns; give it to a named result of the function around",
+		Preset:  Strict,
+		Wrong: `
+func save(f *os.File) error {
+	defer func() error {
+		return f.Close()
+	}()
+
+	return write(f)
+}`,
+		Right: `
+func save(f *os.File) (err error) {
+	defer func() {
+		err = errors.Join(err, f.Close())
+	}()
+
+	return write(f)
+}`,
+		Same: []string{"revive defer"},
+	},
+	{
+		ID:      NoUnconditionalRecursionID,
+		Name:    "no-unconditional-recursion",
+		Summary: "Do not write a function that calls itself every time that it runs: it never ends.",
+		Message: "%a calls itself here every time that it runs, so it never ends",
+		Preset:  Strict,
+		Wrong: `
+type Celsius int
+
+func (c Celsius) String() string {
+	return c.String() + "°C"
+}`,
+		Right: `
+type Celsius int
+
+func (c Celsius) String() string {
+	return strconv.Itoa(int(c)) + "°C"
+}`,
+		Same: []string{"revive unconditional-recursion", "staticcheck SA5007"},
+	},
+	{
+		ID:      NoValueReceiverChangesID,
+		Name:    "no-value-receiver-changes",
+		Summary: "Give a method that changes its receiver a pointer: any other receiver is a copy.",
+		Message: "the receiver is a copy, and nothing reads this change of %a; use a pointer receiver",
+		Preset:  Strict,
+		Wrong: `
+type Counter struct{ total int }
+
+func (c Counter) Add(n int) {
+	c.total += n
+}`,
+		Right: `
+type Counter struct{ total int }
+
+func (c *Counter) Add(n int) {
+	c.total += n
+}`,
+		Same: []string{"revive modifies-value-receiver", "staticcheck SA4005"},
+	},
+	{
+		ID:      NoWrongMarshalReceiverID,
+		Name:    "no-wrong-marshal-receiver",
+		Summary: "Give methods such as MarshalJSON a value receiver, and those such as UnmarshalJSON a pointer.",
+		Message: "{%a is only for pointers, so a value can be written without it; use a value receiver|" +
+			"%a reads into a copy; use a pointer receiver}",
+		Preset: All,
+		Wrong: `
+type Level int
+
+func (l *Level) MarshalText() ([]byte, error) {
+	return []byte(names[*l]), nil
+}`,
+		Right: `
+type Level int
+
+func (l Level) MarshalText() ([]byte, error) {
+	return []byte(names[l]), nil
+}`,
+		Same: []string{"revive marshal-receiver"},
+	},
 }

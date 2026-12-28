@@ -239,3 +239,161 @@ func f(a, b bool) int {
 		}
 	}
 }
+
+// Only the default of a switch can do the same as a case, and not two cases.
+func TestNoIdenticalBranches_Allow(t *testing.T) {
+	const src = `package p
+
+func f(n int) int {
+	switch n {
+	case 1:
+		return 1
+	case 2:
+		return 2
+	case 3:
+		return 2
+	default:
+		return 1
+	}
+}
+
+func g(n int) int {
+	switch n {
+	default:
+		return n
+	case 1:
+		return n
+	}
+}
+
+func h(ok bool) int {
+	if ok {
+		return 1
+	} else {
+		return 1
+	}
+}
+`
+
+	for _, tt := range []struct {
+		allow []any
+		want  []uint32
+	}{
+		{nil, []uint32{9, 11, 20, 26}},
+		{[]any{}, []uint32{9, 11, 20, 26}},
+		{[]any{"default"}, []uint32{9, 26}},
+	} {
+		if got, _ := found(t, "no-identical-branches", rules.RuleConfig{Allow: tt.allow}, src); !slices.Equal(got, tt.want) {
+			t.Errorf("allow %v: got the lines %v, want %v", tt.allow, got, tt.want)
+		}
+	}
+}
+
+func TestNoUncheckedTypeAssertions_Allow(t *testing.T) {
+	const src = `package p
+
+func f(v any) {
+	a := v.(int)
+	b, _ := v.(int)
+	var c, _ = v.(int)
+	d, ok := v.(int)
+	println(a, b, c, d, ok)
+}
+`
+
+	for _, tt := range []struct {
+		allow []any
+		want  []uint32
+	}{
+		{nil, []uint32{4, 5, 6}},
+		{[]any{"_"}, []uint32{4}},
+	} {
+		if got, _ := found(t, "no-unchecked-type-assertions", rules.RuleConfig{Allow: tt.allow}, src); !slices.Equal(got, tt.want) {
+			t.Errorf("allow %v: got the lines %v, want %v", tt.allow, got, tt.want)
+		}
+	}
+}
+
+// A key is left alone as a whole, and an option only for its key.
+func TestNoInvalidStructTags_Allow(t *testing.T) {
+	const src = "package p\n\ntype T struct {\n" +
+		"\tA int `json:\"a,inlined\"`\n" +
+		"\tB int `xml:\"b,inlined\"`\n" +
+		"\tC int `json:\"c,strin\"`\n" +
+		"\tD int `json:\"a\"`\n" +
+		"\tE int `json:\"e\" json:\"e\"`\n" +
+		"\tF int `json:\"f\"xml`\n" +
+		"}\n"
+
+	for _, tt := range []struct {
+		allow []any
+		want  []uint32
+	}{
+		{nil, []uint32{4, 5, 6, 7, 8, 9}},
+		{[]any{"json:inlined"}, []uint32{5, 6, 7, 8, 9}},
+		{[]any{"json:inlined", "xml:inlined", "json:strin"}, []uint32{7, 8, 9}},
+		{[]any{"json"}, []uint32{5, 9}},
+		{[]any{"inlined", "json:", ":inlined", "db", "db:x"}, []uint32{4, 5, 6, 7, 8, 9}},
+	} {
+		if got, _ := found(t, "no-invalid-struct-tags", rules.RuleConfig{Allow: tt.allow}, src); !slices.Equal(got, tt.want) {
+			t.Errorf("allow %v: got the lines %v, want %v", tt.allow, got, tt.want)
+		}
+	}
+}
+
+// The function that counts is the one of the file, also for a call in a literal inside of it.
+func TestNoDeepExit_Allow(t *testing.T) {
+	const src = `package p
+
+import "os"
+
+func fatal() { os.Exit(1) }
+
+func fatalf() {
+	func() { os.Exit(1) }()
+}
+
+type cmd struct{}
+
+func (cmd) usage() { os.Exit(2) }
+
+func isFatal() { os.Exit(1) }
+`
+
+	for _, tt := range []struct {
+		allow []any
+		want  []uint32
+	}{
+		{nil, []uint32{5, 8, 13, 15}},
+		{[]any{"^fatal"}, []uint32{13, 15}},
+		{[]any{"^fatal$", "^usage$"}, []uint32{8, 15}},
+		{[]any{"(?i)fatal", "usage"}, nil},
+	} {
+		if got, _ := found(t, "no-deep-exit", rules.RuleConfig{Allow: tt.allow}, src); !slices.Equal(got, tt.want) {
+			t.Errorf("allow %v: got the lines %v, want %v", tt.allow, got, tt.want)
+		}
+	}
+}
+
+// A pattern is about the whole address, as the code has it.
+func TestNoInsecureURLs_Allow(t *testing.T) {
+	const src = "package p\n\nconst (\n" +
+		"\ta = \"http://deb.debian.org/debian\"\n" +
+		"\tb = `http://deb.debian.org.acme.com/`\n" +
+		"\tc = \"ws://acme.com/http://deb.debian.org/\"\n" +
+		")\n"
+
+	for _, tt := range []struct {
+		allow []any
+		want  []uint32
+	}{
+		{nil, []uint32{4, 5, 6}},
+		{[]any{`^http://deb\.debian\.org/`}, []uint32{5, 6}},
+		{[]any{`deb\.debian\.org`}, nil},
+		{[]any{`^ws:`, `acme\.com/$`}, []uint32{4}},
+	} {
+		if got, _ := found(t, "no-insecure-urls", rules.RuleConfig{Allow: tt.allow}, src); !slices.Equal(got, tt.want) {
+			t.Errorf("allow %v: got the lines %v, want %v", tt.allow, got, tt.want)
+		}
+	}
+}
