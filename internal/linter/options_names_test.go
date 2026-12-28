@@ -275,7 +275,7 @@ func TestUseMatchingPackageName_Folders(t *testing.T) {
 func TestUseFileNamePattern(t *testing.T) {
 	files := map[string]string{}
 	for _, name := range []string{
-		"store.go", "user_store.go", "user-store.go", "Store.go", "store.gen.go", "store_linux_test.go", "2fa.go",
+		"store.go", "user_store.go", "user-store.go", "Shop.go", "store.gen.go", "store_linux_test.go", "2fa.go",
 		"user store.go", "größe.go", "a+b.go", "a@b.go", "-a.go",
 	} {
 		files["x/"+name] = "package x\n"
@@ -288,10 +288,10 @@ func TestUseFileNamePattern(t *testing.T) {
 		{"", []string{"-a.go", "a+b.go", "a@b.go", "größe.go", "user store.go"}},
 		{".", nil},
 		{`^[a-z0-9_]+\.go$`, []string{
-			"-a.go", "Store.go", "a+b.go", "a@b.go", "größe.go", "store.gen.go", "user store.go", "user-store.go",
+			"-a.go", "Shop.go", "a+b.go", "a@b.go", "größe.go", "store.gen.go", "user store.go", "user-store.go",
 		}},
 		{`_|\+`, []string{
-			"-a.go", "2fa.go", "Store.go", "a@b.go", "größe.go", "store.gen.go", "store.go", "user store.go", "user-store.go",
+			"-a.go", "2fa.go", "Shop.go", "a@b.go", "größe.go", "store.gen.go", "store.go", "user store.go", "user-store.go",
 		}},
 	} {
 		want := make([]string, len(tt.want))
