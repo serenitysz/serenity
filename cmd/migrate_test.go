@@ -32,6 +32,7 @@ func TestMigrate(t *testing.T) {
 		"dry run":   {"revive --dry-run", "", "", ""},
 		"printed":   {"revive -o -", "", "", ""},
 		"JSON":      {"revive --dry-run -f json", "", "", ""},
+		"comments":  {"golangci --comments", "serenity.json", "no-bare-returns", ""},
 		"which one": {"", "", "", "found more than one config: revive.toml, .golangci.yml"},
 	} {
 		t.Run(name, func(t *testing.T) {

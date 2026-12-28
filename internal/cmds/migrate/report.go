@@ -12,6 +12,7 @@ import (
 	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/render"
+	"github.com/serenitysz/serenity/internal/version"
 )
 
 const (
@@ -29,20 +30,23 @@ type report struct {
 	Serenity string `json:"serenity"`
 	Linter   string `json:"linter"`
 	// From is the config of the linter. Without one, this is about what the linter does by default.
-	From    string    `json:"from,omitempty"`
-	Output  string    `json:"output"`
-	Written bool      `json:"written"`
-	Config  newConfig `json:"config"`
-	Rules   []match   `json:"rules"`
+	From    string `json:"from,omitempty"`
+	Output  string `json:"output"`
+	Written bool   `json:"written"`
+	// Config is nil when only the comments were left to migrate, and so are the rest but Comments.
+	Config *newConfig `json:"config,omitempty"`
+	Rules  []match    `json:"rules"`
 	// Differences are the parts that are not the same here.
 	Differences []note `json:"differences"`
 	// Similar has what --similar would add, and Unmatched what only the other linter does. With
 	// OthersUnmatched, so are the rest of its rules, which its config turns on without naming them.
-	Similar         []match  `json:"similar"`
-	Unmatched       []string `json:"unmatched"`
-	OthersUnmatched bool     `json:"othersUnmatched"`
+	Similar         []match   `json:"similar"`
+	Unmatched       []string  `json:"unmatched"`
+	OthersUnmatched bool      `json:"othersUnmatched"`
+	Comments        *comments `json:"comments"`
 
 	opts *Options
+	root string // the folder that the paths of the config are for
 }
 
 // match is a rule of the other linter and the one here that takes its place.
@@ -53,10 +57,16 @@ type match struct {
 	about []string // its settings, for the report
 }
 
+func newEmptyReport(opts *Options) *report {
+	return &report{
+		Version: schemaVersion, Serenity: version.Version, From: opts.Path, Output: opts.Output,
+		Rules: []match{}, Differences: []note{}, Similar: []match{}, Unmatched: []string{}, opts: opts, root: ".",
+	}
+}
+
 // fill puts what a plan comes to in the report.
 func (r *report) fill(p *plan, preset string) {
-	r.Config = p.config(preset)
-	r.Rules, r.Similar, r.Unmatched = []match{}, []match{}, []string{}
+	r.Config = new(p.config(preset))
 
 	for i := range p.items {
 		it := &p.items[i]
@@ -80,7 +90,7 @@ func (r *report) fill(p *plan, preset string) {
 	slices.Sort(p.unmatched)
 	r.Unmatched = append(r.Unmatched, slices.Compact(p.unmatched)...)
 	r.OthersUnmatched = p.others
-	r.Differences = append([]note{}, p.notes...)
+	r.Differences = append(r.Differences, p.notes...)
 }
 
 func count(items []item, from string) (n int) {
@@ -157,6 +167,30 @@ func (r *report) title() string {
 
 // Print writes the report for people.
 func (r *report) Print(s render.Screen) {
+	if r.Config != nil {
+		r.printResult(s)
+	}
+
+	if r.opts.Comments {
+		r.printComments(s)
+	}
+
+	fmt.Fprintln(s)
+
+	if r.Config != nil {
+		r.printTable(s)
+		r.printRest(s)
+	}
+
+	if r.opts.Comments {
+		r.printLeft(s)
+	}
+
+	r.printCommands(s)
+}
+
+// printResult writes which config came of which other one.
+func (r *report) printResult(s render.Screen) {
 	on := map[string]bool{} // several rules there can be the same one here
 	for _, match := range r.Rules {
 		on[match.Rule] = true
@@ -174,11 +208,56 @@ func (r *report) Print(s render.Screen) {
 	default:
 		s.Info("would create %s %s", r.Output, result)
 	}
+}
 
-	fmt.Fprintln(s)
-	r.printTable(s)
-	r.printRest(s)
-	r.printCommands(s)
+// printComments writes how many comments changed, or would.
+func (r *report) printComments(s render.Screen) {
+	found := plural(r.Comments.Total, "comment") + " in " + plural(r.Comments.Files, "file")
+
+	switch {
+	case r.Comments.Total == 0:
+		s.Info("no comments to change")
+	case r.Comments.Written:
+		s.Done("changed %s", found)
+	default:
+		s.Info("would change %s", found)
+	}
+}
+
+// printLeft writes where the comments are that stay as they are.
+func (r *report) printLeft(s render.Screen) {
+	var idle, inexact []string
+
+	for _, left := range r.Comments.Left {
+		if place := fmt.Sprintf("%s:%d", left.Path, left.Line); left.Rules == nil {
+			idle = append(idle, place)
+		} else {
+			inexact = append(inexact, place)
+		}
+	}
+
+	for _, stay := range []struct {
+		say    func(format string, args ...any)
+		why    string
+		places []string
+	}{
+		{s.Warn, "ours would not hide the same", inexact},
+		{s.Info, "Serenity finds nothing there", idle},
+	} {
+		if len(stay.places) > 0 {
+			stay.say("left alone, as %s:", stay.why)
+			fmt.Fprintf(s, "  %s\n\n", render.Wrap(r.listed(stay.places), "  "))
+		}
+	}
+}
+
+// listed returns names as a list, which is short unless --verbose is set.
+func (r *report) listed(names []string) string {
+	if n := len(names) - maxListed; n > 1 && !r.opts.Verbose {
+		names = append(names[:maxListed:maxListed], fmt.Sprintf("and %d more (--verbose)", n))
+	}
+
+	return strings.Join(names, ", ")
 }
 
 // printTable writes each rule with the one that takes its place, and what is not the same.
@@ -252,10 +331,6 @@ func (r *report) printRest(s render.Screen) {
 		names = append(names, revive+" ("+plural(inRevive, "rule")+")")
 	}
 
-	if n := len(names) - maxListed; n > 1 && !r.opts.Verbose {
-		names = append(names[:maxListed], fmt.Sprintf("and %d more (--verbose)", n))
-	}
-
 	if r.OthersUnmatched {
 		names = append(names, "the others that it turns on")
 	}
@@ -266,7 +341,7 @@ func (r *report) printRest(s render.Screen) {
 
 	if len(names) > 0 {
 		s.Info("no match here, keep them in %s:", r.title())
-		fmt.Fprintf(s, "  %s\n", render.Wrap(strings.Join(names, ", "), "  "))
+		fmt.Fprintf(s, "  %s\n", render.Wrap(r.listed(names), "  "))
 	}
 
 	switch {
@@ -283,16 +358,42 @@ func (r *report) printCommands(s render.Screen) {
 		force = " --force"
 	}
 
+	again := strings.Replace(r.opts.Again, " --dry-run", "", 1)
+
 	switch {
-	case r.Written:
+	case r.Written || r.Config == nil && !r.opts.DryRun:
 		s.Command("check", "serenity check"+config.Flag(r.Output)+" ./...")
+	case r.Config == nil:
+		s.Command("change", again)
 	case r.opts.DryRun:
-		s.Command("create", strings.Replace(r.opts.Again, " --dry-run", "", 1)+force)
+		s.Command("create", again+force)
 	}
 
-	if len(r.Similar) > 0 {
+	if n := r.Comments.Total; n > 0 && !r.opts.Comments && r.Output != Stdout {
+		again += force
+		if r.Written {
+			again = r.opts.found()
+		}
+
+		s.Detail("comments", s.Paint(again+" --comments", render.Bold), "", " • "+plural(n, "comment"))
+	}
+
+	if len(r.Similar) > 0 && r.Config != nil {
 		s.Command("similar", r.opts.Again+" --similar"+force)
 	}
+}
+
+// found returns the command that finds both configs, once there is one of Serenity.
+func (o *Options) found() string {
+	command := "serenity migrate"
+
+	for _, arg := range []struct{ flag, value string }{{" ", o.Linter}, {" --path ", o.Path}, {" -o ", o.Output}} {
+		if arg.value != "" {
+			command += arg.flag + arg.value
+		}
+	}
+
+	return command
 }
 
 func plural(n int, noun string) string {

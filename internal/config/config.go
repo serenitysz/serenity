@@ -32,6 +32,13 @@ func load(path string, lines Lines) (*rules.Config, error) {
 		return nil, exception.ConfigError("could not read config file %q: %w", path, err)
 	}
 
+	return parse(path, data, lines)
+}
+
+// Parse is Read for a file that may not be there yet.
+func Parse(path string, data []byte) (*rules.Config, error) { return parse(path, data, nil) }
+
+func parse(path string, data []byte, lines Lines) (*rules.Config, error) {
 	cfg := base()
 	wd, _ := os.Getwd()
 

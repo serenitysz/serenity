@@ -90,8 +90,8 @@ type packageJob struct {
 	// first file of a segment can have the ones of all of it.
 	chunks [][]chunk
 	issues int
-	// suppressions has those of each file for Linter.Suppressions, set before done closes.
-	suppressions []FileSuppressions
+	// sources has each file that Linter.FilesWith found, set before done closes.
+	sources Sources
 }
 
 // segment is a stretch of a package's files that no file of another package comes between.

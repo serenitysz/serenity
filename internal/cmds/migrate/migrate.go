@@ -19,11 +19,15 @@ import (
 // Stdout is the output that prints the config instead of creating a file.
 const Stdout = "-"
 
+const configName = "serenity.json"
+
 // Options are the flags of serenity migrate.
 type Options struct {
 	Linter                          string // revive, golangci-lint, or "" to take the one that there is
 	Path, Output, Preset, Format    string
 	Force, DryRun, Similar, Verbose bool
+	// Comments replaces those that hide issues from the other linter.
+	Comments bool
 	// Again is this command as it was typed, for those that the report proposes.
 	Again string
 }
@@ -31,11 +35,10 @@ type Options struct {
 // Run creates a config that does what the one of another linter does, and writes a report of it to w.
 // If the config goes to w, the report goes to stderr.
 func Run(w, stderr io.Writer, opts Options) error {
-	to := w
+	to, stdout := w, io.Discard
 
-	printed := opts.Output == Stdout && opts.Format == document.Pretty
-	if printed {
-		to = stderr
+	if opts.Output == Stdout && opts.Format == document.Pretty {
+		to, stdout = stderr, w
 	}
 
 	return document.Write(to, opts.Format, "", func() (document.Document, error) {
@@ -44,20 +47,41 @@ func Run(w, stderr io.Writer, opts Options) error {
 			return nil, err
 		}
 
-		data := r.Config.format()
-
-		switch {
-		case printed:
-			if _, err = w.Write(data); err != nil {
-				err = exception.InternalError("could not write the config: %w", err)
-			}
-		case !opts.DryRun && opts.Output != Stdout:
-			err = config.Create(r.Output, data, opts.Force)
-			r.Written = err == nil
+		var cfg *rules.Config
+		if r.Config == nil {
+			cfg, err = config.Read(r.Output)
+		} else {
+			cfg, err = r.create(stdout)
 		}
+
+		if err != nil {
+			return nil, err
+		}
+
+		r.Comments, err = replaceComments(cfg, r.matches(), r.Linter, opts.Comments && !opts.DryRun)
 
 		return r, err
 	})
+}
+
+// create writes the config, and returns it as serenity check would read it.
+func (r *report) create(stdout io.Writer) (*rules.Config, error) {
+	data := r.Config.format()
+
+	switch {
+	case r.Output == Stdout:
+		if _, err := stdout.Write(data); err != nil {
+			return nil, exception.InternalError("could not write the config: %w", err)
+		}
+	case !r.opts.DryRun:
+		if err := config.Create(r.Output, data, r.opts.Force); err != nil {
+			return nil, err
+		}
+
+		r.Written = true
+	}
+
+	return config.Parse(filepath.Join(r.root, configName), data)
 }
 
 // newReport reads the config of the other linter and says what it comes to here.
@@ -68,28 +92,11 @@ func newReport(opts *Options) (*report, error) {
 		)
 	}
 
-	name, err := linterNamed(opts.Linter)
-	if err != nil {
-		return nil, err
-	}
+	r := newEmptyReport(opts)
 
-	r := &report{Version: schemaVersion, Serenity: version.Version, From: opts.Path, Output: opts.Output, opts: opts}
-	root := "."
-
-	if r.From == "" {
-		if r.From, err = find(name); err != nil {
-			return nil, err
-		}
-
-		root = filepath.Dir(r.From)
-	}
-
-	switch r.Output {
-	case "":
-		r.Output = filepath.Join(root, "serenity.json")
-	case Stdout:
-	default:
-		root = filepath.Dir(r.Output)
+	inUse, err := r.locate()
+	if err != nil || inUse && r.From == "" {
+		return r, err // without its config, any rule of the other linter counts
 	}
 
 	tree := map[string]any{"version": "2"} // without a file, golangci-lint does what version 2 does
@@ -100,17 +107,17 @@ func newReport(opts *Options) (*report, error) {
 		}
 	}
 
-	if r.Linter, err = linterOf(name, r.From, tree); err != nil {
+	if r.Linter, err = linterOf(r.Linter, r.From, tree); err != nil {
 		return nil, err
 	}
 
 	p := &plan{similar: opts.Similar, off: map[string]bool{}}
 
 	if r.Linter == revive {
-		p.project = newProject(root, root)
+		p.project = newProject(r.root, r.root)
 		err = p.reviveFile(tree, r.From == "")
 	} else {
-		err = p.golangciFile(tree, r.From, root)
+		err = p.golangciFile(tree, r.From, r.root)
 	}
 
 	if err != nil {
@@ -119,7 +126,62 @@ func newReport(opts *Options) (*report, error) {
 
 	r.fill(p, opts.Preset)
 
+	if inUse {
+		r.Config = nil
+		return r, nil
+	}
+
 	return r, r.check()
+}
+
+// locate finds the config of the other linter and where ours goes. It reports whether ours is there
+// already, so that only the comments are left to migrate.
+func (r *report) locate() (inUse bool, err error) {
+	o := r.opts
+
+	if r.Linter, err = linterNamed(o.Linter); err != nil {
+		return false, err
+	}
+
+	if r.From == "" {
+		if r.From, err = find(r.Linter); err != nil {
+			return false, err
+		}
+
+		r.root = filepath.Dir(r.From)
+	}
+
+	switch r.Output {
+	case "":
+		r.Output = filepath.Join(r.root, configName)
+	case Stdout:
+		return false, nil
+	default:
+		r.root = filepath.Dir(r.Output)
+	}
+
+	if !o.Comments || o.Force || o.Similar || o.Preset != "none" {
+		return false, nil
+	}
+
+	var current string
+
+	switch {
+	case o.Output != "":
+		current = o.Output
+	case r.From != "":
+		current, err = config.InDir(r.root)
+	default:
+		current, err = config.SearchConfigPath()
+	}
+
+	if err != nil || !isFile(current) {
+		return false, err
+	}
+
+	r.Output = current
+
+	return true, nil
 }
 
 // newConfig is the config to create. It has no more than what the other one says.

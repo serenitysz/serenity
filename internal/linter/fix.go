@@ -188,25 +188,10 @@ func (l *Linter) fixFile(p *pkg, i int) (parsedFile, error) {
 	}
 
 	edits, applied := l.chooseFixes(f.issues)
-	src := rules.ApplyEdits(f.src, edits)
-	fset := token.NewFileSet()
 
-	tree, err := parser.ParseFile(fset, path, src, l.ParseMode)
+	src, fset, tree, err := l.parseChanged(path, rules.ApplyEdits(f.src, edits), fix.wasFormatted)
 	if err != nil {
-		return parsedFile{}, exception.InternalError("the fixes would leave %q invalid, so it was not changed: %w", path, err)
-	}
-
-	text, err := formatted(fset, tree)
-	if err != nil {
-		return parsedFile{}, exception.InternalError("could not format %q after applying fixes: %w", path, err)
-	}
-
-	if !bytes.Equal(text, src) && fix.wasFormatted() {
-		src, fset = text, token.NewFileSet()
-
-		if tree, err = parser.ParseFile(fset, path, src, l.ParseMode); err != nil {
-			return parsedFile{}, exception.InternalError("formatting would leave %q invalid, so it stays: %w", path, err)
-		}
+		return parsedFile{}, err
 	}
 
 	fix.issues = append(fix.issues, applied...)
@@ -214,6 +199,41 @@ func (l *Linter) fixFile(p *pkg, i int) (parsedFile, error) {
 	next.reading.Do(func() {}) // src is what it would read
 
 	return parsedFile{file: next, fset: fset, tree: tree}, nil
+}
+
+// Format returns what a change leaves of a file as gofmt has it, if the file was so before.
+func (l *Linter) Format(path string, before, after []byte) ([]byte, error) {
+	src, _, _, err := l.parseChanged(path, after, l.newFixedFile(before).wasFormatted)
+
+	return src, err
+}
+
+// parseChanged parses what a change leaves of a file, once it is as gofmt has it if the file was so
+// before.
+func (l *Linter) parseChanged(
+	path string, src []byte, wasFormatted func() bool,
+) ([]byte, *token.FileSet, *ast.File, error) {
+	fset := token.NewFileSet()
+
+	tree, err := parser.ParseFile(fset, path, src, l.ParseMode)
+	if err != nil {
+		return nil, nil, nil, exception.InternalError("the changes leave %q invalid, so it stays as it is: %w", path, err)
+	}
+
+	text, err := formatted(fset, tree)
+	if err != nil {
+		return nil, nil, nil, exception.InternalError("could not format %q after changing it: %w", path, err)
+	}
+
+	if !bytes.Equal(text, src) && wasFormatted() {
+		src, fset = text, token.NewFileSet()
+
+		if tree, err = parser.ParseFile(fset, path, src, l.ParseMode); err != nil {
+			return nil, nil, nil, exception.InternalError("gofmt leaves %q invalid, so it stays as it is: %w", path, err)
+		}
+	}
+
+	return src, fset, tree, nil
 }
 
 // chooseFixes returns the edits of the fixes that can be applied together, in order, and their
