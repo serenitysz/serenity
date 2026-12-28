@@ -143,7 +143,7 @@ func (p *plan) revive(cfg *reviveConfig, severity string) {
 			continue
 		}
 
-		if idle(name, rule.Arguments) {
+		if idle(from, rule.Arguments) {
 			continue
 		}
 
@@ -200,16 +200,18 @@ const (
 	countsDefault = "a default counts there, and not here"
 )
 
-// idle reports whether a rule of Revive checks nothing, since only its arguments give it a limit.
-func idle(name string, args []any) bool {
-	switch name {
-	case "comments-density":
+// idle reports whether a rule of Revive checks nothing, since only its arguments say what it looks for.
+func idle(from string, args []any) bool {
+	switch from {
+	case revive + " comments-density":
 		return whole(argument(args, 0), 0) == 0
-	case "file-length-limit":
+	case revive + " file-length-limit":
 		return whole(optionsOf(args)["max"], 0) == 0
-	default:
-		return false
 	}
+
+	same, _ := replacing(from) // the rule here for it also does nothing without a setting
+
+	return len(args) == 0 && len(same) > 0 && same[0].Needs() != ""
 }
 
 // missing says why no rule here does what one of Revive does, or returns "" when one does or may come.

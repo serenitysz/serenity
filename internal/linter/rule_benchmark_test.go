@@ -268,9 +268,23 @@ func kind%[1]d(err error) string {
 		return "none"
 	case errors.Is(err, ErrEmpty):
 		return "empty"
-	default:
-		return "other"
 	}
+
+	return "other"
+}
+
+func depth%[1]d(err error) int {
+	total := 0
+
+	for {
+		if err = errors.Unwrap(err); err == nil {
+			break
+		}
+
+		total++
+	}
+
+	return total
 }
 
 // text%[1]d writes a value for a log.

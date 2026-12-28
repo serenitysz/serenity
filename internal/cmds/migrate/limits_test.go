@@ -63,6 +63,7 @@ func TestLimitsOfRevive(t *testing.T) {
 		{"file-length-limit", `[{ max = 0, skipComments = true }]`, `{}`, nil},
 		{"comments-density", `[15]`, `{"min-comment-density":{"severity":"warn","min":15}}`, []string{density}},
 		{"comments-density", ``, `{}`, nil},
+		{"imports-blocklist", ``, `{}`, nil},
 		{"add-constant", ``, `{"no-magic-numbers":"warn","no-repeated-strings":{"severity":"warn","max":2}}`, []string{strings}},
 		{
 			"add-constant", `[{ maxLitCount = "4", allowStrs = '"","GET", "a, b",` + "`raw`" + `,x', allowInts = "0,1,2" }]`,
@@ -103,7 +104,7 @@ func TestLimitsOfRevive(t *testing.T) {
 func TestAllRulesOfRevive(t *testing.T) {
 	r := migrated(t, "enableAllRules = true\n", Options{Path: "revive.toml"})
 
-	for _, name := range []string{"comments-density", "file-length-limit"} {
+	for _, name := range []string{"comments-density", "file-length-limit", "imports-blocklist"} {
 		if slices.Contains(r.Unmatched, "revive "+name) {
 			t.Errorf("%s is among those to keep: %v", name, r.Unmatched)
 		}

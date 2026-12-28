@@ -218,24 +218,33 @@ func isFallthrough(stmt ast.Stmt) bool {
 	return ok && branch.Tok == token.FALLTHROUGH
 }
 
-// breaks reports whether a break in node, a part of a loop, a switch or a select, ends it: one with its
-// label or, when direct is set, one without any.
-func breaks(node ast.Node, label string, direct bool) (found bool) {
-	ast.Inspect(node, func(n ast.Node) bool {
-		switch s := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.BranchStmt:
-			found = found || s.Tok == token.BREAK && (s.Label == nil && direct || s.Label != nil && s.Label.Name == label)
-		case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
-			if direct {
-				found = found || breaks(n, label, false)
-				return false
-			}
+// breaks reports whether a break in stmt, a part of a loop, a switch or a select, ends it: one with its label or,
+// when direct is set, one without any.
+func breaks(stmt ast.Stmt, label string, direct bool) bool {
+	switch s := stmt.(type) {
+	case *ast.BranchStmt:
+		return s.Tok == token.BREAK && (s.Label == nil && direct || s.Label != nil && s.Label.Name == label)
+	case *ast.LabeledStmt:
+		return breaks(s.Stmt, label, direct)
+	case *ast.IfStmt:
+		return breaks(s.Body, label, direct) || breaks(s.Else, label, direct)
+	case *ast.ForStmt:
+		return breaks(s.Body, label, false)
+	case *ast.RangeStmt:
+		return breaks(s.Body, label, false)
+	case *ast.SwitchStmt:
+		return breaks(s.Body, label, false)
+	case *ast.TypeSwitchStmt:
+		return breaks(s.Body, label, false)
+	case *ast.SelectStmt:
+		return breaks(s.Body, label, false)
+	}
+
+	for _, child := range List(stmt) {
+		if breaks(child, label, direct) {
+			return true
 		}
+	}
 
-		return !found
-	})
-
-	return found
+	return false
 }

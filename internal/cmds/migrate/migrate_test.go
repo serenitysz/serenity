@@ -122,7 +122,6 @@ func TestReviveRules(t *testing.T) {
 		{"imports-blocklist", `arguments = ["log", "net/**"]`, `{"no-restricted-imports":{"severity":"warn","packages":["log","net/..."]}}`, ""},
 		{"imports-blacklist", `arguments = ["crypto/md5"]`, `{"no-restricted-imports":{"severity":"warn","packages":["crypto/md5"]}}`, ""},
 		{"imports-blocklist", `arguments = ["log", "crypto/**/pkix"]`, `{"no-restricted-imports":{"severity":"warn","packages":["log"]}}`, "crypto/**/pkix cannot be blocked here"},
-		{"imports-blocklist", ``, "", ""},
 		{"identical-branches", ``, `{"no-identical-branches":"warn"}`, "here it also finds the cases of a switch that do the same"},
 		{"identical-ifelseif-branches", ``, `{"no-identical-branches":"warn"}`, "here it also finds the cases of a switch that do the same"},
 		{"identical-switch-branches", ``, `{"no-identical-branches":"warn"}`, ""},
