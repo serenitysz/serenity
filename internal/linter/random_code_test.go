@@ -247,21 +247,19 @@ func (m *mixer) file(r *rand.Rand) string {
 	return m.mix(r, m.files.pick(r.Uint64()), 1+r.IntN(8), func(string) bool { return true })
 }
 
-// typedFile is file without new mistakes in the types.
+// typedFile is file for the golden files that compile alone. What it returns compiles too.
 func (m *mixer) typedFile(r *rand.Rand, library *typetest.Library) string {
+	compiles := func(src string) bool {
+		problems, _ := library.Describe(map[string]string{"": src})
+		return len(problems) == 0
+	}
+
 	src := m.files.pick(r.Uint64())
-	was, _ := library.Describe(map[string]string{"": src})
+	for !compiles(src) {
+		src = m.files.pick(r.Uint64())
+	}
 
-	return m.mix(r, src, 40, func(changed string) bool {
-		is, _ := library.Describe(map[string]string{"": changed})
-		if len(missing(was, is)) > 0 {
-			return false
-		}
-
-		was = is
-
-		return true
-	})
+	return m.mix(r, src, 40, compiles)
 }
 
 func (m *mixer) mix(r *rand.Rand, src string, tries int, accept func(src string) bool) string {

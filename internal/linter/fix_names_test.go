@@ -53,10 +53,17 @@ var hidings = map[string]func(src map[string]string, name string, at int, hidden
 		src[name] += "\nfunc " + hidden + "() {}\n"
 	},
 	"in another file": func(src map[string]string, name string, _ int, hidden string) {
-		src["z_hides.go"] = packageClause.FindString(src[name]) + "\n\nfunc " + hidden + "() {}\n"
+		clause, _, _ := clauseOf(src[name])
+		src["z_hides.go"] = clause + "\n\nfunc " + hidden + "() {}\n"
 	},
 	"as a type of another file": func(src map[string]string, name string, _ int, hidden string) {
-		src["a_hides.go"] = packageClause.FindString(src[name]) + "\n\ntype (\n\t" + hidden + " struct{ next *" + hidden + " }\n)\n"
+		clause, _, _ := clauseOf(src[name])
+		src["a_hides.go"] = clause + "\n\ntype (\n\t" + hidden + " struct{ next *" + hidden + " }\n)\n"
+	},
+	"as an import": func(src map[string]string, name string, _ int, hidden string) {
+		if _, _, end := clauseOf(src[name]); !hasImport(src[name], hidden) {
+			src[name] = src[name][:end] + "\n\nimport \"example.com/" + hidden + "\"\n" + src[name][end:] + "\nvar _ " + hidden + ".T\n"
+		}
 	},
 	"as a variable": func(src map[string]string, name string, at int, hidden string) {
 		if _, body := functionAt(src[name], at); body > 0 {
@@ -68,6 +75,16 @@ var hidings = map[string]func(src map[string]string, name string, at int, hidden
 			src[name] = src[name][:params] + hidden + " struct{}, " + src[name][params:]
 		}
 	},
+}
+
+// hasImport reports whether a file imports something as name, or all the names of a package.
+func hasImport(src, name string) bool {
+	file, _ := parser.ParseFile(token.NewFileSet(), "", src, parser.ImportsOnly)
+
+	return slices.ContainsFunc(file.Imports, func(spec *ast.ImportSpec) bool {
+		known := rules.ImportName(spec)
+		return known == name || known == "."
+	})
 }
 
 // functionAt returns the offsets after the parentheses and the brace that open the outermost function at an

@@ -6,6 +6,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +62,7 @@ func fixInMemory(l *Linter, src map[string]string) (passes []fixPass, p *pkg, er
 	}
 }
 
+// commentsOf returns the comments of a file without their blanks, which fixes and gofmt can change.
 func commentsOf(tb testing.TB, src string) []string {
 	tb.Helper()
 
@@ -73,7 +75,7 @@ func commentsOf(tb testing.TB, src string) []string {
 
 	for _, group := range file.Comments {
 		for _, comment := range group.List {
-			if text := strings.Join(strings.Fields(comment.Text), " "); text != "//" {
+			if text := strings.Join(strings.Fields(comment.Text), ""); text != "//" {
 				all = append(all, text)
 			}
 		}
@@ -143,11 +145,16 @@ func declarationsOf(tb testing.TB, src string) (all []declaration) {
 	return all
 }
 
-// needHands are the rules with an unsafe fix that can leave code for the user to change, with the reason.
-var needHands = map[string]string{
-	"no-bool-literal-compare":   "the compared value can have a type of its own, which bool does not take the place of",
-	"no-redundant-import-alias": "the package can have another name than its path says",
-	"use-context-first":         "the calls keep the order of the arguments",
+// needHands has the mistakes in the types that the unsafe fixes of a rule can leave, for the user to correct.
+var needHands = map[string]*regexp.Regexp{
+	// The compared value can have a type of its own, which bool does not take the place of.
+	"no-bool-literal-compare": regexp.MustCompile(`^cannot use .* as bool value`),
+	// The package can have another name than its path says.
+	"no-redundant-import-alias": regexp.MustCompile(`^undefined: | imported as .* and not used$`),
+	// The calls keep the order of the arguments.
+	"use-context-first": regexp.MustCompile(`^cannot use .* in argument to `),
+	// println(f()) takes all the results of f, and with an argument before them, fmt.Fprintln does not.
+	"use-fmt-print": regexp.MustCompile(`^multiple-value `),
 }
 
 // aboutTheComments are the rules with a fix that takes comments away, with the reason.
@@ -224,19 +231,20 @@ func TestFixesOfChangedCode(t *testing.T) {
 func TestFixesOfTheStandardLibrary(t *testing.T) {
 	t.Parallel()
 
-	library, fixed := goldenLibrary(t), 0
+	library, linted, fixed := goldenLibrary(t), 0, 0
 
-	paths := sampled(packagesOfRealCode(library))
-	for _, path := range paths {
+	for _, path := range sampled(packagesOfRealCode(library)) {
 		t.Run(path, func(t *testing.T) {
+			linted++
+
 			for _, pass := range checkFixesOf(t, New(everyRule(t), Options{Write: true, Unsafe: true}), library.Sources(t, path), library) {
 				fixed += len(pass.fixed)
 			}
 		})
 	}
 
-	if fixed < len(paths) {
-		t.Errorf("only %d fixes: the packages say little of them", fixed)
+	if fixed < linted {
+		t.Errorf("only %d fixes in %d packages, which say little of them", fixed, linted)
 	}
 }
 
@@ -349,7 +357,13 @@ func checkPass(t *testing.T, pass fixPass, library *typetest.Library, unsafe boo
 	// The same mistake can be there more often, or with the new code in its message.
 	wasWrong, isWrong = slices.Compact(wasWrong), slices.Compact(isWrong)
 
-	if added := missing(wasWrong, isWrong); len(added) > len(missing(isWrong, wasWrong)) && !(unsafe && fixedOne(pass, needHands)) {
+	added := slices.DeleteFunc(missing(wasWrong, isWrong), func(mistake string) bool {
+		return unsafe && slices.ContainsFunc(pass.fixed, func(issue rules.Issue) bool {
+			known := needHands[rules.GetRuleName(issue.ID)]
+			return known != nil && known.MatchString(mistake)
+		})
+	})
+	if len(added) > len(missing(isWrong, wasWrong)) {
 		t.Errorf("the fixes break the types: %s\n%s", strings.Join(added, "\n"), describeIssues(pass.fixed))
 	}
 

@@ -40,9 +40,9 @@ func BoolChoice(runner *rules.Runner, stmt *ast.IfStmt) (choice Choice, ok bool)
 	}
 
 	end := max(stmt.End(), other.End())
-	hasComment := rules.HasComment(runner.Text(stmt.Pos(), end)) || rules.HasComment(runner.RestOfLine(end))
+	code := runner.Text(stmt.Pos(), end+token.Pos(len(runner.RestOfLine(end))))
 
-	return Choice{to, value, end}, !hasComment
+	return Choice{to, value, end}, !rules.HasComment(rules.WithoutSuppressions(code))
 }
 
 // givenBool returns the literal that a statement returns or assigns, and the variable that gets it.

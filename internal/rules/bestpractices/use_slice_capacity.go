@@ -68,7 +68,7 @@ func reportCapacity(runner *rules.Runner, pos token.Pos, slice emptySlice) {
 	capacity := ", len(" + slice.over + ")"
 
 	switch {
-	case !isPredeclared(runner, "len", pos) || !isPredeclared(runner, "make", pos):
+	case !scope.IsPredeclaredAt(runner, "len", pos) || !scope.IsPredeclaredAt(runner, "make", pos):
 		runner.Report(pos, issue)
 	case slice.decl != nil:
 		runner.ReportUnsafeFixable(pos, issue,
@@ -83,22 +83,6 @@ func reportCapacity(runner *rules.Runner, pos token.Pos, slice emptySlice) {
 			runner.Replace(start, start, "make(").
 				Then(runner.Replace(slice.typ.End(), slice.lit.End(), ", 0"+capacity+")")))
 	}
-}
-
-// isPredeclared reports whether a name has its usual meaning at pos: neither the function nor the package
-// declares it.
-func isPredeclared(runner *rules.Runner, name string, pos token.Pos) bool {
-	if hidden, _ := scope.Find(runner.Stack, &ast.Ident{Name: name, NamePos: pos}); hidden != nil {
-		return false
-	}
-
-	for file := range runner.FilesDeclaring(name) {
-		if scope.InFile(file, name) != nil {
-			return false
-		}
-	}
-
-	return true
 }
 
 // makeWithLength is how many arguments make([]T, length) takes.

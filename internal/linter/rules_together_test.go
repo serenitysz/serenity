@@ -8,9 +8,11 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// asks has the rules that depend on the settings of another one: the names that use-go-naming suggests have the
-// initialisms that use-initialisms wants when it is on.
-var asks = map[string]string{"use-go-naming": "use-initialisms"}
+// asks has the rules that say something else when another one is on: the names that some suggest have the
+// initialisms that use-initialisms wants, and an error that needs more context is not one to return as it is.
+var asks = map[string]string{
+	"use-go-naming": "use-initialisms", "use-lowercase-locals": "use-initialisms", "no-redundant-if-return": "no-unwrapped-errors",
+}
 
 // A rule finds in its golden folder what it finds alone when all the others are on too.
 func TestRulesTogether(t *testing.T) {

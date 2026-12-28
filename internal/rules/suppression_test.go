@@ -257,6 +257,38 @@ func TestApplyComparesWithEverySuppressionThatMatters(t *testing.T) {
 	}
 }
 
+// A comment above other comments covers no code, but it can cover an issue in them. Then only the names that
+// cover none are wrong.
+func TestApplyAboveComments(t *testing.T) {
+	t.Parallel()
+
+	const idle = `suppression covers no code; put it right above the code, without a blank line between them, or at the end of its line`
+
+	long := Issue{ID: lintRules()["max-line-length"], Line: 3}
+
+	for _, tt := range []struct {
+		names  string
+		issues []Issue
+		want   []string
+	}{
+		{"max-line-length", []Issue{long}, nil},
+		{"max-line-length, max-params", []Issue{long}, []string{"max-params"}},
+		{"max-params, max-line-length", []Issue{long}, []string{"max-params"}},
+		{"max-line-length, max-params", nil, []string{idle}},
+	} {
+		sups := parseSuppressed(t, "package a\n// @serenity-ignore "+tt.names+": why\n// a long comment\n\nvar x = 1\n")
+
+		var got []string
+		for _, issue := range sups.Apply("a.go", tt.issues) {
+			got = append(got, issue.ArgStr1)
+		}
+
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s, with %d issues: got %q, want %q", tt.names, len(tt.issues), got, tt.want)
+		}
+	}
+}
+
 func BenchmarkApply(b *testing.B) {
 	const count = 2000
 

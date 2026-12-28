@@ -49,6 +49,7 @@ type oracle struct {
 	t       *testing.T
 	fset    *token.FileSet
 	info    *types.Info
+	own     []*types.Package // those of the files, and not one that they import
 	runner  *rules.Runner
 	stack   []ast.Node
 	where   string
@@ -73,7 +74,8 @@ func (o *oracle) checkPackage(library *typetest.Library, name string, src map[st
 		}
 	}
 
-	library.Check(o.fset, files, o.info, func(types.Error) {}) // what is wrong has no type, and no answer is wrong
+	// What is wrong has no type, and no answer is wrong.
+	o.own = library.Check(o.fset, files, o.info, func(types.Error) {})
 
 	l := New(&rules.Config{}, Options{})
 	p := inMemory(src)
@@ -154,7 +156,8 @@ func (o *oracle) checkName(id *ast.Ident) {
 
 	d, at := scope.Find(o.stack, id)
 
-	if inFile := o.runner.File.FileStart <= object.Pos() && object.Pos() <= o.runner.File.FileEnd; inFile != (d != nil) {
+	file := o.runner.File
+	if inFile := slices.Contains(o.own, object.Pkg()) && file.FileStart <= object.Pos() && object.Pos() <= file.FileEnd; inFile != (d != nil) {
 		o.errorf(id, "Find(%s) = %v, and it is %v at %v", id.Name, d, object, o.fset.Position(object.Pos()))
 		return
 	}

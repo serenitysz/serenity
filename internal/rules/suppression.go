@@ -104,14 +104,16 @@ func (s *Suppressions) Apply(path string, issues []Issue) []Issue {
 	added := len(kept)
 	kept = append(kept, s.problems...)
 
-	asked := false // for the reason of the comment
+	asked, covers := false, false // about the comment: for its reason, and whether it covers something
 
 	for i := range s.List {
 		sup := &s.List[i]
-		asked = asked && sup.repeat
+		if !sup.repeat {
+			asked, covers = false, s.commentCovers(i)
+		}
 
 		switch {
-		case !sup.used && sup.idle != "":
+		case !sup.used && !covers && sup.idle != "":
 			if !sup.repeat {
 				kept = append(kept, sup.issue(InvalidSuppressionID, sup.idle))
 			}
@@ -129,6 +131,17 @@ func (s *Suppressions) Apply(path string, issues []Issue) []Issue {
 	}
 
 	return kept
+}
+
+// commentCovers reports whether a suppression of a comment covers an issue. first is the one that comes first.
+func (s *Suppressions) commentCovers(first int) bool {
+	for i := first; i < len(s.List) && (i == first || s.List[i].repeat); i++ {
+		if s.List[i].used {
+			return true
+		}
+	}
+
+	return false
 }
 
 // usualAround is how many suppressions cover a line in most files, at most.

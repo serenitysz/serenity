@@ -3,7 +3,6 @@ package linter
 import (
 	"go/format"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -343,47 +342,35 @@ func tidy(t *testing.T, src string) string {
 func TestFixes_OtherLayouts(t *testing.T) {
 	t.Parallel()
 
-	for name, cfg := range singleRuleConfigs(t) {
-		dir := filepath.Join(goldenRules, name)
-
-		for file, src := range readSources(t, dir) {
-			golden := filepath.Join(dir, strings.TrimSuffix(file, ".go"))
-
-			want, ok := readText(t, golden+".unsafe.golden")
-			if !ok {
-				want, ok = readText(t, golden+".golden")
+	for _, f := range fixtures(t) {
+		for layout, change := range map[string]func(string) string{
+			"Windows line ends": func(src string) string { return strings.ReplaceAll(src, "\n", "\r\n") },
+			"spaces":            func(src string) string { return strings.ReplaceAll(src, "\t", "   ") },
+		} {
+			_, p, err := fixInMemory(New(f.cfg, Options{Write: true, Unsafe: true}), eachFile(change)(f.src))
+			if err != nil {
+				t.Errorf("%s, %s: %v", f.name, layout, err)
 			}
 
-			if !ok {
-				continue // it has nothing to fix
-			}
+			for file, got := range p.sources() {
+				golden := filepath.Join(goldenRules, f.name, strings.TrimSuffix(file, ".go"))
 
-			for layout, text := range map[string]string{
-				"Windows line ends": strings.ReplaceAll(src, "\n", "\r\n"),
-				"spaces":            strings.ReplaceAll(src, "\t", "   "),
-			} {
-				path := filepath.Join(t.TempDir(), file)
-				if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-					t.Fatal(err)
+				want, ok := readText(t, golden+".unsafe.golden")
+				if !ok {
+					want, ok = readText(t, golden+".golden")
 				}
 
-				if _, err := New(cfg, Options{Write: true, Unsafe: true}).ProcessPath(path); err != nil {
-					t.Fatal(err)
+				if !ok {
+					continue // it has nothing to fix
 				}
 
-				fixed, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				got := string(fixed)
 				if ends := strings.Count(got, "\r\n"); ends > 0 && ends < strings.Count(got, "\n") {
-					t.Errorf("%s/%s, %s: the fixes mix line ends", name, file, layout)
+					t.Errorf("%s/%s, %s: the fixes mix line ends", f.name, file, layout)
 				}
 
-				formatted, err := format.Source(fixed)
+				formatted, err := format.Source([]byte(got))
 				if got := strings.ReplaceAll(string(formatted), "\r\n", "\n"); err != nil || got != want {
-					t.Errorf("%s/%s, %s (%v): got\n%s\nwant\n%s", name, file, layout, err, got, want)
+					t.Errorf("%s/%s, %s (%v): got\n%s\nwant\n%s", f.name, file, layout, err, got, want)
 				}
 			}
 		}

@@ -124,7 +124,7 @@ func packagesOfRealCode(library *typetest.Library) []string {
 	})
 }
 
-var library struct {
+var sharedLibrary struct {
 	sync.Once
 	*typetest.Library
 }
@@ -134,20 +134,20 @@ var library struct {
 func goldenLibrary(tb testing.TB) *typetest.Library {
 	tb.Helper()
 
-	library.Do(func() {
+	sharedLibrary.Do(func() {
 		paths := goldenImports(tb, fixtures(tb))
 		for _, path := range realCode {
 			paths = append(paths, path+"/...")
 		}
 
-		library.Library = typetest.Load(tb, paths...)
+		sharedLibrary.Library = typetest.Load(tb, paths...)
 	})
 
-	if library.Library == nil {
+	if sharedLibrary.Library == nil {
 		tb.Skip("no go command")
 	}
 
-	return library.Library
+	return sharedLibrary.Library
 }
 
 // goldenImports returns the packages of the standard library that the golden files import.

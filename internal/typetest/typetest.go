@@ -13,13 +13,14 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/serenitysz/serenity/internal/rules"
 )
 
 // Package is one of the standard library, with the files that the go command builds here.
@@ -99,10 +100,7 @@ func (l *Library) find(path string) Package {
 	return l.Packages["vendor/"+path]
 }
 
-// version is the part of an import path that is not in the name of the package.
-var version = regexp.MustCompile(`[/.]v[0-9]+$`)
-
-// Import returns a package. One that Load did not get has nothing in it.
+// Import returns a package. One that Load did not get has nothing in it, and the name that the rules take it to have.
 func (l *Library) Import(name string) (*types.Package, error) {
 	if name == "unsafe" || l.find(name).Export != "" {
 		l.mu.Lock()
@@ -111,7 +109,8 @@ func (l *Library) Import(name string) (*types.Package, error) {
 		return l.compiled.Import(name)
 	}
 
-	empty := types.NewPackage(name, path.Base(version.ReplaceAllString(name, "")))
+	spec := &ast.ImportSpec{Path: &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(name)}}
+	empty := types.NewPackage(name, rules.ImportName(spec))
 	empty.MarkComplete()
 
 	return empty, nil
@@ -194,7 +193,7 @@ var otherNames = strings.NewReplacer("byte", "uint8", "rune", "int32", "interfac
 
 // describe returns the type of an object, with the methods and the fields of a type.
 func describe(object types.Object) string {
-	text := otherNames.Replace(types.ObjectString(object, nil))
+	text := types.ObjectString(object, nil)
 
 	if named, ok := object.Type().(*types.Named); ok {
 		for method := range named.Methods() {
@@ -204,5 +203,5 @@ func describe(object types.Object) string {
 		}
 	}
 
-	return text
+	return otherNames.Replace(text)
 }

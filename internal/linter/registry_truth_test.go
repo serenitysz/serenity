@@ -17,6 +17,8 @@ import (
 func TestTheRegistryIsTrue(t *testing.T) {
 	t.Parallel()
 
+	mod, _ := readText(t, "../../go.mod")
+
 	for _, f := range fixtures(t) {
 		meta := rules.RuleNamed(f.name)
 		if meta == nil {
@@ -24,7 +26,19 @@ func TestTheRegistryIsTrue(t *testing.T) {
 		}
 
 		t.Run(f.name, func(t *testing.T) {
-			issues := slices.DeleteFunc(lint(t, New(f.cfg, Options{}), f.src), func(i rules.Issue) bool { return i.ID != meta.ID })
+			var issues []rules.Issue
+
+			// Some rules say something else when there is a go.mod, for an older Go, or with a setting.
+			linters := withSettings(t, meta)
+			for _, minor := range []int{rules.NewestGo, goMinor(mod), oldestGo} {
+				l := New(f.cfg, Options{})
+				l.goVersions.minors = map[string]int{noFolder: minor}
+				linters = append(linters, l)
+			}
+
+			for _, l := range linters {
+				issues = append(issues, slices.DeleteFunc(lint(t, l, f.src), func(i rules.Issue) bool { return i.ID != meta.ID })...)
+			}
 
 			checkFixFlags(t, meta, issues)
 			checkMessage(t, meta, issues)
@@ -35,6 +49,23 @@ func TestTheRegistryIsTrue(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withSettings returns a linter for each value of each setting of a rule that says nothing of the code.
+func withSettings(t *testing.T, meta *rules.RuleMetadata) (linters []*Linter) {
+	t.Helper()
+
+	for _, setting := range meta.Settings {
+		r := trial{meta, setting, usualSettings(t, meta)}
+
+		for _, value := range r.options(t) {
+			if l := r.linter(t, value); l != nil {
+				linters = append(linters, l)
+			}
+		}
+	}
+
+	return linters
 }
 
 // checkFixFlags compares the flags of the fixes with those that the rule says it has.
@@ -57,8 +88,7 @@ func checkFixFlags(t *testing.T, meta *rules.RuleMetadata, issues []rules.Issue)
 
 // notGolden has the messages that a golden folder cannot have, and why.
 var notGolden = map[string]string{
-	"before Go 1.24, %a has no option %2":           "it is about an older Go than the one of this module",
-	"not allowed: %b":                               "the config of the golden folders says why for no package",
+	"not allowed: %b": "the config of the golden folders says why for no package",
 	"package %a has no comment; say what it is for": "the folder is one package, and that has a comment",
 }
 
@@ -150,16 +180,8 @@ func TestSettingsChangeSomething(t *testing.T) {
 				sources = append(sources, f.src)
 			}
 
-			usual := map[string]json.RawMessage{}
-			for _, text := range []string{asJSON(t, meta.Defaults), meta.With} {
-				if strings.HasPrefix(text, "{") {
-					if err := json.Unmarshal([]byte(text), &usual); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-
 			// One setting can be about what another one says.
+			usual := usualSettings(t, meta)
 			example := maps.Clone(usual)
 			for _, setting := range meta.Settings {
 				example[setting.Key] = json.RawMessage(setting.Example)
@@ -193,41 +215,61 @@ type trial struct {
 	others  map[string]json.RawMessage
 }
 
+// usualSettings returns the settings of a rule that a config gets without any, and those that it needs.
+func usualSettings(t *testing.T, meta *rules.RuleMetadata) map[string]json.RawMessage {
+	t.Helper()
+
+	usual := map[string]json.RawMessage{}
+
+	for _, text := range []string{asJSON(t, meta.Defaults), meta.With} {
+		if strings.HasPrefix(text, "{") {
+			if err := json.Unmarshal([]byte(text), &usual); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	return usual
+}
+
+// linter returns one with only the rule, and a value for the setting: "" for none. It is nil when the setting does
+// not take the value.
+func (r trial) linter(t *testing.T, value string) *Linter {
+	t.Helper()
+
+	set := maps.Clone(r.others)
+	set["severity"] = json.RawMessage(`"warn"`)
+
+	if delete(set, r.setting.Key); value != "" {
+		set[r.setting.Key] = json.RawMessage(value)
+	}
+
+	for key, value := range set {
+		if !json.Valid(value) {
+			delete(set, key)
+		}
+	}
+
+	cfg, err := config.Parse("serenity.json", []byte(
+		`{"linter": {"preset": "none", "rules": {"`+r.rule.Name+`": `+asJSON(t, set)+`}}, "cache": {"use": false}}`))
+	if err != nil {
+		return nil
+	}
+
+	return New(cfg, Options{})
+}
+
 // changesSomething reports whether a value of the setting gives other issues than none does. A rule that needs it
 // finds nothing without it.
 func (r trial) changesSomething(t *testing.T, sources []map[string]string) bool {
 	t.Helper()
 
-	// Without the setting, value is "". It returns nil for a value that the setting does not take.
-	with := func(value string) *Linter {
-		set := maps.Clone(r.others)
-		set["severity"] = json.RawMessage(`"warn"`)
-
-		if delete(set, r.setting.Key); value != "" {
-			set[r.setting.Key] = json.RawMessage(value)
-		}
-
-		for key, value := range set {
-			if !json.Valid(value) {
-				delete(set, key)
-			}
-		}
-
-		cfg, err := config.Parse("serenity.json", []byte(
-			`{"linter": {"preset": "none", "rules": {"`+r.rule.Name+`": `+asJSON(t, set)+`}}, "cache": {"use": false}}`))
-		if err != nil {
-			return nil
-		}
-
-		return New(cfg, Options{})
-	}
-
-	without := cmp.Or(with(""), New(newConfig(nil, false), Options{}))
+	without := cmp.Or(r.linter(t, ""), New(newConfig(nil, false), Options{}))
 
 	var linters []*Linter
 
-	for _, value := range r.values(t, sources[0]) {
-		if l := with(value); l != nil {
+	for _, value := range append(r.options(t), r.values(t, sources[0])...) {
+		if l := r.linter(t, value); l != nil {
 			linters = append(linters, l)
 		}
 	}
@@ -243,15 +285,22 @@ func (r trial) changesSomething(t *testing.T, sources []map[string]string) bool 
 	return false
 }
 
-// values returns values for the setting as JSON, some of which it does not take.
-func (r trial) values(t *testing.T, src map[string]string) []string {
+// options returns values for the setting as JSON, some of which it does not take.
+func (r trial) options(t *testing.T) []string {
 	t.Helper()
 
-	values := []string{r.setting.Example, "true", "false", "1", "2", "1000", `"^nothing$"`, `["."]`}
+	values := []string{r.setting.Example, "true", "false", "1", "2", "1000", `"."`, `"^nothing$"`, `["."]`}
 
 	for option := range strings.SplitSeq(r.setting.Values.Get("enum"), ",") {
 		values = append(values, asJSON(t, option), asJSON(t, []string{option}))
 	}
+
+	return values
+}
+
+// values returns more of them, with the words of some code.
+func (r trial) values(t *testing.T, src map[string]string) []string {
+	t.Helper()
 
 	// All that the code names at once: a setting can be about any of it.
 	names := map[string]bool{}
@@ -261,7 +310,7 @@ func (r trial) values(t *testing.T, src map[string]string) []string {
 		}
 	}
 
-	values = append(values, asJSON(t, slices.Collect(maps.Keys(names))))
+	values := []string{asJSON(t, slices.Collect(maps.Keys(names)))}
 
 	// What an issue names is often what a setting can allow.
 	l := New(newConfig(rules.RuleSet{r.rule.Name: {Severity: "warn"}}, false), Options{})

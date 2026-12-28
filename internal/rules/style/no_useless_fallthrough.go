@@ -33,23 +33,14 @@ func NoUselessFallthrough(runner *rules.Runner, node ast.Node) {
 			between, width = ","+runner.LineBreak(), values
 		}
 
-		if above != nil && clause.List != nil {
-			if fix := joinCases(runner, above, clause, between); fix != nil {
-				runner.ReportFixable(above.Body[0].Pos(), rules.Issue{}, fix)
-			}
+		if above != nil && clause.List != nil &&
+			!rules.HasComment(rules.WithoutSuppressions(runner.Text(above.Pos(), clause.List[0].Pos()))) {
+			runner.ReportFixable(above.Body[0].Pos(), rules.Issue{},
+				runner.Replace(above.Colon, clause.List[0].Pos(), between))
 		}
 
 		if above = nil; clause.List != nil && len(clause.Body) == 1 && flow.FallsThrough(clause.Body) {
 			above = clause
 		}
 	}
-}
-
-// joinCases returns the edit that makes one case of two, or nil when there is a comment in the first one.
-func joinCases(runner *rules.Runner, first, second *ast.CaseClause, between string) *rules.Edit {
-	if rules.HasComment(runner.Text(first.Pos(), first.Colon)) {
-		return nil
-	}
-
-	return runner.Replace(first.Colon, second.List[0].Pos(), between)
 }

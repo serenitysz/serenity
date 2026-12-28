@@ -48,12 +48,16 @@ func linesOf(src string) []sourceLine {
 	return lines
 }
 
+const notEmpty = "it is about an empty line, and one with a comment is not"
+
 // suppressings are the ways to write a suppression for the issues of a line, which is at an index. Each returns
 // the new lines, or nil when a comment cannot be there. hides reports whether it hides those of another line.
 var suppressings = []struct {
 	name  string
 	apply func(lines []sourceLine, at int, rule string) []sourceLine
 	hides func(src string, line, suppressed int) bool
+	// matters are the rules that find something else in the code with the comment, with the reason.
+	matters map[string]string
 }{
 	{
 		name: "at the end of the line",
@@ -81,6 +85,11 @@ var suppressings = []struct {
 			return lines
 		},
 		hides: func(_ string, line, suppressed int) bool { return line == suppressed },
+		matters: map[string]string{
+			"max-line-length":    "the path of an import, which has to be in one line, moves to the right",
+			"no-confusing-names": "it looks for func at the start of the lines",
+			"no-padded-blocks":   notEmpty,
+		},
 	},
 	{
 		name: "above the code",
@@ -94,6 +103,7 @@ var suppressings = []struct {
 		hides: func(src string, line, suppressed int) bool {
 			return suppressed <= line && line <= lastLineBelow(src, suppressed)
 		},
+		matters: map[string]string{"no-padded-blocks": notEmpty},
 	},
 	{
 		name: "in a range",
@@ -106,7 +116,8 @@ var suppressings = []struct {
 
 			return slices.Insert(lines, at, sourceLine{text: "// @serenity-ignore-start " + rule + ": a reason"})
 		},
-		hides: func(_ string, line, suppressed int) bool { return line == suppressed },
+		hides:   func(_ string, line, suppressed int) bool { return line == suppressed },
+		matters: map[string]string{"no-padded-blocks": notEmpty},
 	},
 	{
 		name: "for the file",
@@ -220,7 +231,7 @@ func (f linted) checkSuppressed(t *testing.T, issue rules.Issue, way int) {
 	// be all that a file needs.
 	meta, _ := rules.GetMetadata(issue.ID)
 	if meta.Group == rules.AlwaysOn || w.name == "before the code of the line" && meta.Group == "Comments" ||
-		meta.Name == "min-comment-density" {
+		meta.Name == "min-comment-density" || w.matters[meta.Name] != "" {
 		return
 	}
 

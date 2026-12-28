@@ -97,6 +97,12 @@ func statements(a, b []string, bx *box) {
 	use(one, apart, itself, twice, more, other, single, full, later, x, y)
 }
 
+// Go takes a variable that only append uses, but not one that nothing uses.
+func unused(a, b []string) {
+	all := append([]string(nil), a...)
+	all = append(all, b...)
+}
+
 func shadowed(a, b []string, append func(a []string, b ...string) []string) []string {
 	return append(append([]string{}, a...), b...)
 }

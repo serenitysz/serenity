@@ -100,7 +100,9 @@ func checkIssues(tb testing.TB, issues []rules.Issue, src map[string]string) {
 		}
 
 		issue.ArgStr1 = partOfMessage.ReplaceAllString(issue.ArgStr1, "x")
-		if words := rules.FormatMessage(issue); strings.Contains(words, ` ""`) || strings.Contains(words, "  ") || strings.TrimSpace(words) != words {
+		hasEmpty := strings.Contains(line, `""`) || strings.Contains(line, "``")
+		if words := rules.FormatMessage(issue); strings.Contains(words, ` ""`) && !hasEmpty || strings.Contains(words, "  ") ||
+			strings.TrimSpace(words) != words {
 			tb.Errorf("a part of the message is empty: %q", text)
 		}
 

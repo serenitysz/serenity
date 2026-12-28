@@ -2,6 +2,7 @@ package scope
 
 import (
 	"go/ast"
+	"go/token"
 	"slices"
 
 	"github.com/serenitysz/serenity/internal/rules"
@@ -33,14 +34,23 @@ func imports(file *ast.File, path, name string) bool {
 }
 
 // IsPredeclared reports whether a name of the language, such as any, has its usual meaning in the node being
-// visited: nothing around it, nor in the package, declares it.
+// visited: nothing around it, nor in the package, declares it, and the file does not import something as it.
 func IsPredeclared(runner *rules.Runner, name string) bool {
-	use := &ast.Ident{Name: name, NamePos: runner.Stack[len(runner.Stack)-1].Pos()}
-	if hidden, _ := Find(runner.Stack, use); hidden != nil {
+	return IsPredeclaredAt(runner, name, runner.Stack[len(runner.Stack)-1].Pos())
+}
+
+// IsPredeclaredAt is IsPredeclared for a position in the node being visited.
+func IsPredeclaredAt(runner *rules.Runner, name string, pos token.Pos) bool {
+	if hidden, _ := Find(runner.Stack, &ast.Ident{Name: name, NamePos: pos}); hidden != nil {
 		return false
 	}
 
 	return rules.Remember(&runner.Memo, name, func() bool {
+		isName := func(spec *ast.ImportSpec) bool { return rules.ImportName(spec) == name }
+		if slices.ContainsFunc(runner.File.Imports, isName) {
+			return false
+		}
+
 		for file := range runner.FilesDeclaring(name) {
 			if InFile(file, name) != nil {
 				return false

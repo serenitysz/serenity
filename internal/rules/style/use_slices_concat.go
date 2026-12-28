@@ -54,8 +54,10 @@ func UseSlicesConcat(runner *rules.Runner, node ast.Node) {
 	s := newSlice{typ: typ, from: list[at-1].Pos(), left: name.Name + " := "}
 	s.value, s.parts = unnest(value)
 
-	for _, stmt := range list[at:] {
-		assign, ok := stmt.(*ast.AssignStmt)
+	rest := list[at:]
+
+	for ; len(rest) > 0; rest = rest[1:] {
+		assign, ok := rest[0].(*ast.AssignStmt)
 		if !ok || len(assign.Lhs) != 1 || !scope.IsNamed(assign.Lhs[0], name.Name) {
 			break
 		}
@@ -65,10 +67,13 @@ func UseSlicesConcat(runner *rules.Runner, node ast.Node) {
 			return // it takes in something else too
 		}
 
-		s.parts, s.to = append(s.parts, part), stmt.End()
+		s.parts, s.to = append(s.parts, part), assign.End()
 	}
 
-	if len(s.parts) > 1 {
+	// The last append can be the only code that uses the variable, and Go needs one.
+	isUsed := func(stmt ast.Stmt) bool { return mentions(runner, stmt, name.Name) > 0 }
+
+	if len(s.parts) > 1 && slices.ContainsFunc(rest, isUsed) {
 		reportAppends(runner, s)
 	}
 }

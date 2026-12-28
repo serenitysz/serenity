@@ -31,7 +31,9 @@ type harmlessChange struct {
 
 const (
 	aboutLines    = "it counts the characters or the lines"
+	aboutLayout   = "it is about blank lines, or about what is in one line"
 	aboutComments = "it is about where the comments are"
+	aboutName     = "it is about the name"
 	readsText     = "it looks for a name in the text of the package, and says nothing when in doubt"
 	readsLayout   = "it looks for names in the text, as gofmt writes it"
 	aboutFiles    = "it counts what a file has"
@@ -42,20 +44,27 @@ var harmlessChanges = []harmlessChange{
 	{name: "byte order mark", apply: eachFile(func(src string) string { return "\ufeff" + src })},
 	{name: "no line break at the end", apply: eachFile(func(src string) string { return strings.TrimRight(src, "\n") })},
 	{
-		name:    "no indentation",
-		apply:   eachFile(withoutIndentation),
-		matters: map[string]string{"max-line-length": aboutLines},
+		name:  "no indentation",
+		apply: eachFile(withoutIndentation),
+		matters: map[string]string{
+			"max-line-length": aboutLines, "no-padded-blocks": "an empty line can come after a condition that is as far to the right as the code",
+		},
 	},
 	{
 		name: "blank lines", moves: true,
-		apply:   eachFile(func(src string) string { return afterEachLine(src, "\n") }),
-		matters: map[string]string{"max-func-lines": aboutLines, "no-blank-imports": aboutComments},
+		apply: eachFile(func(src string) string { return afterEachLine(src, "\n") }),
+		matters: map[string]string{
+			"max-func-lines": aboutLines, "use-early-return": aboutLines, "no-multiline-if-init": aboutLines,
+			"no-padded-blocks": aboutLayout, "no-blank-imports": aboutComments,
+		},
 	},
 	{
 		name: "comments between the lines", moves: true,
 		apply: eachFile(func(src string) string { return afterEachLine(src, "\n// A comment.\n\n") }),
 		matters: map[string]string{
-			"max-func-lines": aboutLines, "no-blank-imports": aboutComments, "min-comment-density": aboutComments,
+			"max-func-lines": aboutLines, "use-early-return": aboutLines, "no-multiline-if-init": aboutLines,
+			"no-padded-blocks": aboutLayout, "min-comment-density": aboutComments, "no-blank-imports": aboutComments,
+			"no-redundant-bool-if": aboutComments, "no-redundant-if-return": aboutComments, "no-useless-fallthrough": aboutComments,
 		},
 	},
 	{
@@ -68,32 +77,46 @@ var harmlessChanges = []harmlessChange{
 		apply: eachFile(withLineBreaks),
 		matters: map[string]string{
 			"max-line-length": aboutLines, "max-func-lines": aboutLines, "max-file-lines": aboutLines, "no-explicit-gc": readsLayout,
-			"min-comment-density": aboutLines,
+			"min-comment-density": aboutLines, "use-early-return": aboutLines, "no-multiline-if-init": aboutLines, "no-padded-blocks": aboutLayout,
 		},
 	},
 	{
 		name: "one line", moves: true, odd: true,
 		apply: eachFile(inOneLine),
 		matters: map[string]string{
-			"max-line-length": aboutLines, "max-func-lines": aboutLines, "no-explicit-gc": readsLayout,
-			"no-blank-imports": aboutComments, "use-exported-comments": aboutComments, "use-package-comments": aboutComments,
+			"max-line-length": aboutLines, "max-func-lines": aboutLines, "use-early-return": aboutLines, "use-new": aboutLines,
+			"use-param-type-style": aboutLayout, "use-result-type-style": aboutLayout, "no-blank-imports": aboutComments,
+			"use-exported-comments": aboutComments, "use-file-header": aboutComments, "use-package-comments": aboutComments,
+			"no-explicit-gc": readsLayout,
 		},
 	},
 	{
-		name:    "another package name",
-		apply:   eachFile(renamePackage),
-		matters: map[string]string{"no-repeated-package-name": "it is about the name", "use-package-comments": "it is about the name"},
+		name:  "another package name",
+		apply: eachFile(renamePackage),
+		matters: map[string]string{
+			"no-repeated-package-name": aboutName, "no-restricted-characters": aboutName, "no-std-package-names": aboutName,
+			"no-vague-package-names": aboutName, "use-matching-package-name": aboutName, "use-package-comments": aboutName,
+			"use-package-name-format": aboutName,
+		},
 	},
-	{name: "other file names", apply: renameFiles},
+	{
+		name:  "other file names",
+		apply: renameFiles,
+		matters: map[string]string{
+			"no-redundant-build-tags": aboutName, "use-file-name-pattern": aboutName, "no-std-package-names": "it reports the first file of a package",
+		},
+	},
 	{
 		name: "more declarations", moves: true,
 		apply:   withMoreDeclarations,
 		matters: map[string]string{"max-file-lines": aboutFiles, "max-exported-structs": aboutFiles, "min-comment-density": aboutFiles},
 	},
 	{
-		name:    "next to another file",
-		apply:   withAnotherFile,
-		matters: map[string]string{"use-package-comments": "it reports the first file of a package"},
+		name:  "next to another file",
+		apply: withAnotherFile,
+		matters: map[string]string{
+			"use-package-comments": "it reports the first file of a package", "use-file-header": "the other file has none",
+		},
 	},
 }
 
@@ -210,7 +233,7 @@ func withLineBreaks(src string) string {
 }
 
 // directive matches a comment that is for a tool, which has to be at the start of a line.
-var directive = regexp.MustCompile(`^//([a-z]+:\w|line |export |extern | Code generated)`)
+var directive = regexp.MustCompile(`^//([a-z]+:\w|line |export |extern | Code generated| \+build )`)
 
 // endsStatement reports whether Go puts a semicolon after a token at the end of a line.
 func endsStatement(text string) bool {
@@ -246,6 +269,9 @@ func randomLayout(seed uint64) harmlessChange {
 				continue
 			case directive.MatchString(text):
 				b.WriteString("\n" + text + "\n")
+
+				ended = true
+
 				continue
 			case strings.HasPrefix(text, "//"):
 				b.WriteString(" " + text + "\n")
@@ -287,8 +313,11 @@ func inOneLine(src string) string {
 
 	var b strings.Builder
 
+	before := ""
+
 	for _, text := range tokens(src) {
 		switch {
+		case text == "\n" && directive.MatchString(before): // the line break before it ends the statement
 		case text == "\n":
 			b.WriteString(";")
 		case directive.MatchString(text):
@@ -300,19 +329,34 @@ func inOneLine(src string) string {
 		default:
 			b.WriteString(" " + text)
 		}
+
+		before = text
 	}
 
 	return b.String()
 }
 
-var packageClause = regexp.MustCompile(`(?m)^package ([\pL\pN_]+?)(_test)?([^\pL\pN_]|$)`)
-
-func renamePackage(src string) string {
-	if packageClause.FindStringSubmatch(src)[1] == "main" {
-		return src
+// clauseOf returns the package clause of a file, and where its name is.
+func clauseOf(src string) (clause string, start, end int) {
+	file, err := parser.ParseFile(token.NewFileSet(), "", src, parser.PackageClauseOnly)
+	if err != nil {
+		return "", 0, 0
 	}
 
-	return packageClause.ReplaceAllString(src, "package another$2$3")
+	return "package " + file.Name.Name, int(file.Name.Pos() - file.FileStart), int(file.Name.End() - file.FileStart)
+}
+
+func renamePackage(src string) string {
+	clause, start, end := clauseOf(src)
+
+	switch {
+	case clause == "package main":
+		return src
+	case strings.HasSuffix(clause, "_test"):
+		return src[:start] + "another_test" + src[end:]
+	}
+
+	return src[:start] + "another" + src[end:]
 }
 
 // renameFiles gives the files the other order.
@@ -364,7 +408,8 @@ func withAnotherFile(src map[string]string) map[string]string {
 	changed := maps.Clone(src)
 
 	for _, name := range slices.Sorted(maps.Keys(src)) {
-		clause := packageClause.FindString(src[name]) + "\n"
+		clause, _, _ := clauseOf(src[name])
+		clause += "\n"
 		changed["a_first.go"] = clause + strings.ReplaceAll(moreDeclarations, "Unrelated", "First")
 		changed["z_last.go"] = clause + strings.ReplaceAll(moreDeclarations, "Unrelated", "Last")
 
@@ -435,7 +480,11 @@ func placed(issues []rules.Issue, src map[string]string, c harmlessChange) (all 
 			}
 
 			message := rules.FormatMessage(issue)
+
 			start := lines[issue.Line-1] + int(issue.Column) - 1
+			if start == 0 {
+				start = len(text) - len(strings.TrimPrefix(text, "\ufeff"))
+			}
 
 			if c.moves {
 				message = addedToMessage.Replace(lineInMessage.ReplaceAllString(message, "line")) + " at"
@@ -503,6 +552,8 @@ func TestDeclarationsInFilesOfTheirOwn(t *testing.T) {
 
 	matters := map[string]string{
 		"use-package-comments":          "it is about the package clauses",
+		"use-file-name-pattern":         aboutName,
+		"no-import-shadowing":           "each file has imports of its own",
 		"use-import-alias-pattern":      "each file has imports of its own",
 		"use-consistent-receiver-names": "it looks at the methods of one file",
 		"use-exported-comments":         "Len, Less and Swap are only known to be of sort.Interface when they are together",

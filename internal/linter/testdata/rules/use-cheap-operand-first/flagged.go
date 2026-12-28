@@ -36,6 +36,11 @@ func operands(arg string, list []int, n int, done bool) bool {
 		return true
 	}
 
+	// One with parentheses is a part of the whole too.
+	if (text.Contains(arg, "a") && done) && n > 1 {
+		return true
+	}
+
 	return text.EqualFold(arg, "yes") &&
 		(done || n == -1)
 }
@@ -75,10 +80,11 @@ func (s *set[K, V]) equal(other *set[K, V], key K, strict bool, raw []byte, chec
 // want 26 `put done before the call of text.Split, which it can save` `put done before the call of text.Count, which it can save`
 // want 31 `put len(list) > 2 before the call of text.ToLower, which it can save`
 // want 35 `put (cap(list)-n < 2) before the call of text.TrimSpace, which it can save`
-// want 40 `put (done || n == -1) before the call of text.EqualFold, which it can save`
-// want 49 `put strict before the call of maps.Equal, which it can save`
-// want 52 `put !strict before the call of reflect.DeepEqual, which it can save`
-// want 54 `put strict before the call of slices.Contains, which it can save`
-// want 59 `put same before the call of bytes.Count, which it can save`
-// want 64 `put strict before the call of slices.Contains, which it can save`
-// want 69 `put strict before the call of slices.Index, which it can save`
+// want 40 `put done before the call of text.Contains, which it can save`
+// want 45 `put (done || n == -1) before the call of text.EqualFold, which it can save`
+// want 54 `put strict before the call of maps.Equal, which it can save`
+// want 57 `put !strict before the call of reflect.DeepEqual, which it can save`
+// want 59 `put strict before the call of slices.Contains, which it can save`
+// want 64 `put same before the call of bytes.Count, which it can save`
+// want 69 `put strict before the call of slices.Contains, which it can save`
+// want 74 `put strict before the call of slices.Index, which it can save`

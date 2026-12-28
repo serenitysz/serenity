@@ -18,7 +18,12 @@ func UseCheapOperandFirst(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	if above, ok := runner.Parent.(*ast.BinaryExpr); ok && above.Op == expr.Op {
+	parent := 1
+	for isParen(runner.Ancestor(parent)) {
+		parent++
+	}
+
+	if above, ok := runner.Ancestor(parent).(*ast.BinaryExpr); ok && above.Op == expr.Op {
 		return // a part of a longer one
 	}
 
@@ -30,7 +35,7 @@ func UseCheapOperandFirst(runner *rules.Runner, node ast.Node) {
 	// From the last operand to the first one: a && b && c is (a && b) && c.
 	for rest := ast.Expr(expr); rest != nil; {
 		operand := rest
-		if e, ok := rest.(*ast.BinaryExpr); ok && e.Op == expr.Op {
+		if e, ok := ast.Unparen(rest).(*ast.BinaryExpr); ok && e.Op == expr.Op {
 			operand, rest = e.Y, e.X
 		} else {
 			rest = nil

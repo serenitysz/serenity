@@ -38,7 +38,9 @@ func NoRedundantIfReturn(wraps bool) rules.Check {
 		}
 
 		end := list[i+1].End()
-		if rules.HasComment(runner.Text(stmt.Pos(), end)) || rules.HasComment(runner.RestOfLine(end)) {
+		code := runner.Text(stmt.Pos(), end+token.Pos(len(runner.RestOfLine(end))))
+
+		if rules.HasComment(rules.WithoutSuppressions(code)) {
 			return
 		}
 
