@@ -188,6 +188,10 @@ func (d *answer) list(s render.Screen) {
 }
 
 func (r *rule) print(s render.Screen) {
+	for _, setting := range r.Settings {
+		s = s.Fit(setting.Key)
+	}
+
 	s.Title(r.Name)
 	fmt.Fprintf(s, "\n  %s\n\n", render.Wrap(r.Summary, "  "))
 	s.Detail("group", r.Group, "", "")

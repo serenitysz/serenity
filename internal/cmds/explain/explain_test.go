@@ -3,6 +3,7 @@ package explain
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"go/format"
 	"os"
 	"path/filepath"
@@ -110,6 +111,23 @@ To ignore it, above the code or on its line:
 
 	if got := run(t, "pretty", "parse-error", "max-params"); !strings.Contains(got, "output#special\n\nSerenity max-params\n") {
 		t.Errorf("two rules: got\n%s", got)
+	}
+}
+
+// What a rule says of its settings starts where the rest does, however long their names are.
+func TestRunAlignsTheSettings(t *testing.T) {
+	for _, rule := range rules.AllRules() {
+		out := run(t, "pretty", rule.Name)
+		_, group, _ := strings.Cut(out, "\n  group")
+		column := len("group") + len(group) - len(strings.TrimLeft(group, " "))
+
+		for _, setting := range rule.Settings {
+			start, _, _ := strings.Cut(setting.Summary, " ")
+
+			if want := fmt.Sprintf("\n  %-*s%s", column, setting.Key+" ", start); !strings.Contains(out, want) {
+				t.Errorf("%s: no line has %q, in\n%s", rule.Name, want, out)
+			}
+		}
 	}
 }
 
