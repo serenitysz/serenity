@@ -2,6 +2,7 @@ package rules
 
 import (
 	"go/ast"
+	"strconv"
 	"strings"
 )
 
@@ -14,8 +15,17 @@ func (r *Runner) IsTest() bool {
 // Importable reports whether other packages can use what the file declares.
 func (r *Runner) Importable() bool { return r.File.Name.Name != "main" && !r.IsTest() }
 
-// HasGo reports whether the code is for Go 1.minor or a later version, by the go.mod of its module.
-func (r *Runner) HasGo(minor int) bool { return r.GoMinor == nil || r.GoMinor() >= minor }
+// HasGo reports whether the code is for Go 1.minor or a later version, by the go.mod of its module or by the
+// line of the file that says when to build it.
+func (r *Runner) HasGo(minor int) bool {
+	if r.GoMinor == nil || r.GoMinor() >= minor {
+		return true
+	}
+
+	own, err := strconv.Atoi(strings.TrimPrefix(r.File.GoVersion, "go1."))
+
+	return err == nil && own >= minor
+}
 
 // IsErrorConstructor reports whether call is errors.New or fmt.Errorf, or that of a package that
 // replaces errors under its name.
