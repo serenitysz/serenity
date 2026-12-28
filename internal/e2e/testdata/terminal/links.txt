@@ -1,0 +1,19 @@
+# In a terminal that shows links, the rules and the paths are links.
+
+[!linux] skip 'the tests can only make a terminal on Linux'
+
+env SERENITY_NO_UPDATE_NOTIFIER=1 NO_COLOR=1 TERM=xterm-kitty
+terminal
+!1 serenity check
+stdout '^Warn • ␛\]8;;https://.*/docs/rules/max-params␛\\max-params␛\]8;;␛\\ '
+env SERENITY_HYPERLINKS=0
+!1 serenity check
+! stdout '␛'
+env SERENITY_HYPERLINKS= TERM=xterm
+!1 serenity check
+! stdout '␛'
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}

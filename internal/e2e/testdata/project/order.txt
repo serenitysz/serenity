@@ -1,0 +1,35 @@
+# Issues are sorted by the path of the file, as text, and then by line and column.
+
+!1 serenity check -f concise
+cmp stdout want.txt
+!1 serenity check -f concise a/z.go a.go a-b ./a/... b.go
+cmp stdout want.txt
+
+-- a-b/x.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- a/b/c.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- a/z.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+func G(a, b, c, d, e, f int) {}
+-- b.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- want.txt --
+a-b/x.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+a/b/c.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+a/z.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+a/z.go:4:1: warn max-params: function "G" has 6 parameters; limit is 5
+b.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5

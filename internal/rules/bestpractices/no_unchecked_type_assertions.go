@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/rules/flow"
 	"github.com/serenitysz/serenity/internal/rules/scope"
 )
 
@@ -26,8 +27,13 @@ func NoUncheckedTypeAssertions(allowBlank bool) rules.Check {
 
 		kind := uint32(panicsOnMismatch)
 
-		if ok := second(runner.Parent); ok != nil {
-			if allowBlank || !scope.IsNamed(ok, "_") || isAskedForNil(runner) {
+		parent := 1
+		for isParen(runner.Ancestor(parent)) {
+			parent++
+		}
+
+		if ok := second(runner.Ancestor(parent)); ok != nil {
+			if allowBlank || !scope.IsNamed(ok, "_") || isAskedForNil(runner, parent) {
 				return
 			}
 
@@ -36,8 +42,14 @@ func NoUncheckedTypeAssertions(allowBlank bool) rules.Check {
 			return
 		}
 
-		runner.Report(n.Pos(), rules.Issue{ArgInt1: kind, ArgStr1: string(runner.Text(n.Type.Pos(), n.Type.End()))})
+		// Not the start of the expression, which all the assertions of a chain have in common.
+		runner.Report(n.Lparen, rules.Issue{ArgInt1: kind, ArgStr1: string(runner.Text(n.Type.Pos(), n.Type.End()))})
 	}
+}
+
+func isParen(n ast.Node) bool {
+	_, ok := n.(*ast.ParenExpr)
+	return ok
 }
 
 // second returns the second name of a statement that gets two values from one expression, or nil.
@@ -58,22 +70,24 @@ func second(stmt ast.Node) ast.Expr {
 	return nil
 }
 
-// isAskedForNil reports whether the assertion is as in if v, _ := x.(*T); v != nil.
-func isAskedForNil(runner *rules.Runner) bool {
-	stmt, ok := runner.Ancestor(rules.Grandparent).(*ast.IfStmt)
-	if !ok || stmt.Init != runner.Parent {
+// isAskedForNil reports whether the assertion is as in if v, _ := x.(*T); v != nil. assign is the depth of the
+// statement that has it.
+func isAskedForNil(runner *rules.Runner, assign int) bool {
+	stmt, ok := runner.Ancestor(assign + 1).(*ast.IfStmt)
+	if !ok || stmt.Init != runner.Ancestor(assign) {
 		return false
 	}
 
-	cond, ok := stmt.Cond.(*ast.BinaryExpr)
+	cond, ok := ast.Unparen(stmt.Cond).(*ast.BinaryExpr)
 	for ok && cond.Op == token.LAND {
-		cond, ok = cond.X.(*ast.BinaryExpr)
+		cond, ok = ast.Unparen(cond.X).(*ast.BinaryExpr)
 	}
 
 	return ok && cond.Op == token.NEQ && scope.IsNamed(cond.Y, "nil")
 }
 
-// isKnownToHold reports whether an assertion is under a type switch or an if that asked the same.
+// isKnownToHold reports whether an assertion is under a type switch or an if that asked the same, or after one that
+// left when it did not hold.
 func isKnownToHold(runner *rules.Runner, n *ast.TypeAssertExpr) bool {
 	const toClause = 2 // the body of the switch is between them
 
@@ -91,10 +105,73 @@ func isKnownToHold(runner *rules.Runner, n *ast.TypeAssertExpr) bool {
 				return true
 			}
 		case *ast.IfStmt:
-			init, ok := s.Init.(*ast.AssignStmt)
-			if ok && len(init.Rhs) == 1 && init.Rhs[0] != ast.Expr(n) && runner.IsSameCode(init.Rhs[0], n) {
+			if ok, asked := answer(runner, s.Init, n); asked && !isWhereNot(s, ok, runner.Stack[i+1]) {
 				return true
 			}
+		case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause:
+			if isAskedAbove(runner, flow.List(s), n) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// answer reports whether a statement asks for the same as an assertion, and returns the variable that says whether it
+// holds, or nil when the statement panics too.
+func answer(runner *rules.Runner, stmt ast.Stmt, n *ast.TypeAssertExpr) (ok ast.Expr, asked bool) {
+	assign, isAssign := stmt.(*ast.AssignStmt)
+	if !isAssign || len(assign.Rhs) != 1 {
+		return nil, false
+	}
+
+	if x := ast.Unparen(assign.Rhs[0]); x == ast.Expr(n) || !runner.IsSameCode(x, n) {
+		return nil, false
+	}
+
+	return second(assign), true
+}
+
+// isWhereNot reports whether a branch of an if only runs when a variable is false.
+func isWhereNot(s *ast.IfStmt, variable ast.Expr, branch ast.Node) bool {
+	if branch == ast.Node(s.Body) {
+		return isNot(s.Cond, variable)
+	}
+
+	name, ok := variable.(*ast.Ident)
+
+	return ok && branch == ast.Node(s.Else) && scope.IsNamed(s.Cond, name.Name)
+}
+
+// isNot reports whether a condition is the opposite of a variable.
+func isNot(cond, variable ast.Expr) bool {
+	not, isUnary := cond.(*ast.UnaryExpr)
+	name, isName := variable.(*ast.Ident)
+
+	return isUnary && isName && scope.IsNamed(not.X, name.Name)
+}
+
+// isAskedAbove reports whether one of the statements before an assertion asks the same, in an if or right above it,
+// and the if leaves when it does not hold.
+func isAskedAbove(runner *rules.Runner, list []ast.Stmt, n *ast.TypeAssertExpr) bool {
+	for i, stmt := range list {
+		question := stmt
+
+		s, isIf := stmt.(*ast.IfStmt)
+		if isIf {
+			question = s.Init
+		} else if i+1 < len(list) {
+			s, isIf = list[i+1].(*ast.IfStmt)
+		}
+
+		if !isIf || s.End() > n.Pos() {
+			continue
+		}
+
+		if ok, asked := answer(runner, question, n); asked && isNot(s.Cond, ok) &&
+			flow.OfList(runner, s.Body.List) != flow.None {
+			return true
 		}
 	}
 

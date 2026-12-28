@@ -31,7 +31,7 @@ func NoUnreachableCode(runner *rules.Runner, node ast.Node) {
 // isReached reports whether next can run after a statement with an end, or has to be there.
 func isReached(runner *rules.Runner, next ast.Stmt, end flow.End) bool {
 	switch s := next.(type) {
-	case *ast.LabeledStmt:
+	case *ast.LabeledStmt, *ast.EmptyStmt:
 		return true
 	case *ast.ReturnStmt:
 		return !end.Known()

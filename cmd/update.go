@@ -23,7 +23,7 @@ command that does it.`,
 		Example: `  serenity update          # the latest version
   serenity update v0.3.1   # that version
   serenity update --check  # only say if there is one`,
-		Args: cobra.MaximumNArgs(1),
+		Args: atMostOne,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if refresh {
 				return update.Refresh(cmd.Context())

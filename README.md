@@ -820,9 +820,9 @@ config error: 3 problems in the config file
 
 <p>
   The names are the same in the config, in the output and in suppression comments.
-  <code>no-</code> forbids something, <code>use-</code> asks for it and
-  <code>max-</code> limits it. <code>serenity explain &lt;rule&gt;</code> shows wrong and
-  right code for each one.
+  <code>no-</code> forbids something, <code>use-</code> asks for it, and
+  <code>max-</code> and <code>min-</code> limit it.
+  <code>serenity explain &lt;rule&gt;</code> shows wrong and right code for each one.
 </p>
 
 <!-- rules: go test ./internal/rules -update writes this table -->
@@ -832,6 +832,8 @@ config error: 3 problems in the config file
   <tr><td><code>no-unwrapped-errors</code></td><td>Wrap an error with fmt.Errorf and %w before returning it, so that its message can say where it came from.</td><td>strict</td><td></td><td>unsafe</td></tr>
   <tr><td><code>use-error-last</code></td><td>Return an error after the other results, where callers look for it.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>use-errorf</code></td><td>Use fmt.Errorf, or the Errorf of a test, instead of formatting the message first.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-redundant-if-return</code></td><td>Return the error of the last call as it is, instead of looking whether there is one.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>use-errors-new</code></td><td>Use errors.New for a message that has nothing to format.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><th align="left">Imports</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>no-dot-imports</code></td><td>Keep the package name at each call, so that readers can tell where a name comes from.</td><td>recommended (error)</td><td></td><td></td></tr>
   <tr><td><code>no-restricted-imports</code></td><td>Block the imports that your team agreed not to use.</td><td>none</td><td><code>packages</code></td><td></td></tr>
@@ -842,6 +844,7 @@ config error: 3 problems in the config file
   <tr><td><code>use-context-first</code></td><td>Put context.Context first among the parameters, as the standard library does.</td><td>recommended (warn)</td><td></td><td>unsafe</td></tr>
   <tr><td><code>no-bare-returns</code></td><td>Write the values of each return, even when the results have names.</td><td>recommended (error)</td><td><code>max</code></td><td></td></tr>
   <tr><td><code>no-magic-numbers</code></td><td>Give numbers a name that says what they mean.</td><td>all</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>no-repeated-strings</code></td><td>Make constants of the strings that a file repeats.</td><td>all</td><td><code>max: 2</code>, <code>allow</code>, <code>allowIn</code></td><td></td></tr>
   <tr><td><code>use-slice-capacity</code></td><td>Create a slice with its final capacity when a loop appends one element per turn.</td><td>recommended (warn)</td><td></td><td>safe or unsafe</td></tr>
   <tr><td><code>max-params</code></td><td>Group parameters in a struct when a function takes too many.</td><td>recommended (warn)</td><td><code>max: 5</code></td><td></td></tr>
   <tr><td><code>no-empty-structs</code></td><td>Question named types that hold no data.</td><td>recommended (warn)</td><td></td><td></td></tr>
@@ -855,6 +858,8 @@ config error: 3 problems in the config file
   <tr><td><code>no-insecure-urls</code></td><td>Use https:// and wss:// for the servers that are not on this machine or its network.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
   <tr><td><code>no-unchecked-type-assertions</code></td><td>Ask whether a type assertion holds: without a second value, it panics when it does not.</td><td>all</td><td><code>allow</code></td><td></td></tr>
   <tr><td><code>use-decimal-dates</code></td><td>Write the numbers of a date in decimal digits, without a zero in front: that makes them octal.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>use-cheap-operand-first</code></td><td>Compare variables before calling a function that goes through a text or a list.</td><td>all</td><td></td><td></td></tr>
+  <tr><td><code>use-fmt-print</code></td><td>Use fmt to print: print and println are for the runtime of Go, and may leave the language.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
   <tr><th align="left">Correctness</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>no-empty-blocks</code></td><td>Remove empty blocks, or write what they were meant to do.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-ambiguous-returns</code></td><td>Name results that share a type, so that callers can tell them apart.</td><td>strict</td><td><code>max: 1</code></td><td></td></tr>
@@ -872,14 +877,24 @@ config error: 3 problems in the config file
   <tr><td><code>no-unconditional-recursion</code></td><td>Do not write a function that calls itself every time that it runs: it never ends.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-value-receiver-changes</code></td><td>Give a method that changes its receiver a pointer: any other receiver is a copy.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-wrong-marshal-receiver</code></td><td>Give methods such as MarshalJSON a value receiver, and those such as UnmarshalJSON a pointer.</td><td>all</td><td></td><td></td></tr>
+  <tr><td><code>no-redundant-bool-if</code></td><td>Use a condition as it is instead of an if that turns it into true or false.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
   <tr><th align="left">Concurrency</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>no-atomic-assign</code></td><td>Do not assign the result of a function of sync/atomic to the variable that it changes.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>no-captured-results</code></td><td>Do not share a named result with a goroutine that can run after the function returns.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-sync-by-value</code></td><td>Pass a lock, and what has one, by pointer: a copy is another lock.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-waitgroup-go-misuse</code></td><td>Do not call Done, or panic, in a function given to the Go method of a sync.WaitGroup.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>use-waitgroup-go</code></td><td>Start a goroutine with the Go method of a sync.WaitGroup, which calls Add and Done itself.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><th align="left">Complexity</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
+  <tr><td><code>max-cognitive-complexity</code></td><td>Split functions with nested and mixed conditions, which are hard to follow.</td><td>all</td><td><code>max: 7</code></td><td></td></tr>
+  <tr><td><code>max-cyclomatic-complexity</code></td><td>Split functions with many paths, since each one needs a test.</td><td>all</td><td><code>max: 10</code></td><td></td></tr>
+  <tr><td><code>max-exported-structs</code></td><td>Split files with many exported structs by what these are about.</td><td>all</td><td><code>max: 5</code></td><td></td></tr>
+  <tr><td><code>max-file-lines</code></td><td>Split long files by what their parts are about.</td><td>all</td><td><code>max: 500</code>, <code>skip</code></td><td></td></tr>
   <tr><td><code>max-func-lines</code></td><td>Split long functions into steps with clear names.</td><td>all</td><td><code>max: 40</code></td><td></td></tr>
+  <tr><td><code>max-func-statements</code></td><td>Split functions that do many things into steps with clear names.</td><td>all</td><td><code>max: 50</code></td><td></td></tr>
   <tr><td><code>max-line-length</code></td><td>Wrap long lines, so that they fit in reviews and split panes.</td><td>all</td><td><code>max: 80</code></td><td></td></tr>
+  <tr><td><code>max-nesting</code></td><td>Return early, or move code to a function, instead of nesting control flow deeply.</td><td>all</td><td><code>max: 5</code></td><td></td></tr>
+  <tr><td><code>max-results</code></td><td>Return a struct when a function has many results.</td><td>all</td><td><code>max: 3</code></td><td></td></tr>
+  <tr><td><code>min-comment-density</code></td><td>Write comments in files that have few of them.</td><td>none</td><td><code>min</code></td><td></td></tr>
   <tr><th align="left">Naming</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>max-receiver-name-length</code></td><td>Use short receiver names, as is usual in Go.</td><td>strict</td><td><code>max: 1</code></td><td></td></tr>
   <tr><td><code>use-exported-name-pattern</code></td><td>Use exported names that match a pattern.</td><td>all</td><td><code>pattern</code></td><td></td></tr>
@@ -901,6 +916,20 @@ config error: 3 problems in the config file
   <tr><td><code>no-blank-range-value</code></td><td>Leave _ out of a range that does not use the value.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>no-redundant-var-declarations</code></td><td>Leave out the zero value of a variable, and a type that its value has already.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><td><code>no-superfluous-else</code></td><td>Drop an else after a block that always leaves, to keep the usual path at the left.</td><td>strict</td><td><code>keepScope</code></td><td>safe</td></tr>
+  <tr><td><code>no-single-case-switch</code></td><td>Use an if instead of a switch with one case.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-useless-break</code></td><td>Leave out a break at the end of a case: a case ends there anyway.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>no-useless-fallthrough</code></td><td>List the values of a case that only falls through in the next one.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-useless-return</code></td><td>Leave out a return at the end of a function without results: it ends there anyway.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>use-default-last</code></td><td>Put the default of a switch after its cases, where readers look for it.</td><td>all</td><td></td><td>safe</td></tr>
+  <tr><td><code>use-early-return</code></td><td>Leave early when a condition does not hold, to keep the usual path at the left.</td><td>strict</td><td><code>keepScope</code>, <code>max</code></td><td>safe or unsafe</td></tr>
+  <tr><td><code>use-switch-default</code></td><td>Say with a default what a switch does when no case matches.</td><td>all</td><td></td><td></td></tr>
+  <tr><td><code>use-any</code></td><td>Write any, the short name of interface{}.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>use-new</code></td><td>Use new to get the address of a value, not a variable or a function that is only there for that.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>no-redundant-build-tags</code></td><td>Do not say when to build a file when go knows it from another line, the file name or go.mod.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>no-redundant-test-main-exit</code></td><td>Do not call os.Exit with the result of m.Run: the test program does it, and after the deferred functions.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>use-slices-concat</code></td><td>Join slices with slices.Concat instead of an append for each: it is easier to read, and allocates once.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
+  <tr><td><code>use-slices-sort</code></td><td>Sort with the package slices: it is faster than sort, and the compiler checks what it compares.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-redundant-format</code></td><td>Do not call a function that formats, such as fmt.Printf, for a text that has nothing to format.</td><td>strict</td><td></td><td>safe</td></tr>
 </table>
 <!-- /rules -->
 

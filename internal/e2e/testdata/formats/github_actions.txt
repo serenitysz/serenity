@@ -1,0 +1,42 @@
+# In GitHub Actions the report also has annotations, and the page of the run a table. A format that is asked
+# for comes alone.
+
+env GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY=$WORK/summary.md
+!1 serenity check
+cmp stderr want.txt
+cmp summary.md summary.want
+
+!1 serenity check -f concise
+stdout '^a\.go:3:1: warn max-params'
+cmp summary.md summary.want
+
+-- summary.md --
+What another tool wrote.
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- want.txt --
+Warn • max-params (11)
+a.go:3:1
+
+  2 │ 
+> 3 │ func F(a, b, c, d, e, f int) {}
+    │ ^
+
+Hint:
+  function "F" has 6 parameters; limit is 5
+
+──────────────────
+::group::Annotations
+::warning file=a.go,line=3,col=1,title=serenity%3A max-params::function "F" has 6 parameters; limit is 5
+::endgroup::
+fail  1 issue found (1 warning)
+-- summary.want --
+What another tool wrote.
+### Serenity found 1 issue: 1 warning
+
+| Severity | Where | Rule | Problem |
+| --- | --- | --- | --- |
+| warn | a.go:3 | [max-params](https://serenity-website-amber.vercel.app/docs/rules/max-params) | function "F" has 6 parameters; limit is 5 |
+

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"go/ast"
 	"go/token"
+	"slices"
 
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/rules/flow"
@@ -11,8 +12,9 @@ import (
 )
 
 // NoSuperfluousElse returns the check for an else after blocks that never get to their end. With
-// keepScope, it leaves alone those whose names would be seen by the code after them.
-func NoSuperfluousElse(keepScope bool) rules.Check {
+// keepScope, it leaves alone those whose names would be seen by the code after them. With skipBools, those
+// of no-redundant-bool-if are left to it: they need no if either.
+func NoSuperfluousElse(keepScope, skipBools bool) rules.Check {
 	return func(runner *rules.Runner, node ast.Node) {
 		stmt := node.(*ast.IfStmt)
 
@@ -27,7 +29,11 @@ func NoSuperfluousElse(keepScope bool) rules.Check {
 		}
 
 		c := chain{runner: runner, body: body}
-		if !c.find(stmt) || keepScope && !c.isLast() && (len(c.initialized) > 0 || len(declared(body.List)) > 0) {
+		if !c.find(stmt) || keepScope && c.widensScope() {
+			return
+		}
+
+		if _, isChoice := flow.BoolChoice(runner, stmt); isChoice && skipBools {
 			return
 		}
 
@@ -36,17 +42,29 @@ func NoSuperfluousElse(keepScope bool) rules.Check {
 			issue.ArgStr1 = flow.Called(stmt.Body)
 		}
 
-		pos := stmt.Body.End()
-		pos += token.Pos(bytes.LastIndex(runner.Text(pos, body.Pos()), []byte("else")))
-
-		runner.ReportFixable(pos, issue, c.outdent(stmt))
+		runner.ReportFixable(elseOf(runner, stmt), issue, c.outdent(stmt))
 	}
 }
 
-// chain is an if with all the ones that it is the else of, and an else at the end.
+// elseOf returns the position of the else of an if. The comments around it can have the word too.
+func elseOf(runner *rules.Runner, stmt *ast.IfStmt) token.Pos {
+	for pos := stmt.Body.End(); ; {
+		text := runner.Text(pos, stmt.Else.Pos())
+		at := bytes.Index(text, []byte("else"))
+
+		comment := bytes.Index(text[:at], []byte("/*"))
+		if comment < 0 {
+			return pos + token.Pos(at)
+		}
+
+		pos += token.Pos(comment + bytes.Index(text[comment:], []byte("*/")) + len("*/"))
+	}
+}
+
+// chain is an if with all the ones that it is the else of.
 type chain struct {
 	runner *rules.Runner
-	body   *ast.BlockStmt // of the else
+	body   *ast.BlockStmt // the block to outdent
 	// top is the first if, and list is the place in the stack of the block that has it.
 	top  *ast.IfStmt
 	list int
@@ -80,19 +98,31 @@ func (c *chain) isLast() bool {
 	return len(list) > 0 && list[len(list)-1] == ast.Stmt(c.top)
 }
 
+// widensScope reports whether the code after the chain would see more names with the block outdented.
+func (c *chain) widensScope() bool {
+	return !c.isLast() && (len(c.initialized) > 0 || len(declared(c.body.List)) > 0)
+}
+
+// keepsNames reports whether every name means the same with the block outdented.
+func (c *chain) keepsNames() bool {
+	names := declared(c.body.List)
+
+	return flow.List(c.runner.Stack[c.list]) != nil && !c.usesInitialized() &&
+		(len(names) == 0 || c.isLast() && !c.isInElse() && !slices.ContainsFunc(names, c.isDeclared))
+}
+
+// isInElse reports whether the block that has the chain is an else that can lose its braces too. New names
+// wait until it has, or they would get into the block around that one, which may use them already.
+func (c *chain) isInElse() bool {
+	above, ok := c.runner.Stack[c.list-1].(*ast.IfStmt)
+	return ok && above.Else == c.runner.Stack[c.list] && flow.OfList(c.runner, above.Body.List) != flow.None
+}
+
 // outdent returns the edits that take the braces and the else away, or nil when a name would then mean
 // something else.
 func (c *chain) outdent(stmt *ast.IfStmt) *rules.Edit {
-	names := declared(c.body.List)
-
-	if flow.List(c.runner.Stack[c.list]) == nil || len(names) > 0 && !c.isLast() || c.usesInitialized() {
+	if !c.keepsNames() {
 		return nil
-	}
-
-	for _, name := range names {
-		if c.isDeclared(name) {
-			return nil
-		}
 	}
 
 	from, to := c.body.Lbrace+1, c.body.Rbrace+1
@@ -102,11 +132,17 @@ func (c *chain) outdent(stmt *ast.IfStmt) *rules.Edit {
 		return c.runner.Replace(stmt.Body.End(), to, "")
 	}
 
+	// What follows the brace would go into a comment at the end of the code.
+	last := code[bytes.LastIndexByte(code, '\n')+1:]
+	if rules.HasComment(last) && len(bytes.TrimSpace(c.runner.RestOfLine(to))) > 0 {
+		return nil
+	}
+
 	return c.runner.Replace(stmt.Body.End(), from, c.runner.LineBreak()).
 		Then(c.runner.Replace(from+token.Pos(len(code)), to, ""))
 }
 
-// usesInitialized reports whether the else has one of the names that an if before it declares.
+// usesInitialized reports whether the block has one of the names that an if of the chain declares.
 func (c *chain) usesInitialized() (uses bool) {
 	if len(c.initialized) == 0 {
 		return false
@@ -135,9 +171,13 @@ func (c *chain) isDeclared(name *ast.Ident) bool {
 		return d != nil
 	}
 
-	switch stack[at].(type) {
+	switch n := stack[at].(type) {
 	case *ast.FuncDecl, *ast.FuncLit:
 		return at == c.list-1
+	case *ast.TypeSwitchStmt:
+		// Each case has the v of switch v := x.(type).
+		assign, ok := n.Assign.(*ast.AssignStmt)
+		return at == c.list-rules.Grandparent && ok && scope.IsNamed(assign.Lhs[0], name.Name)
 	}
 
 	return false

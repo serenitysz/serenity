@@ -71,8 +71,8 @@ func NoInvalidDates(runner *rules.Runner, node ast.Node) {
 
 		if i == dayAt {
 			switch {
-			case !hasMonth && n == 0:
-				continue // the last day of the month before, whichever it is
+			case n == 0 && !(hasYear && hasMonth):
+				continue // the last day of the month before, which can be another one each year
 			case hasMonth && month >= 1 && month <= dateParts[monthAt].max:
 				part.max = time.Date(year, time.Month(month)+1, 0, 0, 0, 0, 0, time.UTC).Day()
 				where = " in " + time.Month(month).String()

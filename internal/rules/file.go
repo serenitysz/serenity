@@ -2,6 +2,7 @@ package rules
 
 import (
 	"go/ast"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -14,6 +15,9 @@ func (r *Runner) IsTest() bool {
 
 // Importable reports whether other packages can use what the file declares.
 func (r *Runner) Importable() bool { return r.File.Name.Name != "main" && !r.IsTest() }
+
+// NewestGo is the minor version of code without a go.mod, which go builds with all that it has.
+const NewestGo = math.MaxInt16
 
 // HasGo reports whether the code is for Go 1.minor or a later version, by the go.mod of its module or by the
 // line of the file that says when to build it.

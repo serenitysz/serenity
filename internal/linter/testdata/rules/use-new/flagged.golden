@@ -1,0 +1,175 @@
+package sample
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+)
+
+type options struct {
+	name    *string
+	timeout *time.Duration
+	limit   *int64
+	size    *int
+	seen    *time.Time
+	next    []*options
+	any     any
+}
+
+type kind string
+
+type list[T any] struct{ first *T }
+
+const most = 10
+
+// Where a value is kept.
+
+func assign(o *options, all []string, names map[string]*string) []*string {
+	o.timeout = new(30 * time.Second) // want `use new(30 * time.Second) instead of timeout, which is only there for its address`
+
+	name := "main" // a comment about the name
+	o.name = &name // want `use new("main") instead of name, which is only there for its address`
+
+	// This one stays above.
+	names["upper"] = new(strings.ToUpper(all[0])) // want `use new(strings.ToUpper(all[0])) instead of upper, which is only there for its address`
+
+	// Between the two.
+	names["first"] = new(all[0]) // want `use new(all[0]) instead of first, which is only there for its address`
+
+	pointers := append([]*string{}, new(all[len(all)-1])) // want `use new(all[len(all)-1]) instead of last, which is only there for its address`
+
+	o.next[0] = new(*o) // want `use new(*o) instead of copied, which is only there for its address`
+
+	o = new(*o.next[0]) // want `use new(*o.next[0]) instead of other, which is only there for its address`
+
+	counter := new(0) // want `use new(0) instead of count, which is only there for its address`
+	*counter++
+
+	var long = new(len(all) > most) // want `use new(len(all) > most) instead of isLong, which is only there for its address`
+	_ = long
+
+	return pointers
+}
+
+func typed(o *options, size int, id kind) {
+	o.limit = new(int64(42)) // want `use new(int64(42)) instead of limit, which is only there for its address`
+
+	o.size = new(size) // want `use new(size) instead of length, which is only there for its address`
+
+	o.size = new(most / 2) // want `use new(most / 2) instead of half, which is only there for its address`
+
+	o.size = new(size) // want `use new(size) instead of plain, which is only there for its address`
+
+	o.timeout = new(time.Duration(1000)) // want `use new(time.Duration(1000)) instead of second, which is only there for its address`
+
+	o.any = new(any(false)) // want `use new(any(false)) instead of hidden, which is only there for its address`
+
+	o.any = []*kind{new(kind("word"))} // want `use new(kind("word")) instead of word, which is only there for its address`
+
+	o.name = new(string(id)) // want `use new(string(id)) instead of converted, which is only there for its address`
+
+	var rest int
+	o.size = new(5) // want `use new(5) instead of minutes, which is only there for its address`
+	rest++
+}
+
+func returned(size *int, text string) (*int, *string, error) {
+	return new(*size), new(text), nil // want `use new(*size) instead of n, which is only there for its address` `use new(text) instead of s, which is only there for its address`
+}
+
+func literals(ctx context.Context, size int, all chan *options) *options {
+	limit := int64(size)
+
+	first := &options{
+		name:  new("a"), // want `use new("a") instead of name, which is only there for its address`
+		limit: &limit,   // want `use new(int64(size)) instead of limit, which is only there for its address`
+		size:  new(3),
+	}
+
+	all <- &options{size: new(3)} // want `use new(3) instead of size2, which is only there for its address`
+
+	all <- new(*first) // want `use new(*first) instead of sent, which is only there for its address`
+
+	go start(ctx, options{size: new(3)}) // want `use new(3) instead of age, which is only there for its address`
+
+	defer start(ctx, options{size: new(4)}) // want `use new(4) instead of deferred, which is only there for its address`
+
+	return first
+}
+
+// Where a call has to stay before another one.
+
+func calls(o *options, all chan string) {
+	now := time.Now()
+	o.seen = &now // want `use new(time.Now()) instead of now, which is only there for its address`
+
+	o.name = new(fmt.Sprintf("%d-%s", *o.size, *o.name)) // want `use new(fmt.Sprintf("%d-%s", *o.size, *o.name)) instead of text, which is only there for its address`
+
+	received := <-all
+	o.name = &received // want `use new(<-all) instead of received, which is only there for its address`
+
+	size := *o.size
+	o.next[index()] = &options{size: &size} // want `use new(*o.size) instead of size, which is only there for its address`
+
+	o.next[index()] = &options{name: new("a literal is the same everywhere")} // want `use new("a literal is the same everywhere") instead of name, which is only there for its address`
+
+	before := *o.size
+	after := index()
+	*o = options{any: []*int{&before, &after}} // want `use new(*o.size) instead of before, which is only there for its address` `use new(index()) instead of after, which is only there for its address`
+}
+
+func clauses(o *options, i int, all chan int) {
+	switch i {
+	case 1:
+		o.size = new(i) // want `use new(i) instead of one, which is only there for its address`
+	default:
+		if limit := int64(i); limit > 0 {
+			o.limit = new(limit) // want `use new(limit) instead of inner, which is only there for its address`
+		}
+	}
+
+	select {
+	case got := <-all:
+		o.size = new(got / 2) // want `use new(got / 2) instead of half, which is only there for its address`
+	}
+
+	for range i {
+		func() *int { return new(i) }() // want `use new(i) instead of n, which is only there for its address`
+	}
+}
+
+// A name that is something else in other places.
+
+func otherNames(o *options) *options {
+	o.name = new("a") // want `use new("a") instead of name, which is only there for its address`
+	fmt.Println(o.name, options{name: nil})
+
+	return &options{size: new(1)} // want `use new(1) instead of size, which is only there for its address`
+}
+
+func (l *list[T]) set(value T) {
+	l.first = new(value) // want `use new(value) instead of kept, which is only there for its address`
+}
+
+// Functions that do the same.
+
+func ptr[T any](v T) *T { return &v } // want `use new(v) instead of ptr, which only returns the address of its parameter`
+
+func newInt64(v int64) *int64 { // want `use new(v) instead of newInt64, which only returns the address of its parameter`
+	return &v
+}
+
+func Exported(at time.Time) *time.Time { return &at }
+
+func cast(i int) *uint64 {
+	return new(uint64(i)) // want `use new(uint64(i)) instead of big, which is only there for its address`
+}
+
+func local() []*string {
+	str := func(s string) *string { return &s } // want `use new(s) instead of str, which only returns the address of its parameter`
+	return []*string{str("a"), str("b")}
+}
+
+func start(context.Context, options) {}
+func index() int                     { return 0 }

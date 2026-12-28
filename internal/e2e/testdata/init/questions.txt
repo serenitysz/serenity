@@ -1,0 +1,24 @@
+# serenity init -i asks. An empty answer takes what is between the parentheses.
+
+stdin "\nstrict\n"
+serenity init -i
+cmp stdout want.txt
+grep '"preset": "strict"' serenity.json
+
+stdin "\nnone\n\n"
+serenity init -i
+stdout '^\? Overwrite serenity\.json\? \(y/N\)\n> \z'
+grep '"preset": "strict"' serenity.json
+
+stdin "\nnone\nperhaps\ny"
+serenity init -i
+stdout 'Please answer y or n: done  created serenity\.json with the preset none$'
+grep '"preset": "none"' serenity.json
+-- want.txt --
+? Which file? (serenity.json)
+? Which preset: recommended, strict, all or none? (recommended)
+done  created serenity.json with the preset strict
+
+  check    serenity check ./...
+  config   serenity config
+  rules    serenity explain

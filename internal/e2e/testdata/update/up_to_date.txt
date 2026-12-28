@@ -1,0 +1,13 @@
+# Without a newer release nothing changes.
+
+releases v1.2.3
+serenity update --check
+cmp stdout want.txt
+serenity update
+cmp stdout want.txt
+serenity update v1.2.3
+stdout '^done  Serenity 1\.2\.3 is already installed$'
+serenity --version
+stdout '^serenity version 1\.2\.3$'
+-- want.txt --
+done  Serenity 1.2.3 is up to date

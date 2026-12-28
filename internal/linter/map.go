@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"slices"
 	"sync/atomic"
 
 	"github.com/serenitysz/serenity/internal/rules"
@@ -37,10 +38,23 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		*list = append(*list, rules.Rule{Check: check, Fix: set.Fix, ID: id, Severity: rules.ParseSeverity(set.Severity)})
 	}
 
-	limit := 0
-	if set.Max != nil {
-		limit = int(*set.Max)
+	each := func(check rules.Check, lists ...*[]rules.Rule) {
+		for _, list := range lists {
+			on(list, check)
+		}
 	}
+
+	// count is for a rule that looks at what a function declaration has once check has counted it.
+	count := func(end, check rules.Check, lists ...*[]rules.Rule) {
+		on(&a.FuncDecl, complexity.Start)
+		each(check, lists...)
+		on(&a.FuncEnd, end)
+	}
+
+	// control has the statements with a body.
+	control := []*[]rules.Rule{&a.IfStmt, &a.ForStmt, &a.RangeStmt, &a.SwitchStmt, &a.TypeSwitchStmt, &a.SelectStmt}
+
+	limit := number(set.Max)
 
 	switch id {
 	case rules.UseErrorStringFormatID:
@@ -51,6 +65,10 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.FuncDecl, errs.UseErrorLast)
 	case rules.UseErrorfID:
 		on(&a.CallExpr, errs.UseErrorf)
+	case rules.NoRedundantIfReturnID:
+		on(&a.IfStmt, errs.NoRedundantIfReturn(a.set.On(rules.GetRuleName(rules.NoUnwrappedErrorsID))))
+	case rules.UseErrorsNewID:
+		on(&a.CallExpr, errs.UseErrorsNew)
 	case rules.NoBlankImportsID:
 		on(&a.ImportSpec, imports.NoBlankImports)
 	case rules.NoDotImportsID:
@@ -71,6 +89,9 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.ReturnStmt, bestpractices.NoBareReturns(limit))
 	case rules.NoMagicNumbersID:
 		on(&a.BasicLit, bestpractices.NoMagicNumbers(set.Allow))
+	case rules.NoRepeatedStringsID:
+		on(&a.BasicLit, bestpractices.CollectStrings)
+		on(&a.FileEnd, bestpractices.NoRepeatedStrings(limit, set.Allow, set.AllowIn))
 	case rules.UseSliceCapacityID:
 		on(&a.BlockStmt, bestpractices.UseSliceCapacity)
 	case rules.MaxParamsID:
@@ -93,6 +114,10 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.TypeAssertExpr, bestpractices.NoUncheckedTypeAssertions(len(set.Allow) > 0))
 	case rules.UseDecimalDatesID:
 		on(&a.CallExpr, bestpractices.UseDecimalDates)
+	case rules.UseCheapOperandFirstID:
+		on(&a.BinaryExpr, bestpractices.UseCheapOperandFirst)
+	case rules.UseFmtPrintID:
+		on(&a.CallExpr, bestpractices.UseFmtPrint)
 	case rules.NoBasicContextKeysID:
 		on(&a.CallExpr, correctness.NoBasicContextKeys)
 	case rules.NoUnreachableCodeID:
@@ -105,6 +130,8 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.FuncDecl, correctness.NoAmbiguousReturns(limit))
 	case rules.NoBoolLiteralCompareID:
 		on(&a.BinaryExpr, correctness.NoBoolLiteralCompare)
+	case rules.NoRedundantBoolIfID:
+		on(&a.IfStmt, correctness.NoRedundantBoolIf)
 	case rules.NoExitAfterDeferID:
 		on(&a.CallExpr, correctness.NoExitAfterDefer)
 	case rules.NoIdenticalBranchesID:
@@ -140,10 +167,31 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.FuncLit, concurrency.NoSyncByValue)
 	case rules.NoWaitgroupGoMisuseID:
 		on(&a.CallExpr, concurrency.NoWaitgroupGoMisuse)
+	case rules.MaxCognitiveComplexityID:
+		count(complexity.MaxCognitiveComplexity(limit), complexity.CountCognitive,
+			append(control, &a.BinaryExpr, &a.BranchStmt)...)
+	case rules.MaxCyclomaticComplexityID:
+		count(complexity.MaxCyclomaticComplexity(limit), complexity.CountPaths,
+			&a.IfStmt, &a.ForStmt, &a.RangeStmt, &a.CaseClause, &a.CommClause, &a.BinaryExpr)
+	case rules.MaxExportedStructsID:
+		on(&a.File, complexity.MaxExportedStructs(limit))
+	case rules.MaxFileLinesID:
+		on(&a.File, complexity.MaxFileLines(limit, set.Skip))
+		a.comments = a.comments || slices.Contains(set.Skip, complexity.SkipComments)
+	case rules.UseWaitgroupGoID:
+		on(&a.CallExpr, concurrency.UseWaitgroupGo)
 	case rules.MaxFuncLinesID:
 		on(&a.FuncDecl, complexity.MaxFuncLines(limit))
+	case rules.MaxFuncStatementsID:
+		count(complexity.MaxFuncStatements(limit), complexity.CountStatements, &a.BlockStmt, &a.CaseClause, &a.CommClause)
 	case rules.MaxLineLengthID:
 		on(&a.File, complexity.MaxLineLength(limit))
+	case rules.MaxNestingID:
+		each(complexity.MaxNesting(limit), control...)
+	case rules.MaxResultsID:
+		on(&a.FuncDecl, complexity.MaxResults(limit))
+	case rules.MinCommentDensityID:
+		on(&a.File, complexity.MinCommentDensity(number(set.Min)))
 	case rules.NoBuiltinShadowingID:
 		on(&a.Name, naming.NoBuiltinShadowing(rules.Strings(set.Allow)))
 	case rules.NoDurationUnitSuffixID:
@@ -178,10 +226,54 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 	case rules.NoRedundantVarDeclarationsID:
 		on(&a.ValueSpec, style.NoRedundantVarDeclarations)
 	case rules.NoSuperfluousElseID:
-		on(&a.IfStmt, style.NoSuperfluousElse(set.KeepScope != nil && *set.KeepScope))
+		on(&a.IfStmt, style.NoSuperfluousElse(
+			set.KeepScope != nil && *set.KeepScope, a.set.On(rules.GetRuleName(rules.NoRedundantBoolIfID))))
 	case rules.UseIncDecID:
 		on(&a.AssignStmt, style.UseIncDec)
+	case rules.NoSingleCaseSwitchID:
+		on(&a.SwitchStmt, style.NoSingleCaseSwitch)
+		on(&a.TypeSwitchStmt, style.NoSingleCaseSwitch)
+	case rules.NoUselessBreakID:
+		on(&a.CaseClause, style.NoUselessBreak)
+		on(&a.CommClause, style.NoUselessBreak)
+	case rules.NoUselessFallthroughID:
+		on(&a.SwitchStmt, style.NoUselessFallthrough)
+	case rules.NoUselessReturnID:
+		on(&a.ReturnStmt, style.NoUselessReturn)
+	case rules.UseDefaultLastID:
+		on(&a.SwitchStmt, style.UseDefaultLast)
+		on(&a.TypeSwitchStmt, style.UseDefaultLast)
+	case rules.UseEarlyReturnID:
+		on(&a.IfStmt, style.UseEarlyReturn(set.KeepScope != nil && *set.KeepScope, limit))
+	case rules.UseSwitchDefaultID:
+		on(&a.SwitchStmt, style.UseSwitchDefault)
+		on(&a.TypeSwitchStmt, style.UseSwitchDefault)
+	case rules.NoRedundantFormatID:
+		on(&a.CallExpr, style.NoRedundantFormat)
+	case rules.UseAnyID:
+		on(&a.InterfaceType, style.UseAny)
+	case rules.NoRedundantBuildTagsID:
+		on(&a.File, style.NoRedundantBuildTags)
+	case rules.NoRedundantTestMainExitID:
+		on(&a.CallExpr, style.NoRedundantTestMainExit)
+	case rules.UseSlicesConcatID:
+		on(&a.CallExpr, style.UseSlicesConcat)
+	case rules.UseSlicesSortID:
+		on(&a.CallExpr, style.UseSlicesSort)
+	case rules.UseNewID:
+		on(&a.UnaryExpr, style.UseNew)
+		on(&a.FuncDecl, style.UseNewForFunc)
+		on(&a.FuncLit, style.UseNewForFunc)
 	}
+}
+
+// number returns that of a setting, or 0 when the config has none.
+func number(setting *uint16) int {
+	if setting == nil {
+		return 0
+	}
+
+	return int(*setting)
 }
 
 // initialisms returns those that a config asks for, for the names that other rules suggest too.

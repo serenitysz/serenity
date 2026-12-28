@@ -1,0 +1,15 @@
+package sample
+
+import (
+	list "slices"
+	"strings"
+)
+
+func both(text string, ranks []int) []string {
+	names := strings.Fields(text)
+	list.Sort(names) // want `use slices.Sort instead of order.Strings`
+	// want `use slices.Sort instead of order.Slice`
+	list.Sort(ranks)
+
+	return list.Clip(names)
+}

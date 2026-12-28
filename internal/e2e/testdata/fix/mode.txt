@@ -1,0 +1,17 @@
+# A fixed file keeps its mode.
+
+[!unix] skip 'its files have no mode'
+
+chmod 750 a.go
+serenity check --write
+stderr '1 fixed'
+mode a.go '^-rwxr-x---$'
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
+-- a.go --
+package a
+
+func F(n int) {
+	n += 1
+}

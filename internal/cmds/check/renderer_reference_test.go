@@ -8,8 +8,9 @@ import (
 )
 
 // The rune-slice frame code the byte-appending renderer replaced. The tests below check that
-// both draw the same frame. The only intended difference: invalid UTF-8 always prints as
-// U+FFFD, where the old code passed it through raw on lines shorter than the window start.
+// both draw the same frame. The only intended differences: invalid UTF-8 always prints as
+// U+FFFD, and a line that ends before the window has the width of the frame at most, where the old
+// code passed it through as it was.
 
 func refExpandTabs(rawLine string) string {
 	if strings.IndexByte(rawLine, '\t') < 0 {
@@ -49,7 +50,7 @@ func refCropExpandedLine(line string, window frameWindowState, cutLeft, cutRight
 			return ellipsis
 		}
 
-		return string(runes)
+		window.startColumn, window.endColumn = 1, frameMaxWidth
 	}
 
 	start := clamp(window.startColumn, 1, len(runes)+1)

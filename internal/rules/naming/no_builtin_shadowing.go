@@ -25,7 +25,7 @@ func NoBuiltinShadowing(allow []string) rules.Check {
 		name := node.(*ast.Ident).Name
 
 		kind := predeclared(name)
-		if kind == notPredeclared || isMember(runner) || slices.Contains(allow, name) {
+		if kind == notPredeclared || hidesNothing(runner) || slices.Contains(allow, name) {
 			return
 		}
 
@@ -37,8 +37,9 @@ func NoBuiltinShadowing(allow []string) rules.Check {
 	}
 }
 
-// isMember reports whether the name being visited is a field or a method, which only shows after a dot.
-func isMember(runner *rules.Runner) bool {
+// hidesNothing reports whether the name being visited is a field or a method, which only shows after a dot, or a
+// parameter of a function without a body.
+func hidesNothing(runner *rules.Runner) bool {
 	switch decl := runner.Parent.(type) {
 	case *ast.FuncDecl:
 		return decl.Recv != nil
@@ -46,6 +47,14 @@ func isMember(runner *rules.Runner) bool {
 		switch runner.Ancestor(fieldOwner).(type) {
 		case *ast.StructType, *ast.InterfaceType:
 			return true
+		case *ast.FuncType:
+			switch fn := runner.Ancestor(fieldOwner + 1).(type) {
+			case *ast.FuncDecl:
+				return fn.Body == nil
+			case *ast.FuncLit:
+			default:
+				return true
+			}
 		}
 	}
 

@@ -1,0 +1,43 @@
+# --since takes what git knows as a commit. With HEAD, the issues are those of what is not committed yet.
+
+git init -qb main
+git add .
+git commit -qm one
+git tag v1
+cp b.txt b.go
+git add b.go
+git commit -qm two
+cp c.txt c.go
+
+!1 serenity check --since HEAD -f concise
+stdout '\Ac\.go:3:1: .*\n\z'
+!1 serenity check --since HEAD~1 -f concise
+cmp stdout two.txt
+!1 serenity check --since=v1 -f concise
+cmp stdout two.txt
+
+!2 serenity check --since v2
+cmp stderr unknown.txt
+!2 serenity check --since --write
+stderr '^failed: could not compare with --write:'
+!2 serenity check --since ''
+stderr '^failed: '
+
+-- a.go --
+package a
+
+func Old(a, b, c, d, e, f int) {}
+-- b.txt --
+package a
+
+func B(a, b, c, d, e, f int) {}
+-- c.txt --
+package a
+
+func C(a, b, c, d, e, f int) {}
+-- two.txt --
+b.go:3:1: warn max-params: function "B" has 6 parameters; limit is 5
+c.go:3:1: warn max-params: function "C" has 6 parameters; limit is 5
+-- unknown.txt --
+failed: could not compare with v2: Not a valid object name v2
+hint: fetch it first, or name another one with --since <ref>

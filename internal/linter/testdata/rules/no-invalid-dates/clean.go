@@ -25,3 +25,7 @@ func (calendar) Date(y, m, d, h, min, s, ns int, loc *time.Location) {}
 func other(time calendar) {
 	time.Date(2026, 13, 32, 25, 61, 61, 0, nil)
 }
+
+func endOfFebruary(year int) time.Time {
+	return time.Date(year, time.March, 0, 0, 0, 0, 0, time.UTC)
+}

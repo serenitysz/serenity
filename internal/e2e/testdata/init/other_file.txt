@@ -1,0 +1,24 @@
+# With -o the config goes somewhere else. The commands that init proposes name it.
+
+mkdir 'my service'
+serenity init -o 'my service/serenity.json'
+cmp stdout folder.txt
+serenity init -o lint.json
+cmp stdout name.txt
+serenity check -c lint.json
+!2 serenity init -o missing/serenity.json
+cmp stderr missing.txt
+-- folder.txt --
+done  created my service/serenity.json with the preset recommended
+
+  check    serenity check -c "my service/serenity.json" ./...
+  config   serenity config -c "my service/serenity.json"
+  rules    serenity explain
+-- name.txt --
+done  created lint.json with the preset recommended
+
+  check    serenity check -c lint.json ./...
+  config   serenity config -c lint.json
+  rules    serenity explain
+-- missing.txt --
+failed: the folder "missing" does not exist

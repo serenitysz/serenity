@@ -1,0 +1,17 @@
+# Without a folder that it can write to, a run is only slower.
+
+[windows] skip 'chmod does not take the right to write away there'
+
+mkdir locked
+chmod 555 locked
+env SERENITY_CACHE_DIR=$WORK/locked
+!1 serenity check -f concise
+stdout '^a\.go:3:1: '
+env SERENITY_CACHE_DIR=$WORK/locked/cache
+!1 serenity check -f concise
+stdout '^a\.go:3:1: '
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}

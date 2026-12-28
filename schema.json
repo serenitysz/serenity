@@ -49,6 +49,169 @@
     "rules": {
       "additionalProperties": false,
       "properties": {
+        "max-cognitive-complexity": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 7,
+                  "description": "The highest number that a function can have. A loop, an if or a switch counts 1, and 1 more for each other one that it is in.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 7,
+              "description": "The highest number that a function can have. A loop, an if or a switch counts 1, and 1 more for each other one that it is in.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Split functions with nested and mixed conditions, which are hard to follow.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-cognitive-complexity"
+        },
+        "max-cyclomatic-complexity": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 10,
+                  "description": "The most paths that a function can have: 1, and 1 more for each if, loop, case, \u0026\u0026 and ||.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 10,
+              "description": "The most paths that a function can have: 1, and 1 more for each if, loop, case, \u0026\u0026 and ||.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Split functions with many paths, since each one needs a test.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-cyclomatic-complexity"
+        },
+        "max-exported-structs": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 5,
+                  "description": "The most exported structs that a file can have.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 5,
+              "description": "The most exported structs that a file can have.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Split files with many exported structs by what these are about.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-exported-structs"
+        },
+        "max-file-lines": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 500,
+                  "description": "The most lines that a file can have.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "skip": {
+                  "description": "What does not count: \"comments\" for the lines with only a comment, and \"blank-lines\".",
+                  "items": {
+                    "enum": [
+                      "comments",
+                      "blank-lines"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 500,
+              "description": "The most lines that a file can have.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Split long files by what their parts are about.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-file-lines"
+        },
         "max-func-lines": {
           "anyOf": [
             {
@@ -87,6 +250,44 @@
           ],
           "description": "Split long functions into steps with clear names.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-func-lines"
         },
+        "max-func-statements": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 50,
+                  "description": "The most statements that a function can have.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 50,
+              "description": "The most statements that a function can have.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Split functions that do many things into steps with clear names.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-func-statements"
+        },
         "max-line-length": {
           "anyOf": [
             {
@@ -124,6 +325,44 @@
             }
           ],
           "description": "Wrap long lines, so that they fit in reviews and split panes.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-line-length"
+        },
+        "max-nesting": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 5,
+                  "description": "The most levels of if, for, switch and select in a function.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 5,
+              "description": "The most levels of if, for, switch and select in a function.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Return early, or move code to a function, instead of nesting control flow deeply.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-nesting"
         },
         "max-params": {
           "anyOf": [
@@ -200,6 +439,74 @@
             }
           ],
           "description": "Use short receiver names, as is usual in Go.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-receiver-name-length"
+        },
+        "max-results": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 3,
+                  "description": "The most results that a function can have.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 3,
+              "description": "The most results that a function can have.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Return a struct when a function has many results.\nhttps://serenity-website-amber.vercel.app/docs/rules/max-results"
+        },
+        "min-comment-density": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "min": {
+                  "description": "The lowest percentage of the lines of a file that have a comment. Blank lines do not count.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Write comments in files that have few of them.\nhttps://serenity-website-amber.vercel.app/docs/rules/min-comment-density"
         },
         "no-ambiguous-returns": {
           "anyOf": [
@@ -543,9 +850,29 @@
           "$ref": "#/definitions/rule",
           "description": "Call recover in a function that is deferred: it does nothing anywhere else.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-recover-outside-defer"
         },
+        "no-redundant-bool-if": {
+          "$ref": "#/definitions/rule",
+          "description": "Use a condition as it is instead of an if that turns it into true or false.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-bool-if"
+        },
+        "no-redundant-build-tags": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not say when to build a file when go knows it from another line, the file name or go.mod.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-build-tags"
+        },
+        "no-redundant-format": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not call a function that formats, such as fmt.Printf, for a text that has nothing to format.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-format"
+        },
+        "no-redundant-if-return": {
+          "$ref": "#/definitions/rule",
+          "description": "Return the error of the last call as it is, instead of looking whether there is one.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-if-return"
+        },
         "no-redundant-import-alias": {
           "$ref": "#/definitions/rule",
           "description": "Remove an import alias that repeats the name of the package.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-import-alias"
+        },
+        "no-redundant-test-main-exit": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not call os.Exit with the result of m.Run: the test program does it, and after the deferred functions.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-redundant-test-main-exit"
         },
         "no-redundant-var-declarations": {
           "$ref": "#/definitions/rule",
@@ -554,6 +881,59 @@
         "no-repeated-package-name": {
           "$ref": "#/definitions/rule",
           "description": "Leave the name of the package out of what it exports, since callers write it anyway.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-repeated-package-name"
+        },
+        "no-repeated-strings": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "default": 2,
+                  "description": "How many times the functions of a file can have a string. Tests, formats, separators, map keys, what a logger gets and strings shorter than 3 characters do not count.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "allow": {
+                  "description": "The strings that a file can repeat.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "allowIn": {
+                  "description": "Regular expressions for the functions whose arguments do not count, such as os.Getenv.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "default": 2,
+              "description": "How many times the functions of a file can have a string. Tests, formats, separators, map keys, what a logger gets and strings shorter than 3 characters do not count.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Make constants of the strings that a file repeats.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-repeated-strings"
         },
         "no-restricted-imports": {
           "anyOf": [
@@ -600,6 +980,10 @@
         "no-return-in-defer": {
           "$ref": "#/definitions/rule",
           "description": "Do not return a value from a deferred function: nothing gets it.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-return-in-defer"
+        },
+        "no-single-case-switch": {
+          "$ref": "#/definitions/rule",
+          "description": "Use an if instead of a switch with one case.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-single-case-switch"
         },
         "no-superfluous-else": {
           "anyOf": [
@@ -715,6 +1099,18 @@
           "$ref": "#/definitions/rule",
           "description": "Wrap an error with fmt.Errorf and %w before returning it, so that its message can say where it came from.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-unwrapped-errors"
         },
+        "no-useless-break": {
+          "$ref": "#/definitions/rule",
+          "description": "Leave out a break at the end of a case: a case ends there anyway.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-useless-break"
+        },
+        "no-useless-fallthrough": {
+          "$ref": "#/definitions/rule",
+          "description": "List the values of a case that only falls through in the next one.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-useless-fallthrough"
+        },
+        "no-useless-return": {
+          "$ref": "#/definitions/rule",
+          "description": "Leave out a return at the end of a function without results: it ends there anyway.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-useless-return"
+        },
         "no-value-receiver-changes": {
           "$ref": "#/definitions/rule",
           "description": "Give a method that changes its receiver a pointer: any other receiver is a copy.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-value-receiver-changes"
@@ -726,6 +1122,14 @@
         "no-wrong-marshal-receiver": {
           "$ref": "#/definitions/rule",
           "description": "Give methods such as MarshalJSON a value receiver, and those such as UnmarshalJSON a pointer.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-wrong-marshal-receiver"
+        },
+        "use-any": {
+          "$ref": "#/definitions/rule",
+          "description": "Write any, the short name of interface{}.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-any"
+        },
+        "use-cheap-operand-first": {
+          "$ref": "#/definitions/rule",
+          "description": "Compare variables before calling a function that goes through a text or a list.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-cheap-operand-first"
         },
         "use-consistent-receiver-names": {
           "$ref": "#/definitions/rule",
@@ -742,6 +1146,10 @@
         "use-decimal-dates": {
           "$ref": "#/definitions/rule",
           "description": "Write the numbers of a date in decimal digits, without a zero in front: that makes them octal.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-decimal-dates"
+        },
+        "use-default-last": {
+          "$ref": "#/definitions/rule",
+          "description": "Put the default of a switch after its cases, where readers look for it.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-default-last"
         },
         "use-doc-comment-format": {
           "anyOf": [
@@ -783,6 +1191,46 @@
           ],
           "description": "Start the comment on an exported name with that name, so that go doc and searches read well.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-doc-comment-format"
         },
+        "use-early-return": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "max": {
+                  "description": "The most lines of an if without an else that ends a function or a loop. Without it, any number.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "keepScope": {
+                  "description": "Allow an else when the code after it would see the variables that the if declares.",
+                  "type": "boolean"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "description": "The most lines of an if without an else that ends a function or a loop. Without it, any number.",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Leave early when a condition does not hold, to keep the usual path at the left.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-early-return"
+        },
         "use-error-last": {
           "$ref": "#/definitions/rule",
           "description": "Return an error after the other results, where callers look for it.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-error-last"
@@ -798,6 +1246,10 @@
         "use-errorf": {
           "$ref": "#/definitions/rule",
           "description": "Use fmt.Errorf, or the Errorf of a test, instead of formatting the message first.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-errorf"
+        },
+        "use-errors-new": {
+          "$ref": "#/definitions/rule",
+          "description": "Use errors.New for a message that has nothing to format.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-errors-new"
         },
         "use-exported-comments": {
           "anyOf": [
@@ -868,6 +1320,10 @@
             }
           ],
           "description": "Use exported names that match a pattern.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-exported-name-pattern"
+        },
+        "use-fmt-print": {
+          "$ref": "#/definitions/rule",
+          "description": "Use fmt to print: print and println are for the runtime of Go, and may leave the language.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-fmt-print"
         },
         "use-getter-return": {
           "$ref": "#/definitions/rule",
@@ -977,6 +1433,10 @@
           ],
           "description": "Write initialisms such as ID and URL in one case, as the standard library does.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-initialisms"
         },
+        "use-new": {
+          "$ref": "#/definitions/rule",
+          "description": "Use new to get the address of a value, not a variable or a function that is only there for that.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-new"
+        },
         "use-package-comments": {
           "$ref": "#/definitions/rule",
           "description": "Say what a package is for in a comment on its package clause, in one of its files.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-package-comments"
@@ -984,6 +1444,22 @@
         "use-slice-capacity": {
           "$ref": "#/definitions/rule",
           "description": "Create a slice with its final capacity when a loop appends one element per turn.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-slice-capacity"
+        },
+        "use-slices-concat": {
+          "$ref": "#/definitions/rule",
+          "description": "Join slices with slices.Concat instead of an append for each: it is easier to read, and allocates once.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-slices-concat"
+        },
+        "use-slices-sort": {
+          "$ref": "#/definitions/rule",
+          "description": "Sort with the package slices: it is faster than sort, and the compiler checks what it compares.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-slices-sort"
+        },
+        "use-switch-default": {
+          "$ref": "#/definitions/rule",
+          "description": "Say with a default what a switch does when no case matches.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-switch-default"
+        },
+        "use-waitgroup-go": {
+          "$ref": "#/definitions/rule",
+          "description": "Start a goroutine with the Go method of a sync.WaitGroup, which calls Add and Done itself.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-waitgroup-go"
         }
       },
       "type": "object"

@@ -23,3 +23,7 @@ func Next() <-chan client { return nil } // want `"Next" is exported, but return
 func Key() key[int] { return key[int]{} } // want `"Key" is exported, but returns "key", a type that its callers cannot name`
 
 func Two() (a, b client) { return a, b } // want `"Two" is exported, but returns "client", a type that its callers cannot name`
+
+type clients = []client
+
+func Clients() clients { return nil } // want `"Clients" is exported, but returns "clients", a type that its callers cannot name`

@@ -1,0 +1,12 @@
+# A CI job or a container can have no home. The check goes on without a cache.
+
+env HOME= USERPROFILE= LOCALAPPDATA= XDG_CACHE_HOME= SERENITY_CACHE_DIR=
+!1 serenity check -f concise
+stdout '^a\.go:3:1: '
+!3 serenity cache dir
+stderr '^internal error: could not find the cache directory: .*\nhint: set SERENITY_CACHE_DIR to choose one\n\z'
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}

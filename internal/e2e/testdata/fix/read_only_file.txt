@@ -1,0 +1,54 @@
+# A file that cannot be written says so, and its issue stays. The other files are fixed.
+
+[root] skip 'root can write every file'
+
+chmod 444 a.go
+!1 serenity check --write
+[unix] cmp stderr want.txt
+[!unix] stderr '^warn  could not write the fixes of'
+grep 'n \+= 1' a.go
+grep 'n\+\+' b.go
+
+!1 serenity check --write -f json
+stdout '"path":"a.go".*"fix":"safe"'
+stdout '"total":1,.*"fixable":1,.*"fixed":0,.*"failed":true'
+stderr '^warn  could not write the fixes of'
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
+-- a.go --
+package a
+
+func F(n int) {
+	n += 1
+}
+-- b.go --
+package a
+
+func G(n int) {
+	n += 1
+}
+-- want.txt --
+warn  could not write the fixes of "$WORK/a.go": permission denied
+Warn • use-inc-dec (27) [fixable]
+a.go:4:2
+
+  3 │ func F(n int) {
+> 4 │     n += 1
+    │     ^
+  5 │ }
+
+Hint:
+  use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
+
+──────────────────
+Warn • use-inc-dec (27) [fixed]
+b.go:4:2
+
+Hint:
+  use ++ or -- instead of += 1 or -= 1 for "n" in function "G"
+
+──────────────────
+fail  2 issues found (2 warnings), 1 fixed
+
+  fix      serenity check --write • 1 issue

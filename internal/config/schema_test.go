@@ -75,6 +75,8 @@ func TestSchemaAgreesWithRead(t *testing.T) {
 			`{"packages":{"log/...":"use log/slog","b":""}}`: takes("packages"),
 			`{"allow":[]}`: takes("allow"), `{"allow":[2,0.5]}`: numbers, `{"allow":["a"]}`: takes("allow") && !numbers && !choices,
 			`{"keepScope":true}`: takes("keepScope"), `{"keepScope":false}`: takes("keepScope"),
+			`{"min":3}`: takes("min"), `{"allowIn":["a"]}`: takes("allowIn"), `{"skip":["comments"]}`: takes("skip"),
+			`{"min":0}`: false, `{"allowIn":[1]}`: false, `{"allowIn":""}`: false, `{"skip":["a"]}`: false,
 			`{"packages":"log"}`: false, `{"packages":[1]}`: false, `{"packages":{"log":1}}`: false,
 			`{"allow":2}`: false, `{"allow":[2,"a"]}`: false, `{"allow":[-2]}`: false, `{"allow":[{}]}`: false, `{"keepScope":1}`: false,
 			`"loud"`: false, `true`: false, `0`: false, `{"use":true}`: false, `{"max":0}`: false, `{"pattern":""}`: false,

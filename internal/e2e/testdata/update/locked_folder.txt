@@ -1,0 +1,13 @@
+# A binary in a folder that is not of the user stays, and the message says what to do.
+
+[windows] skip 'chmod does not take the right to write away there'
+[root] skip 'root can write to every folder'
+
+releases v1.3.0
+chmod 555 bin
+!3 serenity update
+stdout '^done  the archive has the checksum of the release$'
+stderr '^internal error: could not replace \$WORK/bin/serenity: .* permission denied$'
+stderr '^hint: run it as a user that can write there$'
+serenity --version
+stdout '^serenity version 1\.2\.3$'

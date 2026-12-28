@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/version"
 )
 
@@ -155,7 +156,7 @@ func Flag(path string) string {
 		return ""
 	}
 
-	return " -c " + path
+	return " -c " + render.Quote(path)
 }
 
 // CheckFormat returns an error unless the extension of path is one of a config file.
@@ -242,8 +243,22 @@ func getFromEnv() (string, error) {
 	if ok, err := Exists(env); err != nil {
 		return "", err
 	} else if !ok {
-		return "", exception.ConfigError("SERENITY_CONFIG_PATH points to %q, but the file does not exist", env)
+		problem := "the file does not exist"
+		if IsFolder(env) {
+			problem = "that is a folder"
+		}
+
+		return "", exception.WithHint(
+			exception.ConfigError("SERENITY_CONFIG_PATH points to %q, but %s", env, problem),
+			"set it to a config file, or unset it to use the closest "+jsonName,
+		)
 	}
 
 	return env, nil
+}
+
+// IsFolder reports whether there is a folder at path, where a person says that a config file is.
+func IsFolder(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }

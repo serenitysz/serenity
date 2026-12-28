@@ -108,6 +108,51 @@ func connect() error {
 		Same: []string{"revive add-constant", "mnd"},
 	},
 	{
+		ID:       NoRepeatedStringsID,
+		Name:     "no-repeated-strings",
+		Summary:  "Make constants of the strings that a file repeats.",
+		Message:  "string %1 is in this file %m times; limit is %n, so make it a constant",
+		Preset:   All,
+		Defaults: RuleConfig{Max: new(uint16(2))},
+		Settings: []Setting{
+			{
+				Key: "max",
+				Summary: "How many times the functions of a file can have a string. Tests, formats, separators, map keys, " +
+					"what a logger gets and strings shorter than 3 characters do not count.",
+			},
+			{
+				Key: "allow", Example: `["application/json"]`,
+				Summary: "The strings that a file can repeat.",
+			},
+			{
+				Key: "allowIn", Example: `["^os\\.Getenv$"]`,
+				Summary: "Regular expressions for the functions whose arguments do not count, such as os.Getenv.",
+			},
+		},
+		Wrong: `
+func start(job *Job) {
+	if job.State == "running" {
+		return
+	}
+
+	job.State = "running"
+	notify(job, "running")
+}`,
+		Right: `
+const running = "running"
+
+func start(job *Job) {
+	if job.State == running {
+		return
+	}
+
+	job.State = running
+	notify(job, running)
+}`,
+		Same:    []string{"revive add-constant"},
+		Similar: []string{"goconst"},
+	},
+	{
 		ID:      UseSliceCapacityID,
 		Name:    "use-slice-capacity",
 		Summary: "Create a slice with its final capacity when a loop appends one element per turn.",
@@ -350,5 +395,40 @@ var release = time.Date(2026, 010, 12, 0, 0, 0, 0, time.UTC)`,
 		Right: `
 var release = time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)`,
 		Same: []string{"revive time-date"},
+	},
+	{
+		ID:      UseCheapOperandFirstID,
+		Name:    "use-cheap-operand-first",
+		Summary: "Compare variables before calling a function that goes through a text or a list.",
+		Message: "put %a before the call of %b, which it can save",
+		Preset:  All,
+		Wrong: `
+func isFlag(arg string, done bool) bool {
+	return strings.Contains(arg, "=") && !done
+}`,
+		Right: `
+func isFlag(arg string, done bool) bool {
+	return !done && strings.Contains(arg, "=")
+}`,
+		Same: []string{"revive optimize-operands-order"},
+	},
+	{
+		ID:      UseFmtPrintID,
+		Name:    "use-fmt-print",
+		Summary: "Use fmt to print: print and println are for the runtime of Go, and may leave the language.",
+		Message: "%a may leave the language; use %b(os.Stderr, ...)",
+		Preset:  Strict,
+		Fixes:   IssueFixableFlag | IssueUnsafeFixableFlag,
+		Unsafe:  "fmt writes most values that are not a text, a whole number or a bool in another way",
+		Wrong: `
+func main() {
+	println("listening on", addr)
+}`,
+		Right: `
+func main() {
+	fmt.Fprintln(os.Stderr, "listening on", addr)
+}`,
+		Same:    []string{"revive use-fmt-print"},
+		Similar: []string{"forbidigo"},
 	},
 }

@@ -1,0 +1,22 @@
+# A config that exists stays, unless --force says otherwise.
+
+!2 serenity migrate
+cmp stderr want.txt
+grep '"max": 9' serenity.json
+serenity migrate --force
+stdout '^done  created serenity\.json from revive\.toml, with 2 rules$'
+! grep '"max": 9' serenity.json
+
+-- revive.toml --
+severity = "error"
+
+[rule.argument-limit]
+  arguments = [4]
+[rule.increment-decrement]
+  severity = "warning"
+[rule.file-header]
+-- serenity.json --
+{ "issues": { "max": 9 } }
+-- want.txt --
+failed: serenity.json already exists
+hint: add --force to overwrite it

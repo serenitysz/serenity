@@ -5,8 +5,9 @@ import (
 	"os"
 )
 
-// colorEnabled follows FORCE_COLOR, then NO_COLOR, then whether stderr is a terminal.
-var colorEnabled = detectColor(os.Getenv("FORCE_COLOR"), os.Getenv("NO_COLOR"), IsTerminal(os.Stderr))
+// colorEnabled follows FORCE_COLOR, then NO_COLOR, then whether stderr is a terminal that has colors.
+var colorEnabled = detectColor(os.Getenv("FORCE_COLOR"), os.Getenv("NO_COLOR"),
+	IsTerminal(os.Stderr) && os.Getenv("TERM") != "dumb")
 var forceNoColor bool
 
 func forcesColor(force string) bool { return force != "" && force != "0" && force != "false" }

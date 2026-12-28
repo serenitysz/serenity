@@ -1,0 +1,23 @@
+# Without a change there is nothing to check, and neither after one that only removes.
+
+git init -qb main
+git add .
+git commit -qm one
+
+serenity check --since HEAD -f json
+stdout '"diagnostics":\[\],.*"files":0\}'
+
+rm a.go
+serenity check --since HEAD -f json
+stdout '"diagnostics":\[\],.*"files":0\}'
+serenity check --since HEAD
+stderr '^info  no changed Go files to check since HEAD$'
+
+-- a.go --
+package a
+
+func Old(a, b, c, d, e, f int) {}
+-- b.go --
+package a
+
+func B(a, b, c, d, e, f int) {}

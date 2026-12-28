@@ -1,0 +1,8 @@
+# Without a name, serenity explain lists the rules, with the preset that has each one and its fix.
+
+serenity explain
+stdout '^Serenity • \d+ rules$'
+stdout '^  use-context-first +recommended +unsafe fix$'
+stdout '^  no-restricted-imports$'
+serenity explain -f json
+stdout '"name":"use-context-first"'

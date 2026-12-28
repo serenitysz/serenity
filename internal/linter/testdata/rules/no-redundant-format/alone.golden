@@ -1,0 +1,3 @@
+package sample
+
+func alone() string { return "alone" } // want `fmt.Sprintf has nothing to format here; use the text itself`

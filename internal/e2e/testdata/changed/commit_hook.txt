@@ -1,0 +1,45 @@
+# In a hook of git, --staged stops a commit that adds an issue. It looks at what that commit will have.
+
+[windows] skip 'the hook is for a shell'
+
+git init -q
+git add a.go
+git commit -q -m one --no-verify
+chmod 755 .git/hooks/pre-commit
+
+cp fine.txt a.go
+git commit -q -a -m two
+cmp out.txt nothing.txt
+cp wrong.txt a.go
+!1 git commit -q -a -m three
+cmp out.txt want.txt
+git add new.go
+!1 git commit -q -m three a.go
+cmp out.txt want.txt
+
+-- .git/hooks/pre-commit --
+#!/bin/sh
+exec "$SERENITY" check --staged -f concise=out.txt
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- fine.txt --
+package a
+
+func F(a, b, c, d, e, f int) {}
+
+func G() {}
+-- wrong.txt --
+package a
+
+func F(a, b, c, d, e, f int) {}
+
+func G(a, b, c, d, e, f int) {}
+-- new.go --
+package a
+
+func H(a, b, c, d, e, f int) {}
+-- nothing.txt --
+-- want.txt --
+a.go:5:1: warn max-params: function "G" has 6 parameters; limit is 5

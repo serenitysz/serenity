@@ -1,0 +1,10 @@
+package sample
+
+import (
+	"fmt"
+	"os"
+)
+
+func alone() {
+	fmt.Fprintln(os.Stderr, "no imports at all") // want `println may leave the language; use fmt.Fprintln(os.Stderr, ...)`
+}

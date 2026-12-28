@@ -1,0 +1,16 @@
+# A fix goes through a link into the file that it stands for.
+
+link a.go real/a.txt
+serenity check --write
+stderr '1 fixed'
+mode a.go '^L'
+grep 'n\+\+' real/a.txt
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
+-- real/a.txt --
+package a
+
+func F(n int) {
+	n += 1
+}

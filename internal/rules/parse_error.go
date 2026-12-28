@@ -3,6 +3,7 @@ package rules
 import (
 	"errors"
 	"go/scanner"
+	"slices"
 )
 
 // ParseErrorIssues turns a go/parser error into parse-error issues, one per reported syntax
@@ -15,6 +16,9 @@ func ParseErrorIssues(path string, err error) []Issue {
 
 	var list scanner.ErrorList
 	if errors.As(err, &list) && len(list) > 0 {
+		// The parser can say the same of the end of a file more than once.
+		list = slices.CompactFunc(list, func(a, b *scanner.Error) bool { return *a == *b })
+
 		issues := make([]Issue, 0, len(list))
 
 		for _, e := range list {

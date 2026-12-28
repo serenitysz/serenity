@@ -343,12 +343,7 @@ func cropWindow(target cutPiece, startColumn, highlightWidth int) frameWindowSta
 	}
 
 	windowStart := max(1, startColumn-frameLeadColumns)
-	windowEnd := windowStart + frameMaxWidth - 1
-
-	if windowEnd < endHighlight {
-		windowEnd = endHighlight
-		windowStart = windowEnd - frameMaxWidth + 1
-	}
+	windowEnd := windowStart + frameMaxWidth - 1 // the marks, which are few, fit
 
 	if windowEnd > lineWidth {
 		windowEnd = lineWidth
@@ -433,7 +428,7 @@ func appendCroppedLine(buf []byte, piece cutPiece, window frameWindowState) []by
 			return append(buf, ellipsis...)
 		}
 
-		return appendExpanded(buf, raw, 1, width)
+		window.startColumn, window.endColumn = 1, frameMaxWidth // a shorter line shows its start
 	}
 
 	start := clamp(window.startColumn, 1, width+1)

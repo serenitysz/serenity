@@ -1,0 +1,5 @@
+# A path can have more than the 260 characters that programs of Windows are used to.
+
+write abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz/abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz/abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz/abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz/abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz/a.go "package a\n\nfunc F(a, b, c, d, e, f int) {}\n"
+!1 serenity check -f concise
+stdout '^(abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz/){5}a\.go:3:1: warn max-params:'

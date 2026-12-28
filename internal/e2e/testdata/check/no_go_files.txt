@@ -1,0 +1,6 @@
+# A folder without Go files has no issues.
+
+serenity check
+
+-- README --
+Nothing to see.

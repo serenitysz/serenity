@@ -45,14 +45,16 @@ func UsePackageComments(runner *rules.Runner, node ast.Node) {
 	}
 }
 
-// lastComment returns the last comment before the package clause, or nil.
+// lastComment returns the last comment before the package clause that says something, or nil.
 func lastComment(file *ast.File) (last *ast.CommentGroup) {
 	for _, group := range file.Comments {
 		if group.Pos() > file.Package {
 			break
 		}
 
-		last = group
+		if firstLine(group) != "" {
+			last = group
+		}
 	}
 
 	return last

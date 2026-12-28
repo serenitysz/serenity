@@ -1,0 +1,22 @@
+# The config can name the schema of a version, for an editor. serenity says so when it is the one of another version.
+
+releases v1.3.0
+serenity status
+cmp stdout status.txt
+serenity update
+stdout '\n\nThe \$schema of serenity\.json is for Serenity 1\.0\.0\. Change line 2 to:\n'
+stdout '^  "\$schema": ".*/v1\.3\.0/schema\.json",$'
+
+-- serenity.json --
+{
+	"$schema": "https://serenity-website-amber.vercel.app/v1.0.0/schema.json"
+}
+-- status.txt --
+Serenity 1.2.3 • commit 0123456
+
+  system   $SYSTEM • $GO
+  config   serenity.json • valid
+
+The $schema of serenity.json is for Serenity 1.0.0. Change line 2 to:
+
+  "$schema": "https://serenity-website-amber.vercel.app/v1.2.3/schema.json",

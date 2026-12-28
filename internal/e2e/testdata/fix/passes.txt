@@ -1,0 +1,27 @@
+# A fix can make room for another one: a run goes on until nothing is left to fix.
+
+serenity check --write -f json
+stdout '"fixed":2,"fixPasses":2'
+cmp a.go fixed.txt
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-errorf": "warn", "use-error-string-format": "warn" } } }
+-- a.go --
+package a
+
+import (
+	"errors"
+	"fmt"
+)
+
+func Check(name string) error {
+	return errors.New(fmt.Sprintf("Invalid name %s.", name))
+}
+-- fixed.txt --
+package a
+
+import "fmt"
+
+func Check(name string) error {
+	return fmt.Errorf("invalid name %s", name)
+}

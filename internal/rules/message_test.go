@@ -14,7 +14,8 @@ func TestAppendMessage(t *testing.T) {
 		want    string
 	}{
 		{"plain", Issue{}, "plain"},
-		{"%1 and %2, %a and %b", Issue{ArgStr1: PackContext2(`a"`, "é\n")}, `"a\"" and "é\n", a" and é` + "\n"},
+		{"%1 and %2, %a and %b", Issue{ArgStr1: PackContext2(`a"`, "é\n")}, `"a\"" and "é\n", a" and é`},
+		{"%a or %b", Issue{ArgStr1: PackContext2("db.\r\n\t\tUsers.\n\tAll", "f(a,\n\n\t\tb)")}, "db.Users.All or f(a, b)"},
 		{"%n of %m", Issue{ArgInt1: 7, ArgInt2: math.MaxUint32}, "7 of 4294967295"},
 
 		{"fn[ %1] has[ %2][ #%n][ of %m] args", Issue{}, "fn has args"},

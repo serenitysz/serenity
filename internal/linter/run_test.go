@@ -3,9 +3,12 @@ package linter
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"testing/fstest"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -71,6 +74,24 @@ func TestRun_StopsWhenAWriteFails(t *testing.T) {
 
 	if !errors.Is(err, broken) || writes != 3 {
 		t.Fatalf("got %v after %d writes, want the error of the third", err, writes)
+	}
+}
+
+// Like the go command, a run leaves out what has the name of a Go file and no text.
+func TestScan_LeavesOutWhatIsNoFile(t *testing.T) {
+	t.Parallel()
+
+	entries, err := fs.ReadDir(fstest.MapFS{
+		"a.go": {}, "link.go": {Mode: fs.ModeSymlink}, "pipe.go": {Mode: fs.ModeNamedPipe},
+		"socket.go": {Mode: fs.ModeSocket}, "terminal.go": {Mode: fs.ModeDevice | fs.ModeCharDevice},
+	}, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	job, _ := scan("dir", entries)
+	if want := []string{filepath.Join("dir", "a.go"), filepath.Join("dir", "link.go")}; !slices.Equal(job.files, want) {
+		t.Errorf("got %q, want %q", job.files, want)
 	}
 }
 

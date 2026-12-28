@@ -1,0 +1,5 @@
+package sample
+
+import "errors"
+
+func alone() error { return errors.New("alone") } // want `use errors.New instead of fmt.Errorf: the message has nothing to format`

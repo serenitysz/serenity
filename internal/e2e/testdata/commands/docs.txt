@@ -1,0 +1,22 @@
+# serenity docs opens the documentation. Where there is no browser, it says where to find it.
+
+[!linux] skip 'the program that opens a page is another one there'
+
+!3 serenity docs
+cmp stderr nowhere.txt
+
+chmod 755 bin/xdg-open
+env PATH=$WORK/bin
+serenity docs
+cmp stdout want.txt
+wait opened.txt '^https://.*/docs$'
+
+-- bin/xdg-open --
+#!/bin/sh
+echo "$1" >> opened.txt
+-- nowhere.txt --
+internal error: could not open the browser: exec: "xdg-open": executable file not found in $PATH
+hint: the documentation is at
+      https://serenity-website-amber.vercel.app/docs
+-- want.txt --
+info  opening https://serenity-website-amber.vercel.app/docs

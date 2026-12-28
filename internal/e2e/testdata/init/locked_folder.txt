@@ -1,0 +1,11 @@
+# When the config cannot be written, the message says why.
+
+[windows] skip 'chmod does not take the right to write away there'
+[root] skip 'root can write to every folder'
+
+mkdir locked
+chmod 555 locked
+!3 serenity init -o locked/serenity.json
+cmp stderr want.txt
+-- want.txt --
+internal error: could not write config file "locked/serenity.json": open locked/serenity.json: permission denied

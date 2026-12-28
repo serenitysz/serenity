@@ -1,0 +1,35 @@
+# A clone without the older commits, as CI makes it, may not have the start of the branch.
+
+cd origin
+git init -qb main
+git add .
+git commit -qm one
+git switch -qc feature
+cp ../b.txt b.go
+git add .
+git commit -qm two
+git switch -q main
+cp ../b.txt c.go
+git add .
+git commit -qm three
+cd ..
+git clone -q --depth 1 --no-single-branch --branch feature file://$WORK/origin clone
+cd clone
+
+!2 serenity check --changed
+cmp stderr want.txt
+
+git fetch -q --unshallow
+!1 serenity check --changed -f concise
+stdout '\Ab\.go:3:1: .*\n\z'
+
+-- origin/a.go --
+package a
+-- b.txt --
+package a
+
+func B(a, b, c, d, e, f int) {}
+-- want.txt --
+failed: origin/main and HEAD have no commit in common
+hint: a shallow clone may lack it: run git fetch
+      --unshallow, or set fetch-depth: 0 in actions/checkout

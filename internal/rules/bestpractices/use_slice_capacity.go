@@ -5,6 +5,7 @@ import (
 	"go/token"
 
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/rules/scope"
 )
 
 // UseSliceCapacity finds a slice that starts empty and grows by append once per
@@ -67,6 +68,8 @@ func reportCapacity(runner *rules.Runner, pos token.Pos, slice emptySlice) {
 	capacity := ", len(" + slice.over + ")"
 
 	switch {
+	case !scope.IsPredeclaredAt(runner, "len", pos) || !scope.IsPredeclaredAt(runner, "make", pos):
+		runner.Report(pos, issue)
 	case slice.decl != nil:
 		runner.ReportUnsafeFixable(pos, issue,
 			runner.Replace(pos, slice.typ.Pos(), slice.name+" := make(").

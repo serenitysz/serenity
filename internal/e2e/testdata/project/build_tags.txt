@@ -1,0 +1,28 @@
+# Every file is checked, for whatever system and with whatever build tag.
+
+!1 serenity check -f concise
+cmp stdout want.txt
+
+-- a_windows.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- a_plan9.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- a_test.go --
+package a_test
+
+func F(a, b, c, d, e, f int) {}
+-- ignored.go --
+//go:build ignore
+
+package main
+
+func F(a, b, c, d, e, f int) {}
+-- want.txt --
+a_plan9.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+a_test.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+a_windows.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+ignored.go:5:1: warn max-params: function "F" has 6 parameters; limit is 5

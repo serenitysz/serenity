@@ -13,6 +13,7 @@ import (
 type scratch struct {
 	issues []rules.Issue
 	stack  [nestingHint]ast.Node
+	texts  []rules.Text
 }
 
 var scratches = sync.Pool{New: func() any { return new(scratch) }}
@@ -71,6 +72,7 @@ func (l *Linter) lintTree(p *pkg, i int, parsed parsedFile) {
 		Fset:         fset,
 		Issues:       &mem.issues,
 		Stack:        mem.stack[:0],
+		Texts:        mem.texts,
 		Suppressions: f.suppressions,
 	}
 
@@ -104,6 +106,7 @@ func (l *Linter) lintTree(p *pkg, i int, parsed parsedFile) {
 		mem.issues = nil // few files have so many, and the pool would keep the memory for the others
 	}
 
+	mem.texts = runner.Texts
 	clear(mem.stack[:]) // it holds the tree
 	scratches.Put(mem)
 }

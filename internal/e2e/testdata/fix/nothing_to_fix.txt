@@ -1,0 +1,12 @@
+# A file without a fix is not written: one that nobody can write is fine.
+
+chmod 444 a.go
+!1 serenity check --write -f concise
+cmp stdout want.txt
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- want.txt --
+a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5

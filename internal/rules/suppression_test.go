@@ -56,6 +56,7 @@ func TestParseSuppressionsScope(t *testing.T) {
 		"package clause":      {"// " + mark + "\npackage a\n", want{ScopeBlock, 1, 4, 1, 2}},
 		"blank line":          {"package a\n// " + mark + "\n\nvar x = 1\n", want{ScopeBlock, 2, 4, 2, 2}},
 		"end of the file":     {"package a\n// " + mark, want{ScopeBlock, 2, 4, 2, 2}},
+		"only comments":       {"package a\n// one\n// " + mark + "\n// two\n// three\n\nvar x = 1\n", want{ScopeBlock, 3, 4, 3, 5}},
 		"windows line breaks": {"package a\r\n/*\r\n\r\n" + mark + " */\r\nfunc f() {\r\n}\r\n", want{ScopeBlock, 4, 1, 2, 6}},
 		"windows, blank line": {"package a\r\n// " + mark + "\r\n\r\nvar x = 1\r\n", want{ScopeBlock, 2, 4, 2, 2}},
 		"line directive":      {"package a\n//line b.go:100\nvar x = 1\n// " + mark + "\nvar y = 2\n", want{ScopeBlock, 4, 4, 4, 5}},
@@ -252,6 +253,38 @@ func TestApplyComparesWithEverySuppressionThatMatters(t *testing.T) {
 			if sups.List[i].used != used[i] {
 				t.Fatalf("used is %v for %+v in\n%s", sups.List[i].used, sups.List[i], src)
 			}
+		}
+	}
+}
+
+// A comment above other comments covers no code, but it can cover an issue in them. Then only the names that
+// cover none are wrong.
+func TestApplyAboveComments(t *testing.T) {
+	t.Parallel()
+
+	const idle = `suppression covers no code; put it right above the code, without a blank line between them, or at the end of its line`
+
+	long := Issue{ID: lintRules()["max-line-length"], Line: 3}
+
+	for _, tt := range []struct {
+		names  string
+		issues []Issue
+		want   []string
+	}{
+		{"max-line-length", []Issue{long}, nil},
+		{"max-line-length, max-params", []Issue{long}, []string{"max-params"}},
+		{"max-params, max-line-length", []Issue{long}, []string{"max-params"}},
+		{"max-line-length, max-params", nil, []string{idle}},
+	} {
+		sups := parseSuppressed(t, "package a\n// @serenity-ignore "+tt.names+": why\n// a long comment\n\nvar x = 1\n")
+
+		var got []string
+		for _, issue := range sups.Apply("a.go", tt.issues) {
+			got = append(got, issue.ArgStr1)
+		}
+
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s, with %d issues: got %q, want %q", tt.names, len(tt.issues), got, tt.want)
 		}
 	}
 }

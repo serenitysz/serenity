@@ -161,11 +161,16 @@ func validateOutputs(specs []outputSpec, source string) error {
 
 	for _, spec := range specs {
 		if spec.path != "" {
-			if _, dup := files[spec.path]; dup {
+			path, err := filepath.Abs(spec.path)
+			if err != nil {
+				return exception.InternalError("could not resolve %q: %w", spec.path, err)
+			}
+
+			if _, dup := files[path]; dup {
 				return exception.CommandError("two output formats in %s write to the same file %q", source, spec.path)
 			}
 
-			files[spec.path] = struct{}{}
+			files[path] = struct{}{}
 			continue
 		}
 

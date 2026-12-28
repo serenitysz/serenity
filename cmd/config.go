@@ -23,7 +23,7 @@ not checked.`,
 		Example: `  serenity config
   serenity config internal/api/handler.go
   serenity config -f json  # as a serenity.json has it`,
-		Args: cobra.MaximumNArgs(1),
+		Args: atMostOne,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.ConfigPath, _ = cmd.Flags().GetString("config")
 

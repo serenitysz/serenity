@@ -59,6 +59,8 @@ func (l *Linter) runFile(runner *rules.Runner, file *ast.File, active *ActiveRul
 	for _, decl := range file.Decls {
 		w.decl(decl)
 	}
+
+	w.run(file, active.FileEnd)
 }
 
 // enter visits node and makes it the parent of the nodes visited until leave.
@@ -128,6 +130,7 @@ func (w *walker) funcDecl(n *ast.FuncDecl) {
 	w.name(n.Name)
 	w.funcType(n.Type)
 	w.body(n.Body, n.Recv, n.Type.Params)
+	w.run(n, w.active.FuncEnd)
 	w.leave()
 
 	r.CurrentFunc, r.LoopDepth = fn, depth
@@ -200,7 +203,7 @@ func (w *walker) use(id *ast.Ident) {
 			continue
 		}
 
-		if _, at := scope.Find(w.stack, id); w.stack[at] != p.fn {
+		if _, at := scope.Find(w.stack, id); w.stack[at] != p.fn || scope.IsReplaced(p.fn, id) {
 			continue
 		}
 
@@ -362,7 +365,7 @@ func (w *walker) expr(expr ast.Expr) {
 		w.expr(n.Y)
 
 	case *ast.UnaryExpr:
-		w.enter(n, nil)
+		w.enter(n, w.active.UnaryExpr)
 		w.expr(n.X)
 
 	case *ast.StarExpr:
@@ -420,7 +423,7 @@ func (w *walker) expr(expr ast.Expr) {
 		w.fields(n.Fields)
 
 	case *ast.InterfaceType:
-		w.enter(n, nil)
+		w.enter(n, w.active.InterfaceType)
 		w.fields(n.Methods)
 
 	case *ast.ChanType:
@@ -493,7 +496,7 @@ func (w *walker) stmt(stmt ast.Stmt) {
 
 	case *ast.ForStmt:
 		w.runner.LoopDepth++
-		w.enter(n, nil)
+		w.enter(n, w.active.ForStmt)
 		w.stmt(n.Init)
 		w.expr(n.Cond)
 		w.stmt(n.Post)
@@ -528,13 +531,13 @@ func (w *walker) stmt(stmt ast.Stmt) {
 		w.block(n.Body)
 
 	case *ast.TypeSwitchStmt:
-		w.enter(n, nil)
+		w.enter(n, w.active.TypeSwitchStmt)
 		w.stmt(n.Init)
 		w.stmt(n.Assign)
 		w.block(n.Body)
 
 	case *ast.SelectStmt:
-		w.enter(n, nil)
+		w.enter(n, w.active.SelectStmt)
 		w.block(n.Body)
 
 	case *ast.CommClause:
@@ -567,7 +570,10 @@ func (w *walker) stmt(stmt ast.Stmt) {
 		w.enter(n, nil)
 		w.stmt(n.Stmt)
 
-	default: // nil, and statements without children: *ast.BranchStmt, *ast.EmptyStmt
+	case *ast.BranchStmt:
+		w.enter(n, w.active.BranchStmt)
+
+	default: // nil and *ast.EmptyStmt
 		return
 	}
 

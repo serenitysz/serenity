@@ -30,3 +30,9 @@ type _record struct {
 type meta struct {
 	*time.Time `json:"id"`
 }
+
+// XMLName has the name of the element itself.
+type titled struct {
+	XMLName xml.Name `xml:"title"`
+	Title   string   `xml:"title"`
+}

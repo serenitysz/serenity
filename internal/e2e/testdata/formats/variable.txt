@@ -1,0 +1,24 @@
+# SERENITY_FORMAT has the formats of a run without --format.
+
+env SERENITY_FORMAT=concise,json=report.json
+!1 serenity check
+cmp stdout want.txt
+grep '^\{"version":1,' report.json
+
+!1 serenity check -f markdown
+stdout '^### Serenity found 1 issue: 1 warning$'
+
+env SERENITY_FORMAT=xml
+!2 serenity check
+cmp stderr wrong.txt
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- want.txt --
+a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+-- wrong.txt --
+failed: unknown output format "xml" in SERENITY_FORMAT
+hint: use pretty, concise, json, sarif, github or markdown;
+      add =<file> to write a format to a file

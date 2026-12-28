@@ -537,6 +537,23 @@ func TestCommentsOfOddFiles(t *testing.T) {
 	}
 }
 
+// The places of the comments that stay are those that they have once the others changed.
+func TestCommentsThatStayMove(t *testing.T) {
+	const src = "package a\n\n//nolint:mnd // motive\n\nvar a = f(7) //nolint:gosec,mnd\n\n//nolint:mnd\nvar b = 1\n"
+
+	found, got := changed(t, commentsYML, src)
+
+	for _, left := range found.Left {
+		if lines := strings.Split(got, "\n"); left.Line > len(lines) || lines[left.Line-1] != left.Text {
+			t.Errorf("line %d is not %q:\n%s", left.Line, left.Text, got)
+		}
+	}
+
+	if len(found.Left) != 2 || found.Total != 1 {
+		t.Errorf("got %+v", found)
+	}
+}
+
 // A file that cannot change is an error, and the next run goes on from there.
 func TestCommentsOfAFileThatStays(t *testing.T) {
 	if os.Getuid() <= 0 { // root can write any file, and Windows has no such modes

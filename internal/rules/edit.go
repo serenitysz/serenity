@@ -70,10 +70,24 @@ func (r *Runner) Replace(from, to token.Pos, text string) *Edit {
 	return &Edit{Text: text, Start: r.Offset(from), End: r.Offset(to)}
 }
 
+// Remove returns the edit that removes a statement, up to the next one. A comment in between that has a line of its own
+// stays, since it is about the next one. There is no edit when a comment follows in the line of the statement.
+func (r *Runner) Remove(stmt ast.Stmt, next token.Pos) *Edit {
+	between := r.Text(stmt.End(), next)
+	if i := bytes.IndexByte(between, '/'); i >= 0 && bytes.IndexByte(between[:i], '\n') >= 0 {
+		next = stmt.End() + token.Pos(i)
+	}
+
+	return r.Replace(stmt.Pos(), next, "")
+}
+
 // Text returns the source between two positions.
 func (r *Runner) Text(from, to token.Pos) []byte {
 	return r.Src[r.Offset(from):r.Offset(to)]
 }
+
+// Code returns the source of a node.
+func (r *Runner) Code(node ast.Node) string { return string(r.Text(node.Pos(), node.End())) }
 
 // IsSameCode reports whether two parts of the file are written the same.
 func (r *Runner) IsSameCode(a, b ast.Node) bool {

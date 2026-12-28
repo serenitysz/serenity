@@ -1,0 +1,26 @@
+# GitHub looks for files from the top of the repository, also when serenity runs in a folder of it.
+
+env GITHUB_ACTIONS=true GITHUB_WORKSPACE=$WORK GITHUB_STEP_SUMMARY=$WORK/summary.md
+env GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=a/b GITHUB_SHA=0123456
+cd app
+
+!1 serenity check
+stderr '^a b\.go:3:1$'
+stderr '^::warning file=app/a b\.go,line=3,col=1,'
+cmp ../summary.md want.md
+!1 serenity check -f sarif
+stdout '"uri":"app/a%20b\.go"'
+!1 serenity check -f json
+stdout '"path":"a b\.go"'
+
+-- app/a b.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- want.md --
+### Serenity found 1 issue: 1 warning
+
+| Severity | Where | Rule | Problem |
+| --- | --- | --- | --- |
+| warn | [app/a b.go:3](https://github.com/a/b/blob/0123456/app/a%20b.go#L3) | [max-params](https://serenity-website-amber.vercel.app/docs/rules/max-params) | function "F" has 6 parameters; limit is 5 |
+

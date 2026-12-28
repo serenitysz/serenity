@@ -1,0 +1,52 @@
+# golangci-lint reads its config in four file formats, and so does serenity migrate.
+
+mv yml .golangci.yml
+serenity migrate -o -
+cmp stdout want.json
+stderr '^done  printed a config from \.golangci\.yml, with 1 rule$'
+mv .golangci.yml .golangci.yaml
+serenity migrate -o -
+cmp stdout want.json
+stderr '^done  printed a config from \.golangci\.yaml, with 1 rule$'
+rm .golangci.yaml
+mv toml .golangci.toml
+serenity migrate -o -
+cmp stdout want.json
+stderr '^done  printed a config from \.golangci\.toml, with 1 rule$'
+rm .golangci.toml
+mv json .golangci.json
+serenity migrate -o -
+cmp stdout want.json
+stderr '^done  printed a config from \.golangci\.json, with 1 rule$'
+! exists serenity.json
+
+-- yml --
+version: "2"
+linters:
+  default: none
+  enable: [nakedret]
+  settings: { nakedret: { max-func-lines: 5 } }
+-- toml --
+version = "2"
+
+[linters]
+default = "none"
+enable = ["nakedret"]
+
+[linters.settings.nakedret]
+max-func-lines = 5
+-- json --
+{
+  "version": "2",
+  "linters": { "default": "none", "enable": ["nakedret"], "settings": { "nakedret": { "max-func-lines": 5 } } }
+}
+-- want.json --
+{
+	"$schema": "https://serenity-website-amber.vercel.app/v1.2.3/schema.json",
+	"linter": {
+		"preset": "none",
+		"rules": {
+			"no-bare-returns": { "severity": "error", "max": 6 }
+		}
+	}
+}

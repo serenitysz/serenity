@@ -54,6 +54,26 @@ func ExprName(expr ast.Expr) string {
 	}
 }
 
+// CalleeName returns the name of the function that a call has in Fun, as the code writes it: fmt.Println,
+// s.log.Info, or .Info for a method of a value without a name, such as the result of another call. It is
+// "" for a function without one.
+func CalleeName(fun ast.Expr) string {
+	switch f := fun.(type) {
+	case *ast.Ident:
+		return f.Name
+	case *ast.SelectorExpr:
+		return CalleeName(f.X) + "." + f.Sel.Name
+	case *ast.ParenExpr:
+		return CalleeName(f.X)
+	case *ast.IndexExpr: // such as Map[int]
+		return CalleeName(f.X)
+	case *ast.IndexListExpr:
+		return CalleeName(f.X)
+	default:
+		return ""
+	}
+}
+
 func AssignmentTargetName(parent ast.Node, value ast.Expr) string {
 	switch n := parent.(type) {
 	case *ast.AssignStmt:

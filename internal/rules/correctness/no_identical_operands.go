@@ -56,7 +56,7 @@ func isInChain(runner *rules.Runner, n *ast.BinaryExpr) bool {
 // isLiteral reports whether an operand has no name. Two of them say that a type is comparable, or show how a
 // number comes about.
 func isLiteral(x ast.Expr) bool {
-	switch x.(type) {
+	switch ast.Unparen(x).(type) {
 	case *ast.BasicLit, *ast.CompositeLit:
 		return true
 	}
@@ -76,8 +76,8 @@ func mayBeFloat(runner *rules.Runner, x ast.Expr) bool {
 
 	switch types.Underlying(types.Of(runner.Stack, x)).(type) {
 	case nil:
-		_, isName := x.(*ast.Ident)
-		return isName
+		_, isCall := x.(*ast.CallExpr) // a pure one is nearly always about a text
+		return !isCall
 	case *ast.Ident, *ast.SelectorExpr: // a type parameter, or a type of another package
 		return true
 	default:

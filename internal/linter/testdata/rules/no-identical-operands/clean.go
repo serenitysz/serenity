@@ -40,3 +40,6 @@ func twice(x int) int {
 func others(a, b vector) bool {
 	return a.n == b.n && a.n == b.n+1 || a.n > 1 && b.n > 1
 }
+
+// Only the other package tells whether these are numbers.
+func foreign(p geo.Point) bool { return p.Lat != p.Lat || p.At.X == p.At.X }

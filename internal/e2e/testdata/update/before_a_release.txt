@@ -1,0 +1,6 @@
+# A version before a release, such as an alpha, has a name of its own.
+
+releases v1.3.0 v2.0.0-rc.1
+serenity update v2.0.0-rc.1
+stdout '^done  replaced \$WORK/bin/serenity'
+grep '^serenity v2\.0\.0-rc\.1$' bin/serenity

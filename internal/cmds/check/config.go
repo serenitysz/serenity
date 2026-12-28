@@ -1,6 +1,8 @@
 package check
 
 import (
+	"path/filepath"
+
 	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/rules"
@@ -31,6 +33,13 @@ func FindConfig(path string) (string, error) {
 	exists, err := config.Exists(path)
 	if err != nil {
 		return "", err
+	}
+
+	if config.IsFolder(path) {
+		return "", exception.WithHint(
+			exception.ConfigError("config file %q is a folder", path),
+			"pass the file in it, such as "+filepath.ToSlash(filepath.Join(path, "serenity.json")),
+		)
 	}
 
 	if !exists {

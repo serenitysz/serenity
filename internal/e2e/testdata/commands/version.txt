@@ -1,0 +1,10 @@
+# The version is on stdout, on one line, for a script that reads it.
+
+serenity --version
+cmp stdout want.txt
+serenity -v
+cmp stdout want.txt
+!2 serenity version
+stderr '^failed: unknown command "version" for serenity$'
+-- want.txt --
+serenity version 1.2.3

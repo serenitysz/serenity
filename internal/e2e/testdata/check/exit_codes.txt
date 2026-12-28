@@ -1,0 +1,58 @@
+# The exit code is 1 when an issue is at least as severe as --fail-on, or as issues.failOn without it.
+
+serenity check -f concise info
+stdout 'info max-params'
+!1 serenity check -f concise --fail-on info info
+stdout 'info max-params'
+
+!1 serenity check -f concise warn
+stdout 'warn max-params'
+serenity check -f concise --fail-on error warn
+stdout 'warn max-params'
+
+!1 serenity check -f concise --fail-on error error
+stdout 'error max-params'
+serenity check -f concise --fail-on never error
+stdout 'error max-params'
+
+# Only the severity counts, and not how many issues there are.
+!1 serenity check -f concise --fail-on error
+stdout 'info max-params'
+stdout 'warn max-params'
+stdout 'error max-params'
+
+cp never.json serenity.json
+serenity check -f concise error
+stdout 'warn max-params'
+!1 serenity check -f concise --fail-on WARN error
+stdout 'warn max-params'
+
+!2 serenity check --fail-on warning
+cmp stderr unknown.txt
+
+-- serenity.json --
+{
+	"linter": {
+		"overrides": [
+			{ "files": ["info/**"], "rules": { "max-params": "info" } },
+			{ "files": ["error/**"], "rules": { "max-params": "error" } }
+		]
+	}
+}
+-- never.json --
+{ "issues": { "failOn": "never" } }
+-- info/a.go --
+package info
+
+func A(a, b, c, d, e, f int) {}
+-- warn/a.go --
+package warn
+
+func A(a, b, c, d, e, f int) {}
+-- error/a.go --
+package error
+
+func A(a, b, c, d, e, f int) {}
+-- unknown.txt --
+failed: unknown --fail-on value "warning"
+hint: did you mean warn? use error, warn, info or never

@@ -30,10 +30,19 @@ func IsPure(runner *rules.Runner, expr ast.Node) bool {
 	return pure
 }
 
-// purePackages are those of the standard library whose functions only depend on what they get.
-var purePackages = []string{
-	"bytes", "cmp", "maps", "math", "math/bits", "path", "path/filepath", "reflect", "slices", "strconv",
-	"strings", "unicode", "unicode/utf16", "unicode/utf8",
+// purePackages are those of the standard library whose functions only depend on what they get, with the ones
+// that change it or look at files.
+var purePackages = map[string][]string{
+	"bytes": nil, "cmp": nil, "math": nil, "math/bits": nil, "path": nil, "strconv": nil, "strings": nil, "unicode": nil,
+	"unicode/utf16": nil,
+	"maps":          {"Copy", "DeleteFunc", "Insert"},
+	"path/filepath": {"Abs", "EvalSymlinks", "Glob", "Walk", "WalkDir"},
+	"reflect":       {"Copy", "Select"},
+	"slices": {
+		"Compact", "CompactFunc", "Delete", "DeleteFunc", "Insert", "Replace", "Reverse", "Sort", "SortFunc",
+		"SortStableFunc",
+	},
+	"unicode/utf8": {"EncodeRune"},
 }
 
 func isPureCall(runner *rules.Runner, fn ast.Expr) bool {
@@ -50,14 +59,14 @@ func isPureCall(runner *rules.Runner, fn ast.Expr) bool {
 
 		return rules.IsBasicType(f.Name) || onlyAnswers(runner, f.Name)
 	case *ast.SelectorExpr:
-		pkg, ok := f.X.(*ast.Ident)
-		if !ok || !slices.ContainsFunc(runner.File.Imports, func(spec *ast.ImportSpec) bool {
-			return rules.ImportName(spec) == pkg.Name && slices.Contains(purePackages, rules.ImportPath(spec))
-		}) {
-			return onlyAnswers(runner, f.Sel.Name)
+		for _, spec := range runner.File.Imports {
+			impure, known := purePackages[rules.ImportPath(spec)]
+			if known && IsNamed(f.X, rules.ImportName(spec)) {
+				return !slices.Contains(impure, f.Sel.Name)
+			}
 		}
 
-		return true
+		return onlyAnswers(runner, f.Sel.Name)
 	}
 
 	return false

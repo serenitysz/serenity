@@ -116,6 +116,28 @@ To ignore it, above the code or on its line:
 	}
 }
 
+// A rule that no preset has does nothing without one of its settings, and the output says which.
+func TestRunSaysWhatARuleNeeds(t *testing.T) {
+	for _, name := range rules.LintRules() {
+		r := newRule(rules.RuleNamed(name))
+		needs := ""
+
+		for _, setting := range r.Settings {
+			if setting.Required {
+				needs += setting.Key
+			}
+		}
+
+		if (needs == "") != (len(r.Presets) > 0) {
+			t.Errorf("%s is in %d presets and needs %q", name, len(r.Presets), needs)
+		}
+
+		if out := run(t, "pretty", name); strings.Contains(out, "none • needs "+needs+"\n") != (needs != "") {
+			t.Errorf("%s needs %q, which is not in\n%s", name, needs, out)
+		}
+	}
+}
+
 // What a rule says of its settings starts where the rest does, however long their names are.
 func TestRunAlignsTheSettings(t *testing.T) {
 	for _, rule := range rules.AllRules() {
@@ -243,7 +265,12 @@ func TestExamplesOfCode(t *testing.T) {
 				tt.code = "package example\n\n" + importsOf(tt.code) + tt.code
 			}
 
-			path := filepath.Join(t.TempDir(), "example.go")
+			file := "example.go"
+			if strings.Contains(tt.code, "testing.") {
+				file = "example_test.go"
+			}
+
+			path := filepath.Join(t.TempDir(), file)
 			if err := os.WriteFile(path, []byte(tt.code+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -282,7 +309,10 @@ func TestExamplesOfCode(t *testing.T) {
 func importsOf(code string) string {
 	var b strings.Builder
 
-	for _, name := range []string{"context", "errors", "fmt", "log", "os", "runtime", "sync", "sync/atomic", "time"} {
+	names := []string{
+		"context", "errors", "fmt", "log", "os", "runtime", "slices", "sort", "strings", "sync", "sync/atomic", "testing", "time",
+	}
+	for _, name := range names {
 		if regexp.MustCompile(`\b` + path.Base(name) + `\.`).MatchString(code) {
 			b.WriteString("import " + strconv.Quote(name) + "\n\n")
 		}

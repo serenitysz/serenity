@@ -1,0 +1,35 @@
+# Names of files with characters that mean something in a format.
+
+[windows] skip 'files cannot have these names there'
+
+write "a b/it's \"100%\", a|b: `c` #1 [x](y) <b>é😀.go" "package a\n\nfunc F(a, b, c, d, e, f int) {}\n"
+write a:b.go "package a\n\nfunc F(a, b, c, d, e, f int) {}\n"
+write "a b/one\ntwo.go" "package a\n\nfunc G(a, b, c, d, e, f int) {}\n"
+
+!1 serenity check -f concise
+cmp stdout concise.txt
+!1 serenity check -f github
+cmp stdout github.txt
+!1 serenity check -f markdown
+cmp stdout want.md
+!1 serenity check -f sarif
+stdout '"uri":"a%20b/it%27s%20%22100%25%22,%20a%7Cb:%20%60c%60%20%231%20%5Bx%5D%28y%29%20%3Cb%3E%C3%A9%F0%9F%98%80\.go"'
+stdout '"uri":"\./a:b\.go"'
+!1 formats
+-- concise.txt --
+a b/it's "100%", a|b: `c` #1 [x](y) <b>é😀.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+a b/one two.go:3:1: warn max-params: function "G" has 6 parameters; limit is 5
+a:b.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+-- github.txt --
+::warning file=a b/it's "100%25"%2C a|b%3A `c` #1 [x](y) <b>é😀.go,line=3,col=1,title=serenity%3A max-params::function "F" has 6 parameters; limit is 5
+::warning file=a b/one%0Atwo.go,line=3,col=1,title=serenity%3A max-params::function "G" has 6 parameters; limit is 5
+::warning file=a%3Ab.go,line=3,col=1,title=serenity%3A max-params::function "F" has 6 parameters; limit is 5
+-- want.md --
+### Serenity found 3 issues: 3 warnings
+
+| Severity | Where | Rule | Problem |
+| --- | --- | --- | --- |
+| warn | a b/it's "100%", a\|b: \`c\` #1 \[x\](y) \<b\>é😀.go:3 | [max-params](https://serenity-website-amber.vercel.app/docs/rules/max-params) | function "F" has 6 parameters; limit is 5 |
+| warn | a b/one two.go:3 | [max-params](https://serenity-website-amber.vercel.app/docs/rules/max-params) | function "G" has 6 parameters; limit is 5 |
+| warn | a:b.go:3 | [max-params](https://serenity-website-amber.vercel.app/docs/rules/max-params) | function "F" has 6 parameters; limit is 5 |
+

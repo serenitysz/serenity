@@ -1,0 +1,50 @@
+# serenity migrate writes a config that finds what Revive did, and says what is not the same.
+
+serenity migrate
+cmp stdout want.txt
+cmp serenity.json created.json
+!1 serenity check -f concise
+cmp stdout issues.txt
+
+-- revive.toml --
+severity = "error"
+
+[rule.argument-limit]
+  arguments = [4]
+[rule.increment-decrement]
+  severity = "warning"
+[rule.file-header]
+-- a.go --
+package a
+
+func F(a, b, c, d, e int) {
+	a += 1
+}
+-- want.txt --
+done  created serenity.json from revive.toml, with 2 rules
+
+  argument-limit       max-params • max 4
+  increment-decrement  use-inc-dec
+
+warn  1 difference
+  exit code  Revive exits with 0 even with issues; to keep
+             that, set issues.failOn to never
+
+info  no match here, keep them in Revive:
+  file-header
+
+  check    serenity check ./...
+-- created.json --
+{
+	"$schema": "https://serenity-website-amber.vercel.app/v1.2.3/schema.json",
+	"linter": {
+		"preset": "none",
+		"rules": {
+			"max-params": { "severity": "error", "max": 4 },
+			"use-inc-dec": "warn"
+		}
+	}
+}
+-- issues.txt --
+a.go:3:1: error max-params: function "F" has 5 parameters; limit is 4
+a.go:4:2: warn use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "a" in function "F" [fixable]

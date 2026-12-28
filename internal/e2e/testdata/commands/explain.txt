@@ -1,0 +1,56 @@
+# serenity explain says what a rule finds, also by the name that another linter gives it.
+
+serenity explain max-params
+cmp stdout want.txt
+serenity explain argument-limit
+cmp stdout want.txt
+serenity explain max-params -f json
+stdout '^\{"version":\d+,"serenity":"1\.2\.3","rules":\[\{"id":\d+,"name":"max-params",'
+
+!2 serenity explain max-param
+cmp stderr mistake.txt
+!2 serenity explain something-else
+cmp stderr unknown.txt
+!2 serenity explain max-params -f yaml
+cmp stderr format.txt
+-- want.txt --
+Serenity max-params
+
+  Group parameters in a struct when a function takes too
+  many.
+
+  group    Best practices
+  preset   recommended • warn • max 5
+           strict • error • max 4
+           all • error • max 4
+  fix      none
+  max      The most parameters that a function can have.
+  same as  revive argument-limit
+  docs     https://serenity-website-amber.vercel.app/docs/rules/max-params
+
+wrong
+
+  func Draw(x, y, w, h int, color string, fill bool)
+
+right
+
+  type Rect struct{ X, Y, W, H int }
+
+  func Draw(r Rect, color string, fill bool)
+
+To set it, in linter.rules of serenity.json:
+
+  "max-params": { "severity": "warn", "max": 5 }
+
+To ignore it, above the code or on its line:
+
+  // @serenity-ignore max-params: the reason
+-- mistake.txt --
+failed: unknown rule "max-param"
+hint: did you mean max-params?
+-- unknown.txt --
+failed: unknown rule "something-else"
+hint: serenity explain lists the rules
+-- format.txt --
+failed: unknown output format "yaml"
+hint: use pretty or json

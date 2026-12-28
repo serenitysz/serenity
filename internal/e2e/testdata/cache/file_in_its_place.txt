@@ -1,0 +1,20 @@
+# A file where the cache should be does not stop a check, but the commands about the cache say so.
+
+env SERENITY_CACHE_DIR=$WORK/notes.txt
+!1 serenity check -f concise
+stdout '^a\.go:3:1: '
+!2 serenity cache info
+cmp stderr want.txt
+!2 serenity cache clean
+cmp stderr want.txt
+grep '^Not a folder\.$' notes.txt
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- notes.txt --
+Not a folder.
+-- want.txt --
+failed: the cache directory "$WORK/notes.txt" is a file
+hint: set SERENITY_CACHE_DIR to a directory

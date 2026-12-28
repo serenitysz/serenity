@@ -1,0 +1,30 @@
+# A config can have comments and trailing commas, in serenity.json as in serenity.jsonc.
+
+!1 serenity check -f concise
+stdout 'limit is 2'
+
+mv serenity.json serenity.jsonc
+!1 serenity check -f concise
+stdout 'limit is 2'
+
+# Some editors of Windows start a file with a byte order mark and end its lines with \r\n.
+rm serenity.jsonc
+write serenity.json "\ufeff{\r\n\t\"linter\": { \"rules\": { \"max-params\": 1 } } // One is enough.\r\n}\r\n"
+!1 serenity check -f concise
+stdout 'limit is 1'
+
+-- serenity.json --
+// The config of the project.
+{
+	"linter": {
+		/* The rules that differ
+		   from the preset. */
+		"rules": {
+			"max-params": 2, // "three" is a crowd
+		},
+	},
+}
+-- a.go --
+package a
+
+func F(a, b, c int) {}

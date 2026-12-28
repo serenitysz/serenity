@@ -11,6 +11,7 @@ var statusCmd = &cobra.Command{
 	Short:   "Show the version, and check the config",
 	Long:    "Show the version, the platform and the config that applies, with what is wrong in it.",
 	GroupID: ownGroup,
+	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		path, err := cmd.Flags().GetString("config")
 		if err != nil {

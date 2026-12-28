@@ -58,3 +58,22 @@ func others(in any, value flag.Getter) bool {
 
 	return stored == true || loaded == true || registry.Get("key") == true || value.Get() == true
 }
+
+type (
+	getter func() any
+	source interface{ next() any }
+	cache  struct{ load getter }
+)
+
+func (cache) get() any { return nil }
+
+var find = func(key string) any { return nil }
+
+// A function in a variable, and a method, can return one too.
+func called(fn func() (any, error), one getter, c *cache, s source) bool {
+	local := func() any { return nil }
+	first, _ := fn()
+
+	return first == true || one() == true || c.load() == true || c.get() == true || s.next() == true ||
+		find("key") == true || local() == true || func() any { return nil }() == true
+}

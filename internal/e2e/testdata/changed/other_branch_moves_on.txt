@@ -1,0 +1,27 @@
+# What the other branch got in the meantime does not count: the start is the last commit of both.
+
+git init -qb main
+git add .
+git commit -qm one
+git switch -qc feature
+cp f.txt feature.go
+git add feature.go
+git commit -qm two
+git switch -q main
+rm a.go
+git commit -qam three
+git switch -q feature
+
+!1 serenity check --since main -f concise
+cmp stdout want.txt
+
+-- a.go --
+package a
+
+func Old(a, b, c, d, e, f int) {}
+-- f.txt --
+package a
+
+func Feature(a, b, c, d, e, f int) {}
+-- want.txt --
+feature.go:3:1: warn max-params: function "Feature" has 6 parameters; limit is 5

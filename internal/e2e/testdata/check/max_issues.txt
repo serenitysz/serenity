@@ -1,0 +1,62 @@
+# --max-issues keeps the first issues, by path and then by line, and the run says that there can be more.
+
+!1 serenity check -f concise --max-issues 2
+cmp stdout two.txt
+stderr '^warn  stopped at the limit of 2, see all with --max-issues 0$'
+
+!1 serenity check --max-issues 2
+cmp stderr two_pretty.txt
+
+!1 serenity check -f json --max-issues 2
+stdout '"total":2,.*"limitReached":true'
+
+# Three of three: there is nothing more, but the run did not look.
+!1 serenity check -f concise --max-issues 3
+stdout '^b\.go:3:1'
+stderr 'stopped at the limit of 3'
+
+!1 serenity check -f json --max-issues 4
+stdout '"total":3,.*"limitReached":false'
+
+!1 serenity check -f json --max-issues 0
+stdout '"total":3,.*"limitReached":false'
+
+-- a.go --
+package a
+
+func A(a, b, c, d, e, f int) {}
+func B(a, b, c, d, e, f int) {}
+-- b.go --
+package a
+
+func C(a, b, c, d, e, f int) {}
+-- two.txt --
+a.go:3:1: warn max-params: function "A" has 6 parameters; limit is 5
+a.go:4:1: warn max-params: function "B" has 6 parameters; limit is 5
+-- two_pretty.txt --
+Warn • max-params (11)
+a.go:3:1
+
+  2 │ 
+> 3 │ func A(a, b, c, d, e, f int) {}
+    │ ^
+  4 │ func B(a, b, c, d, e, f int) {}
+
+Hint:
+  function "A" has 6 parameters; limit is 5
+
+──────────────────
+Warn • max-params (11)
+a.go:4:1
+
+  3 │ func A(a, b, c, d, e, f int) {}
+> 4 │ func B(a, b, c, d, e, f int) {}
+    │ ^
+
+Hint:
+  function "B" has 6 parameters; limit is 5
+
+──────────────────
+fail  2 issues found (2 warnings)
+
+  all      serenity check --max-issues 0 • stopped at 2

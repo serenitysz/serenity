@@ -27,8 +27,9 @@ git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost comm
 
 fail() { echo "::error title=$mod::$1"; echo "| \`$mod\` | :x: $1 |" >> "$summary"; exit 1; }
 lint() { "$bin" check -c "$config" --max-issues 0 --fail-on never "$@" ./...; }
-# The text of every // comment, in file order.
-comments() { git ls-files -z '*.go' | xargs -0 cat | grep -o '//.*' | sha256sum; }
+# The text of every // comment. A fix may move one with its code, so their order does not count, and
+# no-redundant-build-tags is about the lines with the systems that a file is for.
+comments() { git ls-files -z '*.go' | xargs -0 cat | grep -o '//.*' | grep -vE '^//(go:build| ?\+build) ' | sort | sha256sum; }
 unformatted() { git ls-files -z '*.go' | xargs -0 gofmt -l 2>/dev/null | sort; }
 
 if ! go build ./... >/dev/null 2>&1; then

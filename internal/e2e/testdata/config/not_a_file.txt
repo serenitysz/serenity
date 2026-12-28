@@ -1,0 +1,24 @@
+# A config that is a folder, or that has another ending, is an error that says so.
+
+!2 serenity check --config conf
+cmp stderr folder.txt
+
+env SERENITY_CONFIG_PATH=conf
+!2 serenity check
+cmp stderr variable.txt
+
+!2 serenity check --config conf/rules.txt
+cmp stderr ending.txt
+
+-- conf/rules.txt --
+{}
+-- folder.txt --
+config error: config file "conf" is a folder
+hint: pass the file in it, such as conf/serenity.json
+-- variable.txt --
+config error: SERENITY_CONFIG_PATH points to "conf", but that is a folder
+hint: set it to a config file, or unset it to use the
+      closest serenity.json
+-- ending.txt --
+config error: config file "conf/rules.txt" is not a .json or .jsonc file
+hint: use serenity.json or serenity.jsonc

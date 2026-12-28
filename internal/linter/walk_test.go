@@ -53,6 +53,13 @@ func inspectVisits(file *ast.File) map[string][]ruleVisit {
 				visits["Unused"] = append(visits["Unused"], visitAt(append(stack, id)))
 			}
 
+			switch stack[len(stack)-1].(type) {
+			case *ast.FuncDecl:
+				visits["FuncEnd"] = append(visits["FuncEnd"], visitAt(stack))
+			case *ast.File:
+				visits["FileEnd"] = append(visits["FileEnd"], visitAt(stack))
+			}
+
 			stack = stack[:len(stack)-1]
 
 			return true

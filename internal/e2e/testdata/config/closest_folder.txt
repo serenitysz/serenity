@@ -1,0 +1,38 @@
+# The config is the closest one from the current folder up. One further down does nothing.
+
+!1 serenity check -f concise
+cmp stdout root.txt
+
+cd api/v1
+!1 serenity check -f concise
+cmp stdout v1.txt
+
+# A folder without a config between the two.
+cd $WORK/api
+!1 serenity check -f concise
+cmp stdout api.txt
+
+-- serenity.json --
+{ "linter": { "rules": { "max-params": 1 } } }
+-- api/a.go --
+package api
+
+func Two(a, b int) {}
+-- api/v1/serenity.json --
+{ "linter": { "rules": { "max-params": 2 } } }
+-- api/v1/a.go --
+package v1
+
+func Two(a, b int) {}
+
+func Three(a, b, c int) {}
+-- root.txt --
+api/a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
+api/v1/a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
+api/v1/a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 1
+-- api.txt --
+a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
+v1/a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
+v1/a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 1
+-- v1.txt --
+a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 2

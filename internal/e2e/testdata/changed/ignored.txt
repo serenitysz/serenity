@@ -1,0 +1,21 @@
+# What git ignores is not a change of the branch.
+
+git init -qb main
+git add .gitignore
+git commit -qm one
+
+!1 serenity check --since HEAD -f concise
+stdout '\Aa\.go:3:1: .*\n\z'
+!1 serenity check -f concise
+stdout '^built/b\.go:3:1: '
+
+-- .gitignore --
+built/
+-- a.go --
+package a
+
+func A(a, b, c, d, e, f int) {}
+-- built/b.go --
+package b
+
+func B(a, b, c, d, e, f int) {}

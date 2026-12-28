@@ -1,0 +1,25 @@
+# serenity update puts the latest release in the place of the binary.
+
+releases v1.3.0
+serenity update --check
+cmp stdout check.txt
+serenity update
+cmp stdout want.txt
+grep '^serenity v1\.3\.0$' bin/serenity
+-- check.txt --
+Serenity 1.2.3 → 1.3.0
+
+  release  https://github.com/serenitysz/serenity/releases/tag/v1.3.0
+  commit   https://github.com/serenitysz/serenity/commit/$COMMIT • 2026-01-02
+  changes  https://github.com/serenitysz/serenity/compare/v1.2.3...v1.3.0
+
+Run serenity update to install it.
+-- want.txt --
+Serenity 1.2.3 → 1.3.0
+
+  release  https://github.com/serenitysz/serenity/releases/tag/v1.3.0
+  commit   https://github.com/serenitysz/serenity/commit/$COMMIT • 2026-01-02
+  changes  https://github.com/serenitysz/serenity/compare/v1.2.3...v1.3.0
+
+done  the archive has the checksum of the release
+done  replaced $WORK/bin/serenity

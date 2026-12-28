@@ -1,0 +1,41 @@
+# A partial clone has no old texts: git gets them from the origin when serenity asks for one.
+
+git init -qb main origin
+cd origin
+git config uploadpack.allowFilter true
+git config uploadpack.allowAnySHA1InWant true
+git add .
+git commit -qm one
+git switch -qc feature
+cp two.txt a.go
+git add .
+git commit -qm two
+git switch -q main
+cd ..
+git clone -q --filter=blob:none --branch feature file://$WORK/origin online
+git clone -q --filter=blob:none --branch feature file://$WORK/origin offline
+
+cd online
+!1 serenity check --changed -f concise
+cmp stdout want.txt
+
+# Without the origin it says why old issues are there too.
+mv ../origin ../gone
+cd ../offline
+!1 serenity check --changed -f concise
+stderr '^warn  \$WORK/offline  all of its issues are here, old ones too: could not read "\$WORK/offline/a\.go" from git: .*origin.*$'
+stdout '^a\.go:3:1: '
+stdout '^a\.go:5:1: '
+
+-- origin/a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- origin/two.txt --
+package a
+
+func F(a, b, c, d, e, f int) {}
+
+func G(a, b, c, d, e, f int) {}
+-- want.txt --
+a.go:5:1: warn max-params: function "G" has 6 parameters; limit is 5

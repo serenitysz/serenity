@@ -1,0 +1,7 @@
+package sample_test
+
+import tests "testing"
+
+func TestMain(mm *tests.M) {
+	mm.Run() // want `remove os.Exit: the test program exits with the result of m.Run by itself`
+}

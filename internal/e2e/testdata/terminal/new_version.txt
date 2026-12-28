@@ -1,0 +1,28 @@
+# A person hears of a new version, once an earlier run looked for one in the background.
+
+[!linux] skip 'the tests can only make a terminal on Linux'
+
+releases v1.3.0
+env NO_COLOR=1
+terminal
+serenity status
+! stdout 'is available'
+wait $CACHE/latest-version '^1\.3\.0$'
+serenity status
+stdout '^info  Serenity 1\.3\.0 is available \(this is 1\.2\.3\)\. Run serenity update$'
+!1 serenity check
+stdout '\ninfo  Serenity 1\.3\.0 is available .*\n\z'
+
+!1 serenity check -f json
+! stdout 'is available'
+env CI=true
+serenity status
+! stdout 'is available'
+env CI= SERENITY_NO_UPDATE_NOTIFIER=1
+serenity status
+! stdout 'is available'
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}

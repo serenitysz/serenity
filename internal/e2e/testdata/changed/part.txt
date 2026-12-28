@@ -1,0 +1,33 @@
+# Paths and the folder of the run choose a part of what changed.
+
+git init -qb main
+git add serenity.json
+git commit -qm one
+
+!1 serenity check --since HEAD -f concise in/deep ./z.go
+cmp stdout two.txt
+
+cd in
+!1 serenity check --since HEAD -f concise
+cmp stdout in.txt
+
+-- serenity.json --
+{}
+-- z.go --
+package z
+
+func Z(a, b, c, d, e, f int) {}
+-- in/a.go --
+package a
+
+func A(a, b, c, d, e, f int) {}
+-- in/deep/b.go --
+package b
+
+func B(a, b, c, d, e, f int) {}
+-- two.txt --
+in/deep/b.go:3:1: warn max-params: function "B" has 6 parameters; limit is 5
+z.go:3:1: warn max-params: function "Z" has 6 parameters; limit is 5
+-- in.txt --
+a.go:3:1: warn max-params: function "A" has 6 parameters; limit is 5
+deep/b.go:3:1: warn max-params: function "B" has 6 parameters; limit is 5

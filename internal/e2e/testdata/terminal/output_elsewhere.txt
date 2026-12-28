@@ -1,0 +1,20 @@
+# What goes to a file or to another program has no colors and no links, also when serenity runs in a terminal.
+
+[!linux] skip 'the tests can only make a terminal on Linux'
+
+env SERENITY_NO_UPDATE_NOTIFIER=1 TERM=xterm-kitty
+terminal stderr
+serenity explain max-params
+stdout '^Serenity max-params$'
+! stdout '␛'
+!1 serenity check -f concise
+stdout '^a\.go:3:1: warn max-params: '
+!1 serenity check -f pretty=out.txt -f github
+grep '^Warn • max-params \(11\)$' out.txt
+! grep "\x1b" out.txt
+stdout '^::warning file=a\.go,'
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}

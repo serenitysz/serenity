@@ -1,0 +1,9 @@
+# A byte order mark at the start of a file stays, and so does an end without a line break.
+
+write a.go "\ufeffpackage a\n\nfunc F(n int) {\n\tn += 1\n}"
+serenity check --write
+stderr '1 fixed'
+grep '\A\x{feff}package a\n\nfunc F\(n int\) \{\n\tn\+\+\n\}\z' a.go
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }

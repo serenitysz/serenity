@@ -1,0 +1,32 @@
+# Every command has a help that starts with its name.
+
+serenity help cache
+stdout '\ASerenity cache$'
+serenity help cache dir
+stdout '\ASerenity cache dir$'
+serenity help cache info
+stdout '\ASerenity cache info$'
+serenity help cache clean
+stdout '\ASerenity cache clean$'
+serenity help completion
+stdout '\ASerenity completion$'
+serenity help config
+stdout '\ASerenity config$'
+serenity help docs
+stdout '\ASerenity docs$'
+serenity help explain
+stdout '\ASerenity explain$'
+serenity help init
+stdout '\ASerenity init$'
+serenity help migrate
+stdout '\ASerenity migrate$'
+serenity help schema
+stdout '\ASerenity schema$'
+serenity help status
+stdout '\ASerenity status$'
+serenity help suppressions
+stdout '\ASerenity suppressions$'
+serenity help update
+stdout '\ASerenity update$'
+!2 serenity help nothing
+stderr '^failed: unknown command "nothing" for serenity$'

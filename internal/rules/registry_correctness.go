@@ -367,4 +367,29 @@ func (l Level) MarshalText() ([]byte, error) {
 }`,
 		Same: []string{"revive marshal-receiver"},
 	},
+	{
+		ID:      NoRedundantBoolIfID,
+		Name:    "no-redundant-bool-if",
+		Summary: "Use a condition as it is instead of an if that turns it into true or false.",
+		Message: "{return the condition|return the opposite of the condition|" +
+			"assign the condition|assign the opposite of the condition} " +
+			"instead of choosing between true and false",
+		Preset: Strict,
+		Fixes:  IssueFixableFlag | IssueUnsafeFixableFlag,
+		Unsafe: "a condition with a bool type of its own needs a conversion, both x < y and x >= y are false " +
+			"with numbers that can be NaN, and a call in the condition may change the i of list[i]",
+		Wrong: `
+func isAdult(age int) bool {
+	if age >= 18 {
+		return true
+	}
+
+	return false
+}`,
+		Right: `
+func isAdult(age int) bool {
+	return age >= 18
+}`,
+		Same: []string{"revive unnecessary-if", "staticcheck S1008"},
+	},
 }

@@ -1,0 +1,3 @@
+package sample
+
+var client = newClient() // want `declaration of "client" repeats the type of the value; drop "*http.Client"`

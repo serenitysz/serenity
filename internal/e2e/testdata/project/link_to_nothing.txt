@@ -1,0 +1,5 @@
+# A link whose file is gone is an error with the name of the link.
+
+link a.go gone.go
+!1 serenity check -f concise
+stdout '\Aa\.go:1:1: error parse-error: open .*; the file was not linted\n\z'

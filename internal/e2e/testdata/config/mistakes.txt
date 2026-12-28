@@ -1,0 +1,56 @@
+# All the mistakes of a config come at once, each with its place and what was meant.
+
+!2 serenity check
+cmp stderr want.txt
+
+# The commands that use the config say the same.
+!2 serenity config
+cmp stderr want.txt
+!2 serenity suppressions
+cmp stderr want.txt
+
+# A program gets them as a list.
+!2 serenity check -f json
+stdout '"kind":"config","message":"13 problems in the config file"'
+stdout '"path":"serenity.json","line":3,"column":13,"key":"linter.preset","message":".*","suggestion":"strict"'
+cmp stderr want.txt
+
+-- serenity.json --
+{
+	"linter": {
+		"preset": "stric",
+		"rules": {
+			"max-parms": 4,
+			"max-params": "4",
+			"no-magic-numbers": { "allow": "2" },
+			"use-const": { "severity": "warnings" },
+			"no-bare-returns": "warn",
+			"no-bare-returns": "error"
+		},
+		"overrides": [{ "files": [], "rules": {} }]
+	},
+	"max-params": 4,
+	"exclude": ["gen"],
+	"files": { "exclude": ["../gen"] },
+	"issues": { "max": -1 },
+	"cache": { "use": true }
+}
+-- a.go --
+package a
+-- want.txt --
+config error: 13 problems in the config file
+  serenity.json:3:13: unknown value "stric" for linter.preset; did you mean "strict"?
+  serenity.json:5:4: unknown rule "max-parms"; did you mean "max-params"?
+  serenity.json:6:18: unknown value "4" for linter.rules.max-params; use "error", "warn", "info" or "off"
+  serenity.json:7:35: linter.rules.no-magic-numbers.allow must be a list of numbers, not "2"
+  serenity.json:8:31: unknown value "warnings" for linter.rules.use-const.severity; did you mean "warn"?
+  serenity.json:10:4: duplicate key "no-bare-returns"; keep one of them
+  serenity.json:12:17: linter.overrides[0] changes nothing without "files"
+  serenity.json:12:17: linter.overrides[0] changes nothing without "rules"
+  serenity.json:14:2: "max-params" goes in linter.rules
+  serenity.json:15:2: "exclude" goes in files
+  serenity.json:16:25: files.exclude[0]: glob "../gen" can match no file: it is relative to the config folder
+  serenity.json:17:21: issues.max must be a whole number from 0 to 65535, not -1
+  serenity.json:18:20: cache.use can only be false: what the config has is on, so delete this key
+hint: every key and its values:
+      https://serenity-website-amber.vercel.app/docs/configuration#reference

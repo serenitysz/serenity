@@ -1,0 +1,12 @@
+# After --, a name that starts with a dash is a path and not a flag.
+
+!1 serenity check -f concise -- -a.go
+stdout '^-a\.go:3:1: warn max-params'
+
+!1 serenity check -f concise ./-a.go
+stdout '^-a\.go:3:1: warn max-params'
+
+-- -a.go --
+package a
+
+func A(a, b, c, d, e, f int) {}

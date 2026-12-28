@@ -158,7 +158,12 @@ func replaceComments(cfg *rules.Config, matches []match, linterName string, writ
 
 		for _, c := range s.comments {
 			if found, is := c.left(n); is {
-				out.Left = append(out.Left, left{rules.RelPath(dir, files[i].Path), c.line, c.text, found})
+				line, text := c.line, c.text
+				if write {
+					line, text = s.lineAfter(c), c.rest()
+				}
+
+				out.Left = append(out.Left, left{rules.RelPath(dir, files[i].Path), line, text, found})
 			}
 		}
 	}

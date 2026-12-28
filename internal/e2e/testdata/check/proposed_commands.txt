@@ -1,0 +1,26 @@
+# The command that a run proposes works as it is: it has quotes where a shell needs them, and flags before --.
+
+!1 serenity check 'a b.go'
+stderr '^  fix      serenity check "a b\.go" --write • 1 issue$'
+!1 serenity check -- -a.go
+stderr '^  fix      serenity check --write -- -a\.go • 1 issue$'
+
+serenity check 'a b.go' --write
+stderr '1 fixed'
+serenity check --write -- -a.go
+stderr '1 fixed'
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
+-- a b.go --
+package a
+
+func F(n int) {
+	n += 1
+}
+-- -a.go --
+package a
+
+func G(n int) {
+	n += 1
+}

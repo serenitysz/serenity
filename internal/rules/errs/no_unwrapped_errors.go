@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/rules/imports"
 )
 
 // NoUnwrappedErrors flags `return err` in a function whose only result is error. It needs no type
@@ -46,20 +47,7 @@ func wrapError(runner *rules.Runner, ret *ast.ReturnStmt, ident *ast.Ident) *rul
 		return nil
 	}
 
-	fmtPkg := fmtReference(runner)
-	if !fmtPkg.ok {
-		return nil
-	}
-
-	call := "Errorf(\"%w\", " + ident.Name + ")"
-	if fmtPkg.name != "" {
-		call = fmtPkg.name + "." + call
-	}
-
-	fix := runner.Replace(ident.Pos(), ident.End(), call)
-	fix.Next = fmtPkg.edit // the same one for every error of the file
-
-	return fix
+	return imports.Add(runner, runner.Replace(ident.Pos(), ident.End(), `fmt.Errorf("%w", `+ident.Name+`)`), "fmt")
 }
 
 // isSentinelName reports whether name follows the Go convention for sentinel errors, ErrFoo
@@ -159,78 +147,6 @@ func mayChange(stmt ast.Stmt, name string) bool {
 	return changed
 }
 
-// fmtReference returns how the fix can call fmt.Errorf where the runner is: no other import takes
-// the name fmt, and no declaration in the file or the enclosing function shadows it. It keeps its
-// per-file and per-function answers.
-func fmtReference(runner *rules.Runner) reference {
-	inFile := rules.Remember(&runner.Memo, "fmt", func() reference {
-		if declaresTopLevel(runner.File, "fmt") {
-			return reference{}
-		}
-
-		return referTo(runner, "fmt", "fmt")
-	})
-
-	if inFile.ok && rules.Remember(&runner.CurrentFunc.Memo, "fmt-declared", func() bool {
-		return declaresInFunc(enclosingFuncNode(runner), "fmt")
-	}) {
-		return reference{}
-	}
-
-	return inFile
-}
-
-// declaresInFunc reports whether name is declared anywhere in fn: as a parameter, result,
-// variable, constant or type. Any such declaration may shadow an import of the same name.
-func declaresInFunc(fn ast.Node, name string) bool {
-	if fn == nil {
-		return false
-	}
-
-	found := false
-
-	ast.Inspect(fn, func(n ast.Node) bool {
-		if found {
-			return false
-		}
-
-		switch n := n.(type) {
-		case *ast.Field:
-			for _, id := range n.Names {
-				if id.Name == name {
-					found = true
-				}
-			}
-		case *ast.AssignStmt:
-			if n.Tok == token.DEFINE {
-				for _, lhs := range n.Lhs {
-					if isIdent(lhs, name) {
-						found = true
-					}
-				}
-			}
-		case *ast.ValueSpec:
-			for _, id := range n.Names {
-				if id.Name == name {
-					found = true
-				}
-			}
-		case *ast.TypeSpec:
-			if n.Name != nil && n.Name.Name == name {
-				found = true
-			}
-		case *ast.RangeStmt:
-			if n.Tok == token.DEFINE && (isIdent(n.Key, name) || isIdent(n.Value, name)) {
-				found = true
-			}
-		}
-
-		return !found
-	})
-
-	return found
-}
-
 func genDeclDeclares(d *ast.GenDecl, name string) bool {
 	for _, spec := range d.Specs {
 		switch s := spec.(type) {
@@ -248,17 +164,4 @@ func genDeclDeclares(d *ast.GenDecl, name string) bool {
 	}
 
 	return false
-}
-
-// enclosingFuncNode returns the outermost function declaration around the visited node, so
-// declarations in enclosing closures are seen too.
-func enclosingFuncNode(runner *rules.Runner) ast.Node {
-	for _, n := range runner.Stack {
-		switch n.(type) {
-		case *ast.FuncDecl, *ast.FuncLit:
-			return n
-		}
-	}
-
-	return nil
 }

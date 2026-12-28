@@ -116,8 +116,13 @@ func isGeneratedLine(line []byte) bool {
 	return true
 }
 
-// indexWord returns the index of the first word in src that is not part of a longer one, or -1.
+// indexWord returns the index of the first word in src that is not part of a longer one, or -1. The name of
+// what has none, such as a type that is written out, is nowhere.
 func indexWord(src, word []byte) int {
+	if len(word) == 0 {
+		return -1
+	}
+
 	for from := 0; ; {
 		i := bytes.Index(src[from:], word)
 		if i < 0 {

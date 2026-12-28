@@ -330,6 +330,8 @@ func (r *report) printRest(s render.Screen) {
 		similar = append(similar, r.short(match.From))
 	}
 
+	similar = slices.Compact(similar) // one there can be close to two here
+
 	inRevive := 0
 
 	for _, name := range r.Unmatched {
@@ -402,7 +404,7 @@ func (o *Options) found() string {
 
 	for _, arg := range []struct{ flag, value string }{{" ", o.Linter}, {" --path ", o.Path}, {" -o ", o.Output}} {
 		if arg.value != "" {
-			command += arg.flag + arg.value
+			command += arg.flag + render.Quote(arg.value)
 		}
 	}
 

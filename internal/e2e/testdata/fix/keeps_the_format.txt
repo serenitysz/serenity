@@ -1,0 +1,40 @@
+# A file that is as gofmt has it stays so: here the comments of two lines move. Another one keeps its form.
+
+serenity check --write -f concise
+cmp formatted.go formatted.golden
+cmp other.go other.golden
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
+-- formatted.go --
+package a
+
+func F(count, n int) {
+	count += 1 // one more
+	n = count  // all of them
+}
+-- other.go --
+package a
+
+func G( count,n int ) {
+    count += 1 // one more
+    n = count  // all of them
+
+
+}
+-- formatted.golden --
+package a
+
+func F(count, n int) {
+	count++   // one more
+	n = count // all of them
+}
+-- other.golden --
+package a
+
+func G( count,n int ) {
+    count++ // one more
+    n = count  // all of them
+
+
+}

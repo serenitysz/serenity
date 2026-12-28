@@ -1,0 +1,9 @@
+package sample
+
+import output "log"
+
+func renamed() string {
+	output.Print("renamed") // want `output.Printf has nothing to format here; use output.Print`
+
+	return "renamed" // want `text.Sprintf has nothing to format here; use the text itself`
+}

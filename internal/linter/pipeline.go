@@ -52,9 +52,10 @@ func (l *Linter) openPackage(job *packageJob, files []string, first *firstIssues
 		return p
 	}
 
-	// The fixes are for these issues, so the files are not linted to find them again. Those of a file
-	// without fixes stay as they are: no fix changes how a variable of another file is used.
+	// The fixes are for these issues, so the files are not linted to find them again. They can depend on the
+	// version of Go too.
 	p.known, p.others = true, others
+	l.goFor(p)()
 
 	for i, issues := range issuesByFile(files, cached.issues) {
 		f := p.files[i]
@@ -101,7 +102,7 @@ func sameText(inputs []packageInput) bool {
 }
 
 // closePackage settles a package whose files are all linted, fixes it if the run does, and stores
-// it in the cache.
+// it in the cache. The error is a list, with one for each file that it could not fix.
 func (l *Linter) closePackage(p *pkg) error {
 	l.settle(p)
 	l.markOld(p)

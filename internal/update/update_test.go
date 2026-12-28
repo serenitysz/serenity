@@ -99,6 +99,27 @@ func TestReplace(t *testing.T) {
 	}
 }
 
+// Windows renames no file that something reads, as an antivirus does with a program for a moment.
+func TestReplace_WhileSomethingReadsIt(t *testing.T) {
+	t.Parallel()
+
+	exe := filepath.Join(t.TempDir(), "serenity.exe")
+	if err := os.WriteFile(exe, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := os.Open(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	time.AfterFunc(500*time.Millisecond, func() { _ = reader.Close() }) // the new one is on the disk by then
+
+	if err := replace(exe, []byte("new")); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestReplaceKeepsTheBinaryWhenItCannotWrite(t *testing.T) {
 	t.Parallel()
 

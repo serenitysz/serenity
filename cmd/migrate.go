@@ -30,7 +30,7 @@ the comments change.`,
   serenity migrate golangci --path ci/lint.yml
   serenity migrate --preset recommended  # with its rules
   serenity migrate --comments            # and //nolint`,
-		Args: cobra.MaximumNArgs(1),
+		Args: atMostOne,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				opts.Linter = args[0]

@@ -15,7 +15,7 @@ type RuleMetadata struct {
 	// Message is that of its issues. AppendMessage says how it is written.
 	Message string
 	// Preset is the smallest preset that has the rule. One without any does nothing until a config
-	// says what it is about.
+	// says what it is about, with the first of its settings.
 	Preset string
 	// Fixes has the flags of the fixes that the rule reports, and Unsafe says why some are unsafe.
 	Fixes  uint8
@@ -68,6 +68,15 @@ func (m *RuleMetadata) Setting(key string) *Setting {
 	}
 
 	return nil
+}
+
+// Needs returns the key of the setting that the rule does nothing without, or "".
+func (m *RuleMetadata) Needs() string {
+	if m.Preset != "" {
+		return ""
+	}
+
+	return m.Settings[0].Key
 }
 
 // AlwaysOn is the group of the diagnostics that no config has, since nothing turns them off.

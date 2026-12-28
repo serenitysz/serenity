@@ -1,0 +1,27 @@
+# The cache is about a text and a config: another one is checked again, also when its size is the same.
+
+!1 serenity check -f concise
+stdout '\Aa\.go:3:1: .* function "F" has 6 .*\n\z'
+cp g.txt a.go
+!1 serenity check -f concise
+stdout '\Aa\.go:3:1: .* function "G" has 6 .*\n\z'
+cp none.json serenity.json
+serenity check -f concise
+rm serenity.json
+cp g.txt b.go
+!1 serenity check -f concise
+stdout '\Aa\.go:3:1: .*\nb\.go:3:1: .*\n\z'
+rm b.go
+!1 serenity check -f concise
+stdout '\Aa\.go:3:1: .*\n\z'
+
+-- a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+-- g.txt --
+package a
+
+func G(a, b, c, d, e, f int) {}
+-- none.json --
+{ "linter": { "preset": "none" } }

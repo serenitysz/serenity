@@ -1,20 +1,17 @@
 package linter
 
 import (
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/serenitysz/serenity/internal/rules"
 )
 
-const (
-	// newestGo stands for code without a go.mod, which go builds with all that it has.
-	newestGo = math.MaxInt32
-	// oldestGo is what go takes for a go.mod that does not say it.
-	oldestGo = 16
-)
+// oldestGo is what go takes for a go.mod that does not say it.
+const oldestGo = 16
 
 // goVersions has the minor version of Go 1 that the code of each folder is for, once a rule asks.
 type goVersions struct {
@@ -45,7 +42,7 @@ func (v *goVersions) find(dir string) int {
 	} else if above := filepath.Dir(dir); above != dir {
 		minor = v.find(above)
 	} else {
-		minor = newestGo
+		minor = rules.NewestGo
 	}
 
 	v.minors[dir] = minor

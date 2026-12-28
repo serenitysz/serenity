@@ -1,0 +1,16 @@
+# A folder with two configs is an error: one of them would do nothing.
+
+!2 serenity check
+cmp stderr want.txt
+
+# Naming one of them is fine.
+serenity check --config serenity.jsonc
+
+-- serenity.json --
+{}
+-- serenity.jsonc --
+{}
+-- want.txt --
+config error: found both "$WORK/serenity.json" and "$WORK/serenity.jsonc"
+hint: keep one of them: both can have comments and trailing
+      commas

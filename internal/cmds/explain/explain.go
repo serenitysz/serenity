@@ -58,6 +58,8 @@ type setting struct {
 	Summary string `json:"summary"`
 	// Example is a value for one without a default.
 	Example json.RawMessage `json:"example,omitempty"`
+	// Required is for the one that the rule does nothing without.
+	Required bool `json:"required,omitempty"`
 }
 
 // examples are code with an issue and code without one.
@@ -111,8 +113,7 @@ func newRule(meta *rules.RuleMetadata) rule {
 	}
 
 	if meta.Group != rules.AlwaysOn {
-		on := settings(rules.RuleSet{}.With(rules.RuleSet{meta.Name: {}})[meta.Name])
-		r.Default = &on
+		r.Default = new(settings(rules.RuleSet{}.With(rules.RuleSet{meta.Name: {}})[meta.Name]))
 	}
 
 	for preset, all := range presets() {
@@ -122,7 +123,7 @@ func newRule(meta *rules.RuleMetadata) rule {
 	}
 
 	for _, s := range meta.Settings {
-		r.Settings = append(r.Settings, setting{s.Key, s.Summary, json.RawMessage(s.Example)})
+		r.Settings = append(r.Settings, setting{s.Key, s.Summary, json.RawMessage(s.Example), s.Key == meta.Needs()})
 	}
 
 	if meta.Wrong != "" {
@@ -212,7 +213,7 @@ func (r *rule) print(s render.Screen) {
 	}
 
 	if label != "" {
-		s.Detail(label, "none", "", "")
+		s.Detail(label, "none", "", " • needs "+r.Settings[0].Key)
 	}
 
 	r.printFixes(s)

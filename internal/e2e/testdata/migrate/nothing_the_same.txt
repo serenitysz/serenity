@@ -1,0 +1,21 @@
+# A config that would do nothing is not written. The message says what comes close.
+
+!2 serenity migrate golangci
+cmp stderr close.txt
+!2 serenity migrate revive
+cmp stderr nothing.txt
+! exists serenity.json
+
+-- .golangci.yml --
+version: "2"
+linters: { default: none, enable: [wrapcheck] }
+-- revive.toml --
+[rule.file-header]
+-- close.txt --
+failed: no rule here does what .golangci.yml has on
+hint: add --similar to turn on no-unwrapped-errors, which is
+      close to wrapcheck
+-- nothing.txt --
+failed: no rule here does what revive.toml has on
+hint: serenity init creates a config with the rules that
+      most projects want

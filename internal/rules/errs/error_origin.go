@@ -172,7 +172,7 @@ func (o *errorOrigin) assigned(s *ast.AssignStmt, i int) bool {
 }
 
 func givesOwnType(expr ast.Expr) bool {
-	switch e := expr.(type) {
+	switch e := ast.Unparen(expr).(type) {
 	case *ast.TypeAssertExpr:
 		return !isIdent(e.Type, "error")
 	case *ast.CallExpr:

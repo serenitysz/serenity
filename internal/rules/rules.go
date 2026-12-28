@@ -46,6 +46,21 @@ type Runner struct {
 	ConstDepth int
 	// Memo lets rules keep per-file facts they compute lazily, so each is computed once.
 	Memo map[string]any
+	// Size is what the rules about the size of a function have counted so far in the declaration that has the
+	// node being visited.
+	Size Size
+	// Texts are the strings that a rule has seen so far in the file.
+	Texts []Text
+}
+
+// Size is how much there is in a function declaration, with the function literals in it. The rules with a
+// limit for one of these count while the walk goes on, so that none of them walks the function again.
+type Size struct{ Statements, Paths, Cognitive int }
+
+// Text is a string literal, and the closest call that it is an argument of, or nil.
+type Text struct {
+	Lit  *ast.BasicLit
+	Call *ast.CallExpr
 }
 
 // Header is a file up to its package clause.
@@ -425,6 +440,44 @@ const (
 	NoInsecureURLsID
 	NoUncheckedTypeAssertionsID
 	UseDecimalDatesID
+
+	// Those that limit how much code there is in one place.
+
+	MaxCognitiveComplexityID
+	MaxCyclomaticComplexityID
+	MaxFuncStatementsID
+	MaxNestingID
+	MaxResultsID
+	MaxFileLinesID
+	MaxExportedStructsID
+	MinCommentDensityID
+	NoRepeatedStringsID
+
+	// Those that make the flow of a function simpler.
+
+	NoRedundantBoolIfID
+	NoRedundantIfReturnID
+	NoSingleCaseSwitchID
+	NoUselessBreakID
+	NoUselessFallthroughID
+	NoUselessReturnID
+	UseCheapOperandFirstID
+	UseDefaultLastID
+	UseEarlyReturnID
+	UseSwitchDefaultID
+
+	// Those for code that a newer Go, or none at all, can replace.
+
+	UseAnyID
+	UseErrorsNewID
+	UseFmtPrintID
+	UseNewID
+	UseSlicesConcatID
+	UseSlicesSortID
+	UseWaitgroupGoID
+	NoRedundantBuildTagsID
+	NoRedundantFormatID
+	NoRedundantTestMainExitID
 
 	ruleIDLimit
 )

@@ -1,0 +1,18 @@
+package sample
+
+import (
+	"os"
+	"testing"
+)
+
+var dir = os.TempDir()
+
+func TestMain(m *testing.M) {
+	setup()
+
+	// The tests need the folder.
+	m.Run()
+	os.RemoveAll(dir) // want `remove os.Exit: the test program exits with the result of m.Run by itself`
+}
+
+func setup() {}

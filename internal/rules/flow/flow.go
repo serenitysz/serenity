@@ -35,12 +35,17 @@ func (e End) Known() bool { return e != Exit && e != AllExit }
 func Of(runner *rules.Runner, stmt ast.Stmt) End { return of(runner, stmt, "") }
 
 // OfList returns how a list of statements ends.
-func OfList(runner *rules.Runner, list []ast.Stmt) End {
-	if len(list) == 0 {
-		return None
+func OfList(runner *rules.Runner, list []ast.Stmt) End { return of(runner, last(list), "") }
+
+// last returns the last statement of a list, or nil. The empty one after a semicolon too many is not it.
+func last(list []ast.Stmt) ast.Stmt {
+	for i := len(list) - 1; i >= 0; i-- {
+		if _, isEmpty := list[i].(*ast.EmptyStmt); !isEmpty {
+			return list[i]
+		}
 	}
 
-	return of(runner, list[len(list)-1], "")
+	return nil
 }
 
 // List returns the statements of a block or of a clause, and nil for another node.
@@ -91,12 +96,12 @@ func of(runner *rules.Runner, stmt ast.Stmt, label string) End {
 var branches = map[token.Token]End{token.BREAK: Break, token.CONTINUE: Continue, token.GOTO: Goto}
 
 func ofCall(runner *rules.Runner, expr ast.Expr) End {
-	call, ok := expr.(*ast.CallExpr)
+	call, ok := ast.Unparen(expr).(*ast.CallExpr)
 	if !ok {
 		return None
 	}
 
-	if scope.IsNamed(call.Fun, "panic") {
+	if isPanic(runner, call.Fun) {
 		return Panic
 	}
 
@@ -107,19 +112,28 @@ func ofCall(runner *rules.Runner, expr ast.Expr) End {
 	return None
 }
 
+// isPanic reports whether fn is the panic of Go, and not one that the file declares.
+func isPanic(runner *rules.Runner, fn ast.Expr) bool {
+	id, ok := ast.Unparen(fn).(*ast.Ident)
+	if !ok || id.Name != "panic" {
+		return false
+	}
+
+	hidden, _ := scope.Find(runner.Stack, id)
+
+	return hidden == nil
+}
+
 // Panics reports whether a call is one of panic, or of a function of log that does.
 func Panics(runner *rules.Runner, call *ast.CallExpr) bool {
-	switch fn := call.Fun.(type) {
-	case *ast.Ident:
-		return fn.Name == "panic"
-	case *ast.SelectorExpr:
+	if fn, ok := call.Fun.(*ast.SelectorExpr); ok {
 		switch name := fn.Sel.Name; name {
 		case "Panic", "Panicf", "Panicln":
 			return scope.Is(runner, fn, "log", name)
 		}
 	}
 
-	return false
+	return isPanic(runner, call.Fun)
 }
 
 // EndsProgram reports whether a call ends the program at once, without the deferred calls.
@@ -162,12 +176,11 @@ func Called(stmt ast.Stmt) string {
 	for {
 		switch s := stmt.(type) {
 		case *ast.ExprStmt:
-			return rules.ExprName(s.X.(*ast.CallExpr).Fun)
+			return rules.ExprName(ast.Unparen(ast.Unparen(s.X).(*ast.CallExpr).Fun))
 		case *ast.LabeledStmt:
 			stmt = s.Stmt
 		default:
-			list := List(s)
-			stmt = list[len(list)-1]
+			stmt = last(List(s))
 		}
 	}
 }
@@ -197,7 +210,7 @@ func ofClauses(runner *rules.Runner, body *ast.BlockStmt, label string, complete
 		}
 
 		// One that falls through ends as the next one does.
-		if n := len(list); n > 0 && isFallthrough(list[n-1]) && !breaks(clause, label, true) {
+		if FallsThrough(list) && !breaks(clause, label, true) {
 			continue
 		}
 
@@ -213,29 +226,47 @@ func ofClauses(runner *rules.Runner, body *ast.BlockStmt, label string, complete
 	return end
 }
 
-func isFallthrough(stmt ast.Stmt) bool {
-	branch, ok := stmt.(*ast.BranchStmt)
+// EveryCaseEnds reports whether no case of a switch with a label, or "", gets to the code after it.
+func EveryCaseEnds(runner *rules.Runner, body *ast.BlockStmt, label string) bool {
+	return ofClauses(runner, body, label, true) != None
+}
+
+// FallsThrough reports whether a list of statements ends with a fallthrough.
+func FallsThrough(list []ast.Stmt) bool {
+	branch, ok := last(list).(*ast.BranchStmt)
 	return ok && branch.Tok == token.FALLTHROUGH
 }
 
-// breaks reports whether a break in node, a part of a loop, a switch or a select, ends it: one with its
-// label or, when direct is set, one without any.
-func breaks(node ast.Node, label string, direct bool) (found bool) {
-	ast.Inspect(node, func(n ast.Node) bool {
-		switch s := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.BranchStmt:
-			found = found || s.Tok == token.BREAK && (s.Label == nil && direct || s.Label != nil && s.Label.Name == label)
-		case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
-			if direct {
-				found = found || breaks(n, label, false)
-				return false
-			}
+// Breaks reports whether a clause of a switch with a label, or "", has a break that ends the switch.
+func Breaks(clause ast.Stmt, label string) bool { return breaks(clause, label, true) }
+
+// breaks reports whether a break in stmt, a part of a loop, a switch or a select, ends it: one with its label or,
+// when direct is set, one without any.
+func breaks(stmt ast.Stmt, label string, direct bool) bool {
+	switch s := stmt.(type) {
+	case *ast.BranchStmt:
+		return s.Tok == token.BREAK && (s.Label == nil && direct || s.Label != nil && s.Label.Name == label)
+	case *ast.LabeledStmt:
+		return breaks(s.Stmt, label, direct)
+	case *ast.IfStmt:
+		return breaks(s.Body, label, direct) || breaks(s.Else, label, direct)
+	case *ast.ForStmt:
+		return breaks(s.Body, label, false)
+	case *ast.RangeStmt:
+		return breaks(s.Body, label, false)
+	case *ast.SwitchStmt:
+		return breaks(s.Body, label, false)
+	case *ast.TypeSwitchStmt:
+		return breaks(s.Body, label, false)
+	case *ast.SelectStmt:
+		return breaks(s.Body, label, false)
+	}
+
+	for _, child := range List(stmt) {
+		if breaks(child, label, direct) {
+			return true
 		}
+	}
 
-		return !found
-	})
-
-	return found
+	return false
 }

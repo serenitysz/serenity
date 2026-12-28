@@ -46,6 +46,7 @@ func conciseFormat(r *report, style *linkStyle) format {
 			start, _ := issueSpan(issue)
 			rule := ruleOut(issue.ID)
 
+			from := len(c.buf)
 			buf := link.openPath(c.buf, issue.Path, int(issue.Line), start)
 			buf = append(buf, paths.of(issue.Path)...)
 			buf = append(buf, ':')
@@ -60,9 +61,8 @@ func conciseFormat(r *report, style *linkStyle) format {
 			buf = append(buf, rule.name...)
 			buf = link.close(buf)
 			buf = append(buf, ": "...)
-			from := len(buf)
 			buf = rules.AppendMessage(buf, issue)
-			flattenLineBreaks(buf[from:])
+			flattenLineBreaks(buf[from:]) // a name of a file can have some too
 
 			switch {
 			case issue.RequiresUnsafeFix():
@@ -717,7 +717,7 @@ func appendSARIFArtifact(buf []byte, rel, path string) []byte {
 	}
 
 	buf = append(buf, `{"uri":`...)
-	buf = appendJSONString(buf, (&url.URL{Path: rel}).EscapedPath())
+	buf = appendJSONString(buf, (&url.URL{Path: rel}).String()) // ./a:b.go, as a is not a scheme
 
 	return append(buf, `,"uriBaseId":"%SRCROOT%"}`...)
 }

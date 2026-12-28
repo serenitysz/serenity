@@ -1,0 +1,33 @@
+# serenity update can install a version by its name: an older one, or one before a release.
+
+releases v1.3.0 v1.0.0 v2.0.0-rc.1
+!2 serenity update --check v1.0.0
+cmp stderr check.txt
+!2 serenity update latest
+cmp stderr no_version.txt
+!2 serenity update v9.9.9
+stdout '^Serenity 1\.2\.3 → 9\.9\.9$'
+cmp stderr unknown.txt
+
+serenity update 1.0.0
+cmp stdout want.txt
+grep '^serenity v1\.0\.0$' bin/serenity
+-- check.txt --
+failed: --check looks for the latest version, so it takes none
+hint: run serenity update v1.0.0 to install that one
+-- no_version.txt --
+failed: "latest" is not a version
+hint: write one such as v0.3.1
+-- unknown.txt --
+failed: there is no Serenity 9.9.9 for $SYSTEM
+hint: the versions are in
+      https://github.com/serenitysz/serenity/releases
+-- want.txt --
+Serenity 1.2.3 → 1.0.0
+
+  release  https://github.com/serenitysz/serenity/releases/tag/v1.0.0
+  commit   https://github.com/serenitysz/serenity/commit/$COMMIT • 2026-01-02
+  changes  https://github.com/serenitysz/serenity/compare/v1.0.0...v1.2.3
+
+done  the archive has the checksum of the release
+done  replaced $WORK/bin/serenity

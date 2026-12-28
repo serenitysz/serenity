@@ -1,0 +1,12 @@
+package sample
+
+import (
+	"fmt"
+	"io"
+	"os"
+)
+
+func single(w io.Writer) {
+	fmt.Fprintln(os.Stderr, "one import") // want `println may leave the language; use fmt.Fprintln(os.Stderr, ...)`
+	fmt.Fprint(os.Stderr, "twice")        // want `print may leave the language; use fmt.Fprint(os.Stderr, ...)`
+}

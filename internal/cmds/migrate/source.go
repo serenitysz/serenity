@@ -3,11 +3,11 @@ package migrate
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"maps"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,6 +17,7 @@ import (
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/linter"
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/writefile"
 )
 
 // maxLineLength is the rule that also finds what a comment itself makes too long.
@@ -645,6 +646,19 @@ func (s *source) edit(start, end int, text string) {
 	s.edits = append(s.edits, &rules.Edit{Text: text, Start: uint32(start), End: uint32(end)})
 }
 
+// lineAfter returns the line of a comment once the edits are in the file.
+func (s *source) lineAfter(c *comment) int {
+	line := c.line
+
+	for _, edit := range s.edits {
+		if int(edit.Start) <= c.start {
+			line += strings.Count(edit.Text, "\n") - bytes.Count(s.src[edit.Start:edit.End], []byte("\n"))
+		}
+	}
+
+	return line
+}
+
 // write puts the edits in the file.
 func (s *source) write(l *linter.Linter, path string) error {
 	slices.SortStableFunc(s.edits, func(a, b *rules.Edit) int {
@@ -656,8 +670,8 @@ func (s *source) write(l *linter.Linter, path string) error {
 		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
-	if err := os.WriteFile(path, text, 0o644); err != nil {
-		return exception.InternalError("could not write %q: %w", path, err)
+	if err := writefile.Replace(path, s.src, text); err != nil {
+		return exception.InternalError("could not write %q: %w", path, errors.Unwrap(err))
 	}
 
 	return nil

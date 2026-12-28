@@ -1,0 +1,47 @@
+# --write has no limit: it fixes all that it can, and shows each change.
+
+serenity check --write --max-issues 1
+cmp stderr want.txt
+cmp a.go fixed.txt
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
+-- a.go --
+package a
+
+func F(n int) {
+	n += 1
+	n += 1
+	n += 1
+}
+-- want.txt --
+Warn • use-inc-dec (27) [fixed]
+a.go:4:2
+
+Hint:
+  use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
+
+──────────────────
+Warn • use-inc-dec (27) [fixed]
+a.go:5:2
+
+Hint:
+  use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
+
+──────────────────
+Warn • use-inc-dec (27) [fixed]
+a.go:6:2
+
+Hint:
+  use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
+
+──────────────────
+done  3 issues found (3 warnings), 3 fixed
+-- fixed.txt --
+package a
+
+func F(n int) {
+	n++
+	n++
+	n++
+}

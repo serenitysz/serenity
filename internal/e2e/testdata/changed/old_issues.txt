@@ -1,0 +1,45 @@
+# An issue is old wherever its line goes: down in its file, or to another file.
+
+git init -qb main
+git add .
+git commit -qm one
+cp a.txt a.go
+git mv b.go c.go
+mkdir d
+git mv e.go d/e.go
+
+serenity check --since HEAD
+stderr '^done  no new issues in 3 changed files since HEAD$'
+!1 serenity check -f concise
+stdout '^a\.go:5:1: .*\nc\.go:3:1: .*\nd/e\.go:3:1: '
+
+cp again.txt a.go
+!1 serenity check --since HEAD -f concise
+cmp stdout want.txt
+
+-- a.go --
+package a
+
+func Old(a, b, c, d, e, f int) {}
+-- a.txt --
+package a
+
+var before int
+
+func Old(a, b, c, d, e, f int) {}
+-- again.txt --
+package a
+
+func Old(a, b, c, d, e, f int) {}
+
+func Again(a, b, c, d, e, f int) {}
+-- b.go --
+package a
+
+func B(a, b, c, d, e, f int) {}
+-- e.go --
+package a
+
+func E(a, b, c, d, e, f int) {}
+-- want.txt --
+a.go:5:1: warn max-params: function "Again" has 6 parameters; limit is 5

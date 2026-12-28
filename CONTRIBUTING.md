@@ -26,6 +26,10 @@ go test ./...
 go run .
 ```
 
+`internal/e2e` runs the real binary with the scripts in its `testdata`, one for each thing that a person can
+do. After a change that is meant to alter what a command prints, `go test ./internal/e2e -update` writes them
+again: read the difference.
+
 ## Code style
 
 - Follow standard Go formatting (`gofmt`)
@@ -40,7 +44,7 @@ go run .
   - fast (no unnecessary allocations)
   - well-scoped
 
-- The name says what the rule wants: `no-` forbids something, `use-` asks for it and `max-` limits it.
+- The name says what the rule wants: `no-` forbids something, `use-` asks for it, and `max-` and `min-` limit it.
 
 A new rule needs:
 

@@ -87,7 +87,7 @@ func TestReadmeTable(t *testing.T) {
 			t.Fatal(err)
 		}
 	} else if table != want {
-		t.Errorf("the table of rules of README.md is old: go test ./internal/rules -update writes it")
+		t.Error("the table of rules of README.md is old: go test ./internal/rules -update writes it")
 	}
 }
 

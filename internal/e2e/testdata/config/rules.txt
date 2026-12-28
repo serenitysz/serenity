@@ -1,0 +1,30 @@
+# A rule is set by its name: with a severity, a number when it has a limit, or an object with the rest.
+
+!1 serenity check -f concise
+cmp stdout want.txt
+
+-- serenity.json --
+{
+	"linter": {
+		"preset": "none",
+		"rules": {
+			"use-inc-dec": "error",
+			"max-params": 1,
+			"no-magic-numbers": { "severity": "info", "allow": [42] },
+			"no-bare-returns": "off"
+		}
+	}
+}
+-- a.go --
+package a
+
+func F(a, b int) (n int) {
+	n += 1
+	n = n*42 + 43
+
+	return
+}
+-- want.txt --
+a.go:3:1: warn max-params: function "F" has 2 parameters; limit is 1
+a.go:4:2: error use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "n" in function "F" [fixable]
+a.go:5:13: info no-magic-numbers: extract magic number "43" into a named constant in function "F"

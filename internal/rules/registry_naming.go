@@ -52,9 +52,13 @@ import apiclient "example.com/api/client"`,
 			{Key: "allow", Example: `["max", "min"]`, Summary: "Names that other things can have."},
 		},
 		Wrong: `
-func longest(words []string) (len int)`,
+func cut(text string, len int) string {
+	return text[:len]
+}`,
 		Right: `
-func longest(words []string) (length int)`,
+func cut(text string, length int) string {
+	return text[:length]
+}`,
 		Same: []string{
 			"revive redefines-builtin-id", "predeclared", "gocritic builtinShadow", "gocritic builtinShadowDecl",
 		},

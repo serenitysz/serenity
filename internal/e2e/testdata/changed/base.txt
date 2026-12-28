@@ -1,0 +1,23 @@
+# git.base is the branch that --changed compares with. --since comes first.
+
+git init -qb main
+git add .
+git commit -qm one
+git branch develop
+cp b.txt b.go
+git add .
+git commit -qm two
+
+!1 serenity check --changed
+stderr '^fail  1 new issue found since develop \(1 warning\)$'
+serenity check --since main
+stderr '^info  no changed Go files to check since main$'
+
+-- serenity.json --
+{ "git": { "base": "develop" } }
+-- a.go --
+package a
+-- b.txt --
+package a
+
+func B(a, b, c, d, e, f int) {}

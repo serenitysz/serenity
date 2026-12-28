@@ -7,6 +7,7 @@ import (
 	"go/token"
 
 	"github.com/serenitysz/serenity/internal/rules"
+	"github.com/serenitysz/serenity/internal/rules/imports"
 	"github.com/serenitysz/serenity/internal/rules/scope"
 )
 
@@ -38,8 +39,12 @@ func NoRedundantVarDeclarations(runner *rules.Runner, node ast.Node) {
 
 	text := string(bytes.TrimSpace(runner.Text(from, to)))
 
-	runner.ReportFixable(name.Pos(),
-		rules.Issue{ArgStr1: rules.PackContext2(name.Name, text), ArgInt1: part}, runner.Replace(from, to, ""))
+	fix := runner.Replace(from, to, "")
+	if part == 1 && !imports.CanDropIn(runner, spec.Type) {
+		fix = nil
+	}
+
+	runner.ReportFixable(name.Pos(), rules.Issue{ArgStr1: rules.PackContext2(name.Name, text), ArgInt1: part}, fix)
 }
 
 // isZero reports whether value is the zero one of a type. A 0 in an interface is not.

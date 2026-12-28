@@ -1,0 +1,7 @@
+package sample
+
+import "testing"
+
+func lastUse(t *testing.T) {
+	t.Errorf("got %d", 1) // want `use t.Errorf(...) instead of t.Error(fmt.Sprintf(...))`
+}

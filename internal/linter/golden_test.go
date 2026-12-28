@@ -109,7 +109,7 @@ func TestGoldenCoversEveryRule(t *testing.T) {
 
 // singleRuleConfigs returns, for each rule that .github/ci/corpus.json sets, a config with only
 // that rule on, under its name. The cache is off in all of them.
-func singleRuleConfigs(t *testing.T) map[string]*rules.Config {
+func singleRuleConfigs(t testing.TB) map[string]*rules.Config {
 	t.Helper()
 
 	cfg, err := config.Read("../../.github/ci/corpus.json")
@@ -311,7 +311,7 @@ func compareLines(t *testing.T, got, want []string) {
 }
 
 // readSources returns the text of the Go files in dir by file name.
-func readSources(t *testing.T, dir string) map[string]string {
+func readSources(t testing.TB, dir string) map[string]string {
 	t.Helper()
 
 	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
@@ -329,7 +329,7 @@ func readSources(t *testing.T, dir string) map[string]string {
 
 // readText reads a file, if it exists. A checkout on Windows may have CRLF line endings, which
 // count in the length of a line and which formatting removes.
-func readText(t *testing.T, path string) (string, bool) {
+func readText(t testing.TB, path string) (string, bool) {
 	t.Helper()
 
 	data, err := os.ReadFile(path)
@@ -344,7 +344,7 @@ func readText(t *testing.T, path string) (string, bool) {
 	return strings.ReplaceAll(string(data), "\r\n", "\n"), true
 }
 
-func subdirs(t *testing.T, root string) []string {
+func subdirs(t testing.TB, root string) []string {
 	t.Helper()
 
 	entries, err := os.ReadDir(root)

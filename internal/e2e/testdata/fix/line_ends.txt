@@ -1,0 +1,9 @@
+# The line ends of Windows stay.
+
+write a.go "package a\r\n\r\nfunc F(n int) {\r\n\tn += 1\r\n}\r\n"
+serenity check --write
+stderr '1 fixed'
+grep '\Apackage a\r\n\r\nfunc F\(n int\) \{\r\n\tn\+\+\r\n\}\r\n\z' a.go
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
