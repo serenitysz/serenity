@@ -6,78 +6,86 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"slices"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// cachedIssues are the issues that the cache has for a package, in output order.
-type cachedIssues struct {
-	issues []rules.Issue
-	// suppressed is how many issues comments suppress.
-	suppressed int
+// cachedPackage is what the cache has for a package. The next one uses its memory again.
+type cachedPackage struct {
+	inputs []packageInput
+	issues []rules.Issue // in output order
 }
 
-// openPackage returns a package to lint, or its issues when the cache has them and none is to be fixed.
-// They are in dst when they fit. files are those of the job that the run does not leave out.
-func (l *Linter) openPackage(
-	job *packageJob, files []string, first *firstIssues, dst []rules.Issue,
-) (p *pkg, hit *cachedIssues) {
-	p = newPackage(job, files)
-	p.first = first
+// openPackage returns a package to lint, or nil when the cache has its issues, which are in cached, and
+// none is to be fixed. files are those of the job that the run does not leave out.
+func (l *Linter) openPackage(job *packageJob, files []string, first *firstIssues, cached *cachedPackage) *pkg {
+	inputs, others, known := l.lookUp(job, files, cached)
+	fixes := known && l.mutating && slices.ContainsFunc(cached.issues, l.fixes)
 
-	onDisk := true
+	if known && !fixes && (l.changes == nil || len(cached.issues) == 0) {
+		first.addAll(cached.issues)
+
+		for i := range inputs {
+			readfile.Free(inputs[i].Src) // it was read only to compare it
+		}
+
+		return nil
+	}
+
+	p := newPackage(job, files)
+	p.first, p.inputs = first, inputs
+	cached.inputs = nil // they stay with the package
 
 	for _, f := range p.files {
 		f.src = l.changes.Text(f.path)
-		onDisk = onDisk && f.src == nil
-	}
-
-	// The cache is about the files on the disk.
-	if !onDisk || !l.Cache.enabledForRun() {
-		return p, nil
-	}
-
-	inputs, err := probePackageInputs(files)
-	if err != nil {
-		return p, nil // linting the file says why it cannot be read
-	}
-
-	p.inputs = inputs
-
-	issues, others, ok := l.Cache.load(job.path, inputs, dst)
-
-	// The issues can depend on files next to these, and what is staged can have other ones than the disk.
-	if !ok || others != nil && l.changes != nil && l.changes.Staged {
-		return p, nil
-	}
-
-	fixes := l.mutating && slices.ContainsFunc(issues, l.fixes)
-
-	if !fixes && (l.changes == nil || len(issues) == 0) {
-		first.addAll(issues)
-		return nil, &cachedIssues{issues: issues, suppressed: suppressedIn(inputs)}
 	}
 
 	switch {
+	case !known:
+		return p
 	case !fixes:
 		p.inputs = nil // the cache has the package already
 	case !sameText(inputs):
-		return p, nil
+		return p
 	}
 
 	// The fixes are for these issues, so the files are not linted to find them again. Those of a file
 	// without fixes stay as they are: no fix changes how a variable of another file is used.
 	p.known, p.others = true, others
 
-	for i, issues := range issuesByFile(files, issues) {
+	for i, issues := range issuesByFile(files, cached.issues) {
 		f := p.files[i]
 		f.issues, f.suppressed, f.depends = slices.Clone(issues), inputs[i].Suppressed, inputs[i].Depends
 	}
 
-	return p, nil
+	return p
+}
+
+// lookUp asks the cache for a package. inputs are its files as the cache knows them, nil when it does
+// not store it, and known is set when cached has the issues, which can depend on others.
+func (l *Linter) lookUp(
+	job *packageJob, files []string, cached *cachedPackage,
+) (inputs []packageInput, others *otherFiles, known bool) {
+	staged := func(path string) bool { return l.changes.Text(path) != nil }
+
+	// The cache is about the files on the disk.
+	if !l.Cache.enabledForRun() || l.changes != nil && slices.ContainsFunc(files, staged) {
+		return nil, nil, false
+	}
+
+	inputs, err := probePackageInputs(cached.inputs[:0], files)
+	if err != nil {
+		return nil, nil, false // linting the file says why it cannot be read
+	}
+
+	cached.inputs = inputs
+	cached.issues, others, known = l.Cache.load(job.path, job.entries, inputs, cached.issues[:0])
+
+	// The issues can depend on files next to these, and what is staged can have other ones than the disk.
+	return inputs, others, known && (others == nil || l.changes == nil || !l.changes.Staged)
 }
 
 // sameText reports whether the files still have the text that the cache has the issues for. It
@@ -161,8 +169,7 @@ func issuesByFile(paths []string, issues []rules.Issue) [][]rules.Issue {
 }
 
 // suppressedIn is how many issues comments suppress in the files.
-func suppressedIn(inputs []packageInput) int {
-	n := 0
+func suppressedIn(inputs []packageInput) (n int) {
 	for i := range inputs {
 		n += inputs[i].Suppressed
 	}
@@ -172,13 +179,12 @@ func suppressedIn(inputs []packageInput) int {
 
 // refresh updates an input to what the file has now that src was written to it.
 func (in *packageInput) refresh(src []byte) error {
-	info, err := os.Stat(in.Path)
+	stamp, err := readfile.Stat(in.Path)
 	if err != nil {
 		return exception.InternalError("could not refresh %q after applying fixes: %w", in.Path, err)
 	}
 
-	*in = packageProbeFromInfo(in.Path, info)
-	in.Src, in.Hash = src, sha256.Sum256(src)
+	*in = packageInput{Path: in.Path, Stamp: stamp, Src: src, Hash: sha256.Sum256(src)}
 
 	return nil
 }

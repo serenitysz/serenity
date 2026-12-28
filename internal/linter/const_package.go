@@ -109,7 +109,7 @@ func (l *Linter) settle(p *pkg) {
 			}
 		}
 
-		f.settle(found)
+		f.settle(found, true)
 		p.first.add(f.path, len(f.issues))
 	}
 }
@@ -123,16 +123,13 @@ func (l *Linter) usedOutside(p *pkg, names []string) (used []string) {
 
 	set := newWordSet(names)
 
-	paths := make([]string, len(p.files))
 	for i, f := range p.files {
-		paths[i] = f.path
-
 		if !l.read(p, i) && f.generated {
 			used = append(used, set.in(f.src)...)
 		}
 	}
 
-	p.others = readOtherFiles(l.changes, p.texts, paths)
+	p.others = l.readOtherFiles(p)
 	if p.others.incomplete {
 		return names
 	}

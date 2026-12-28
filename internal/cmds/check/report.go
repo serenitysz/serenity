@@ -1,7 +1,6 @@
 package check
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
@@ -256,117 +255,105 @@ func fixState(issue *rules.Issue) string {
 	}
 }
 
-// sourceFiles serves lines of the file being written. The linter hands over the files it
-// parsed, with their lines already found. Others, such as those of a package the cache had, are
-// read again: issues come sorted by path, so it keeps one of them at a time in a buffer it
-// reuses, and memory stays at the largest file.
+// sourceFiles serves the lines of the file being written. The linter hands over the files that it
+// linted. Others, such as those of a package that the cache had, are read, one at a time.
 //
-// Lines it returns are valid until the next call with another path, or another linted.
+// Issues come sorted, so it goes forward from the last line that it was asked for, and needs no index
+// of them. The texts are valid until it opens another file.
 type sourceFiles struct {
 	linted linter.Sources
 	path   string
-	data   []byte
-	starts []int // byte offset of each line start
-	ok     bool
-
-	// buf and index are the memory of data and starts for a file it reads.
-	buf   []byte
-	index []int
+	opened int    // how many files it opened
+	read   []byte // the file, when it is not a linted one
+	text   string
+	rest   string // text from line on
+	line   int
 }
 
-// use sets the files the linter parsed for the next issues.
+// use sets the files the linter parsed for the next issues. With the same ones it goes on where it is.
 func (s *sourceFiles) use(linted linter.Sources) {
-	*s = sourceFiles{linted: linted, buf: s.buf, index: s.index}
+	if len(linted) == len(s.linted) && unsafe.SliceData(linted) == unsafe.SliceData(s.linted) {
+		return
+	}
+
+	readfile.Free(s.read)
+	*s = sourceFiles{linted: linted, opened: s.opened}
 }
 
-func (s *sourceFiles) load(path string) bool {
-	if path == s.path {
-		return s.ok
+func (s *sourceFiles) open(path string) {
+	readfile.Free(s.read)
+	*s = sourceFiles{linted: s.linted, path: path, opened: s.opened + 1}
+
+	var data []byte
+
+	if src := s.linted.Find(path); src != nil {
+		data = src.Data
+	} else {
+		s.read, _ = readfile.File(path) // without it, the issues are shown alone
+		data = s.read
 	}
 
-	s.path, s.ok = path, false
-
-	src := s.linted.Find(path)
-	if src != nil && src.Lines != nil {
-		s.data, s.starts, s.ok = src.Data, src.Lines, true
-		return true
-	}
-
-	s.data, s.starts = nil, nil
-
-	switch {
-	case path == "":
-		return false
-	case src != nil:
-		s.data = src.Data
-	default:
-		data, err := readfile.Into(s.buf, path)
-		if err != nil {
-			return false
-		}
-
-		s.buf, s.data = data, data
-	}
-
-	s.starts = s.index[:0]
-
-	if len(s.data) > 0 {
-		s.starts = append(s.starts, 0)
-
-		for off := 0; ; {
-			i := bytes.IndexByte(s.data[off:], '\n')
-			if i < 0 {
-				break
-			}
-
-			off += i + 1
-			if off < len(s.data) {
-				s.starts = append(s.starts, off)
-			}
-		}
-	}
-
-	s.index, s.ok = s.starts, true
-
-	return true
+	s.text = unsafe.String(unsafe.SliceData(data), len(data))
 }
 
-// lineCount returns the number of lines of path, or 0 when it cannot be read.
-func (s *sourceFiles) lineCount(path string) int {
-	if !s.load(path) {
-		return 0
-	}
-
-	return len(s.starts)
-}
-
-// line returns a 1-based line without its line ending. The string aliases the file buffer.
-func (s *sourceFiles) line(path string, n int) (string, bool) {
-	if !s.load(path) || n < 1 || n > len(s.starts) {
-		return "", false
-	}
-
-	return s.lineAt(n), true
-}
-
-// lineAt returns line n of the loaded file; n must be within 1..len(s.starts).
-func (s *sourceFiles) lineAt(n int) string {
-	start := s.starts[n-1]
-	end := len(s.data)
-
-	if n < len(s.starts) {
-		end = s.starts[n] - 1
-	} else if end > start && s.data[end-1] == '\n' {
-		end--
-	}
-
-	if end > start && s.data[end-1] == '\r' {
-		end--
-	}
-
-	if end <= start {
+// from returns the text of the file from a line on, or "" when it has no such line or cannot be read.
+func (s *sourceFiles) from(path string, line int) string {
+	if line < 1 {
 		return ""
 	}
 
-	return unsafe.String(&s.data[start], end-start)
+	if path != s.path {
+		s.open(path)
+	}
+
+	if line < s.line || s.line == 0 {
+		s.rest, s.line = s.text, 1
+	}
+
+	for ; s.line < line && s.rest != ""; s.line++ {
+		end := strings.IndexByte(s.rest, '\n')
+		if end < 0 {
+			end = len(s.rest) - 1
+		}
+
+		s.rest = s.rest[end+1:]
+	}
+
+	return s.rest
+}
+
+// place is a line of a file that sourceFiles opened. A text kept from it is valid while sourceFiles says
+// that the line is at the same place, which is not so for a file that it opened again.
+type place struct{ opened, line int }
+
+func (s *sourceFiles) place(path string, line int) place {
+	if path != s.path {
+		s.open(path)
+	}
+
+	return place{s.opened, line}
+}
+
+// linesAround has a line of a file and those before and after it, from first to last.
+type linesAround struct {
+	first, last int
+	lines       [frameContextLines + 1 + frameContextLines]string
+}
+
+func (s *sourceFiles) linesAround(path string, line int) linesAround {
+	around := linesAround{first: max(1, line-frameContextLines)}
+	around.last = around.first - 1
+
+	for text := s.from(path, around.first); text != "" && around.last < line+frameContextLines; around.last++ {
+		around.lines[around.last+1-around.first], text = cutLine(text)
+	}
+
+	return around
+}
+
+// cutLine returns the first line of text, without its ending, and what comes after it.
+func cutLine(text string) (line, rest string) {
+	line, rest, _ = strings.Cut(text, "\n")
+
+	return strings.TrimSuffix(line, "\r"), rest
 }

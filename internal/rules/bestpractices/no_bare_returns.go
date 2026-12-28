@@ -22,7 +22,7 @@ func (n *NoBareReturnsRule) Targets() []ast.Node {
 }
 
 func (n *NoBareReturnsRule) Run(runner *rules.Runner, node ast.Node) {
-	if runner.CurrentFunc == nil || !runner.CurrentFunc.HasNamedResults || runner.Stopped() {
+	if !runner.CurrentFunc.HasNamedResults || runner.Stopped() {
 		return
 	}
 

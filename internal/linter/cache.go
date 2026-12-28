@@ -47,6 +47,9 @@ type cacheStore struct {
 	settledBefore int64
 
 	entries []cacheEntry // sorted by key; they alias the file's bytes
+	// found has whether this run looked up the package of each entry, which is still there then. It is
+	// not in the entries because the workers write it while others search them.
+	found []bool
 
 	mu    sync.Mutex
 	saved []cacheEntry // what this run adds or replaces
@@ -60,18 +63,13 @@ type cacheEntry struct {
 }
 
 type packageInput struct {
-	Path               string
-	Size               int64
-	ModTimeUnixNano    int64
-	ChangeTimeUnixNano int64
-	Device             uint64
-	Inode              uint64
-	FastPathSupported  bool
-	Src                []byte
-	Hash               [cacheHashSize]byte
-	Issues             int  // how many the cache holds for the file
-	Suppressed         int  // how many more its comments suppress
-	Depends            bool // on the rest of the package, for its issues
+	Path string
+	readfile.Stamp
+	Src        []byte
+	Hash       [cacheHashSize]byte
+	Issues     int  // how many the cache holds for the file
+	Suppressed int  // how many more its comments suppress
+	Depends    bool // on the rest of the package, for its issues
 }
 
 // errCacheDamaged is what reading an entry that is not whole gives.
@@ -180,10 +178,10 @@ func (c *cacheStore) open() {
 		return
 	}
 
-	c.entries, c.saved = nil, nil
+	c.entries, c.found, c.saved = nil, nil, nil
 
 	if build, entries, ok := readCacheIndex(c.path); ok && build == c.build {
-		c.entries = entries
+		c.entries, c.found = entries, make([]bool, len(entries))
 	}
 }
 
@@ -205,7 +203,7 @@ func (c *cacheStore) close() error {
 	saved := c.saved
 
 	// Both are sorted. A saved entry replaces the one with its key.
-	for _, entry := range c.entries {
+	for i, entry := range c.entries {
 		for len(saved) > 0 && saved[0].key < entry.key {
 			all, saved = append(all, saved[0]), saved[1:]
 		}
@@ -214,9 +212,13 @@ func (c *cacheStore) close() error {
 			continue
 		}
 
-		if _, err := os.Lstat(entry.key); err == nil {
-			all = append(all, entry)
+		if !c.found[i] {
+			if _, err := os.Lstat(entry.key); err != nil {
+				continue
+			}
 		}
+
+		all = append(all, entry)
 	}
 
 	return writeCacheIndex(c.path, c.build, append(all, saved...))
@@ -224,9 +226,9 @@ func (c *cacheStore) close() error {
 
 // load appends the stored issues of key to dst when its files are still the ones in inputs, which
 // get the number of issues that their comments suppress. others are the files that the issues also
-// depend on, nil when they do not.
+// depend on, nil when they do not. entries are those of the folder of the files, nil to read it.
 func (c *cacheStore) load(
-	key string, inputs []packageInput, dst []rules.Issue,
+	key string, entries []os.DirEntry, inputs []packageInput, dst []rules.Issue,
 ) (issues []rules.Issue, others *otherFiles, ok bool) {
 	i, found := slices.BinarySearchFunc(c.entries, key, func(e cacheEntry, key string) int {
 		return strings.Compare(e.key, key)
@@ -235,6 +237,7 @@ func (c *cacheStore) load(
 		return dst, nil, false
 	}
 
+	c.found[i] = true
 	dec := cacheDecoder{data: c.entries[i].body}
 
 	if dec.takeUvarint() != uint64(len(inputs)) {
@@ -248,7 +251,7 @@ func (c *cacheStore) load(
 		}
 	}
 
-	if others, ok = dec.takeOthers(inputs); !ok {
+	if others, ok = dec.takeOthers(entries, inputs); !ok {
 		return dst, nil, false
 	}
 
@@ -343,46 +346,20 @@ func (c *cacheStore) put(key string, body []byte) {
 	c.saved = append(c.saved, cacheEntry{key: key, body: body})
 }
 
-func probePackageInputs(paths []string) ([]packageInput, error) {
-	inputs := make([]packageInput, len(paths))
+// probePackageInputs appends the files at paths to dst, without their texts.
+func probePackageInputs(dst []packageInput, paths []string) ([]packageInput, error) {
+	dst = slices.Grow(dst, len(paths))
 
-	for i, path := range paths {
-		info, err := os.Stat(path)
+	for _, path := range paths {
+		stamp, err := readfile.Stat(path)
 		if err != nil {
 			return nil, err
 		}
 
-		inputs[i] = packageProbeFromInfo(path, info)
+		dst = append(dst, packageInput{Path: path, Stamp: stamp})
 	}
 
-	return inputs, nil
-}
-
-func packageProbeFromInfo(path string, info os.FileInfo) packageInput {
-	stamp := readFileStamp(info)
-
-	return packageInput{
-		Path:               path,
-		Size:               info.Size(),
-		ModTimeUnixNano:    info.ModTime().UnixNano(),
-		ChangeTimeUnixNano: stamp.ChangeTimeUnixNano,
-		Device:             stamp.Device,
-		Inode:              stamp.Inode,
-		FastPathSupported:  stamp.FastPathSupported,
-	}
-}
-
-func loadPackageInputs(paths []string) ([]packageInput, error) {
-	inputs, err := probePackageInputs(paths)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := loadPackageSources(inputs); err != nil {
-		return nil, err
-	}
-
-	return inputs, nil
+	return dst, nil
 }
 
 func loadPackageSources(inputs []packageInput) error {
@@ -400,7 +377,7 @@ func loadSourceIntoInput(input *packageInput) error {
 		return nil
 	}
 
-	src, err := readfile.Into(nil, input.Path)
+	src, err := readfile.File(input.Path)
 	if err != nil {
 		return err // @serenity-ignore no-unwrapped-errors: the error names the file; callers add the kind
 	}
@@ -411,17 +388,9 @@ func loadSourceIntoInput(input *packageInput) error {
 	return nil
 }
 
-// settled reports whether the stamps of input will tell any later change to it.
+// settled reports whether the stamp of input will tell any later change to it.
 func (c *cacheStore) settled(input *packageInput) bool {
-	return input.FastPathSupported && input.ChangeTimeUnixNano < c.settledBefore
-}
-
-func matchesFastPath(input, cached *packageInput) bool {
-	return input.Size == cached.Size &&
-		input.ModTimeUnixNano == cached.ModTimeUnixNano &&
-		input.ChangeTimeUnixNano == cached.ChangeTimeUnixNano &&
-		input.Device == cached.Device &&
-		input.Inode == cached.Inode
+	return readfile.HasChangeTime && input.ChangeTime < c.settledBefore
 }
 
 // encodeInputs starts an entry: the files, and the other files, if the issues depend on them. It
@@ -444,7 +413,7 @@ func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {
 
 	for i := range inputs {
 		input := &inputs[i]
-		changed := input.ChangeTimeUnixNano
+		changed := input.ChangeTime
 
 		// No file has this stamp, so the next run reads the file.
 		if !c.settled(input) {
@@ -453,7 +422,7 @@ func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {
 
 		buf = appendString(buf, filepath.Base(input.Path))
 		buf = binary.AppendVarint(buf, input.Size)
-		buf = binary.AppendVarint(buf, input.ModTimeUnixNano)
+		buf = binary.AppendVarint(buf, input.ModTime)
 		buf = binary.AppendVarint(buf, changed)
 		buf = binary.AppendUvarint(buf, input.Device)
 		buf = binary.AppendUvarint(buf, input.Inode)
@@ -467,18 +436,22 @@ func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {
 }
 
 // takeOthers reads the files next to inputs that the entry depends on, and reports whether the
-// directory still has exactly those, unchanged. Few entries have any.
-func (d *cacheDecoder) takeOthers(inputs []packageInput) (*otherFiles, bool) {
+// directory, whose entries are nil until something reads it, still has exactly those, unchanged. Few
+// packages have any.
+func (d *cacheDecoder) takeOthers(entries []os.DirEntry, inputs []packageInput) (*otherFiles, bool) {
 	if d.takeByte() == 0 {
 		return nil, d.err == nil
 	}
 
-	paths := make([]string, len(inputs))
-	for i := range inputs {
-		paths[i] = inputs[i].Path
-	}
+	in := folder{filepath.Dir(inputs[0].Path), entries}
 
-	others, err := probeOtherFiles(nil, nil, paths)
+	others, err := probeOtherFiles(nil, nil, in, func(name string) bool {
+		_, found := slices.BinarySearchFunc(inputs, name, func(input packageInput, name string) int {
+			return strings.Compare(filepath.Base(input.Path), name)
+		})
+
+		return found
+	})
 	if err != nil || d.takeUvarint() != uint64(len(others)) {
 		return nil, false
 	}
@@ -494,19 +467,20 @@ func (d *cacheDecoder) takeOthers(inputs []packageInput) (*otherFiles, bool) {
 }
 
 // takeInput reads what appendInputs writes for one file. Its Path is only the base name.
-func (d *cacheDecoder) takeInput() packageInput {
-	return packageInput{
-		Path:               d.takeString(),
-		Size:               d.takeVarint(),
-		ModTimeUnixNano:    d.takeVarint(),
-		ChangeTimeUnixNano: d.takeVarint(),
-		Device:             d.takeUvarint(),
-		Inode:              d.takeUvarint(),
-		Hash:               d.takeHash(),
-		Issues:             int(d.takeUvarint()),
-		Suppressed:         int(d.takeUvarint()),
-		Depends:            d.takeByte() != 0,
+func (d *cacheDecoder) takeInput() (input packageInput) {
+	input.Path = d.takeString()
+	input.Stamp = readfile.Stamp{
+		Size:       d.takeVarint(),
+		ModTime:    d.takeVarint(),
+		ChangeTime: d.takeVarint(),
+		Device:     d.takeUvarint(),
+		Inode:      d.takeUvarint(),
 	}
+	copy(input.Hash[:], d.take(cacheHashSize))
+	input.Issues, input.Suppressed = int(d.takeUvarint()), int(d.takeUvarint())
+	input.Depends = d.takeByte() != 0
+
+	return input
 }
 
 // checkCachedInput reports whether cached still describes input, and takes its hash and issue
@@ -519,7 +493,7 @@ func checkCachedInput(input, cached *packageInput) bool {
 
 	input.Issues, input.Suppressed, input.Depends = cached.Issues, cached.Suppressed, cached.Depends
 
-	if input.FastPathSupported && matchesFastPath(input, cached) {
+	if readfile.HasChangeTime && input.Stamp == cached.Stamp {
 		input.Hash = cached.Hash
 		return true
 	}
@@ -565,158 +539,56 @@ func appendString(dst []byte, value string) []byte {
 	return append(dst, value...)
 }
 
-func (d *cacheDecoder) takeUvarint() uint64 {
-	if d.err != nil {
-		return 0
+// take returns the next n bytes, or nil when there are not that many.
+func (d *cacheDecoder) take(n uint64) []byte {
+	if d.err != nil || n > uint64(len(d.data)-d.off) {
+		d.err = errCacheDamaged
+		return nil
 	}
 
-	// Most values (columns, rule ids, small counts) fit in the first byte.
-	if d.off < len(d.data) && d.data[d.off] < varintContinuation {
-		v := uint64(d.data[d.off])
-		d.off++
+	start := d.off
+	d.off += int(n)
 
-		return v
-	}
-
-	v, err := d.readUvarint()
-	if err != nil {
-		d.err = err
-	}
-
-	return v
-}
-
-func (d *cacheDecoder) takeVarint() int64 {
-	if d.err != nil {
-		return 0
-	}
-
-	v, err := d.readVarint()
-	if err != nil {
-		d.err = err
-	}
-
-	return v
-}
-
-func (d *cacheDecoder) takeString() string {
-	if d.err != nil {
-		return ""
-	}
-
-	v, err := d.readString()
-	if err != nil {
-		d.err = err
-	}
-
-	return v
+	return d.data[start:d.off]
 }
 
 func (d *cacheDecoder) takeByte() byte {
-	if d.err != nil {
-		return 0
+	if data := d.take(1); data != nil {
+		return data[0]
 	}
 
-	v, err := d.readByte()
-	if err != nil {
-		d.err = err
-	}
-
-	return v
+	return 0
 }
 
-func (d *cacheDecoder) takeHash() [cacheHashSize]byte {
-	if d.err != nil {
-		return [cacheHashSize]byte{}
-	}
+// takeString returns a string that aliases the data.
+func (d *cacheDecoder) takeString() string {
+	data := d.take(d.takeUvarint())
 
-	v, err := d.readHash()
-	if err != nil {
-		d.err = err
-	}
-
-	return v
+	return unsafe.String(unsafe.SliceData(data), len(data))
 }
 
-func (d *cacheDecoder) readUvarint() (uint64, error) {
-	if d.off >= len(d.data) {
-		return 0, errCacheDamaged
+func (d *cacheDecoder) takeUvarint() uint64 {
+	// Most values (columns, rule ids, small counts) fit in the first byte.
+	if d.err == nil && d.off < len(d.data) && d.data[d.off] < varintContinuation {
+		d.off++
+		return uint64(d.data[d.off-1])
 	}
 
 	value, n := binary.Uvarint(d.data[d.off:])
-	if n <= 0 {
-		return 0, errCacheDamaged
+	if n <= 0 || d.err != nil {
+		d.err = errCacheDamaged
+		return 0
 	}
 
 	d.off += n
 
-	return value, nil
+	return value
 }
 
-func (d *cacheDecoder) readVarint() (int64, error) {
-	if d.off >= len(d.data) {
-		return 0, errCacheDamaged
-	}
+// takeVarint undoes the zigzag encoding of binary.AppendVarint, which keeps small numbers short
+// whatever their sign.
+func (d *cacheDecoder) takeVarint() int64 {
+	value := d.takeUvarint()
 
-	value, n := binary.Varint(d.data[d.off:])
-	if n <= 0 {
-		return 0, errCacheDamaged
-	}
-
-	d.off += n
-
-	return value, nil
-}
-
-func (d *cacheDecoder) readString() (string, error) {
-	length, err := d.readUvarint()
-	if err != nil {
-		return "", err
-	}
-
-	bytes, err := d.readBytes(int(length))
-	if err != nil {
-		return "", err
-	}
-
-	if len(bytes) == 0 {
-		return "", nil
-	}
-
-	return unsafe.String(unsafe.SliceData(bytes), len(bytes)), nil
-}
-
-func (d *cacheDecoder) readBytes(length int) ([]byte, error) {
-	if length < 0 || length > len(d.data)-d.off {
-		return nil, errCacheDamaged
-	}
-
-	bytes := d.data[d.off : d.off+length]
-	d.off += length
-
-	return bytes, nil
-}
-
-func (d *cacheDecoder) readByte() (byte, error) {
-	if d.off >= len(d.data) {
-		return 0, errCacheDamaged
-	}
-
-	value := d.data[d.off]
-	d.off++
-
-	return value, nil
-}
-
-func (d *cacheDecoder) readHash() ([cacheHashSize]byte, error) {
-	var hash [cacheHashSize]byte
-
-	bytes, err := d.readBytes(cacheHashSize)
-	if err != nil {
-		return hash, err
-	}
-
-	copy(hash[:], bytes)
-
-	return hash, nil
+	return int64(value>>1) ^ -int64(value&1)
 }

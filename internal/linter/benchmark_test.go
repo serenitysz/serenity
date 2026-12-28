@@ -293,7 +293,7 @@ func BenchmarkCacheMatrix(b *testing.B) {
 
 		for b.Loop() {
 			var ok bool
-			if issues, _, ok = fixture.store.load(fixture.key, clonePackageInputs(fixture.probedInputs), issues[:0]); !ok {
+			if issues, _, ok = fixture.store.load(fixture.key, nil, clonePackageInputs(fixture.probedInputs), issues[:0]); !ok {
 				b.Fatal("expected cache hit")
 			}
 		}
@@ -487,9 +487,9 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 	l := New(cfg, Options{})
 	l.Workers = 1
 
-	loadedInputs, err := loadPackageInputs(corpus.packageFiles[0])
+	loadedInputs, err := loadInputs(corpus.packageFiles[0])
 	if err != nil {
-		b.Fatalf("loadPackageInputs failed: %v", err)
+		b.Fatalf("loadInputs failed: %v", err)
 	}
 
 	srcs := make([][]byte, len(loadedInputs))
@@ -511,7 +511,7 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 
 	l.Cache.open()
 
-	probedInputs, err := probePackageInputs(corpus.packageFiles[0])
+	probedInputs, err := probePackageInputs(nil, corpus.packageFiles[0])
 	if err != nil {
 		b.Fatalf("probePackageInputs failed: %v", err)
 	}

@@ -7,7 +7,7 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// nestingHint is how deep a file's syntax tree usually nests.
+// nestingHint is how deep the syntax tree of nearly every file nests.
 const nestingHint = 64
 
 // walker runs the active rules on the nodes of one file, parents before children, in the
@@ -32,7 +32,7 @@ func (l *Linter) runFile(runner *rules.Runner, file *ast.File, active *ActiveRul
 		return
 	}
 
-	w := walker{runner: runner, active: active, stack: make([]ast.Node, 0, nestingHint)}
+	w := walker{runner: runner, active: active, stack: runner.Stack}
 
 	w.enter(file, active.File)
 
@@ -80,7 +80,7 @@ func (w *walker) decl(decl ast.Decl) {
 func (w *walker) funcDecl(n *ast.FuncDecl) {
 	r := w.runner
 	fn, depth := r.CurrentFunc, r.LoopDepth
-	r.CurrentFunc, r.LoopDepth = functionContextForDecl(n), 0
+	r.CurrentFunc, r.LoopDepth = functionContext(n.Name.Name, n.Type), 0
 
 	w.enter(n, w.active.FuncDecl)
 	w.fields(n.Recv)
@@ -94,7 +94,7 @@ func (w *walker) funcDecl(n *ast.FuncDecl) {
 func (w *walker) funcLit(n *ast.FuncLit) {
 	r := w.runner
 	fn, depth := r.CurrentFunc, r.LoopDepth
-	r.CurrentFunc, r.LoopDepth = functionContextForLit(n), 0
+	r.CurrentFunc, r.LoopDepth = functionContext("anonymous", n.Type), 0
 
 	w.enter(n, w.active.FuncLit)
 	w.funcType(n.Type)

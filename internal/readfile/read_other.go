@@ -2,9 +2,28 @@
 
 package readfile
 
-import "os"
+import (
+	"bytes"
+	"os"
+)
 
-// Into reads the file at path. It does not use buf here.
-func Into(_ []byte, path string) ([]byte, error) {
-	return os.ReadFile(path)
+// File returns the text of the file at path.
+func File(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+
+	// It wants room to spare to find the end of the file.
+	text := bytes.NewBuffer(buffer(int(info.Size()) + bytes.MinRead))
+	_, err = text.ReadFrom(file)
+
+	return text.Bytes(), err
 }

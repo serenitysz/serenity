@@ -8,25 +8,20 @@ import (
 const messageContextSeparator = "\x1f"
 
 func CurrentFunctionName(runner *Runner) string {
-	if runner == nil || runner.CurrentFunc == nil {
+	if runner == nil {
 		return ""
 	}
 
-	name := runner.CurrentFunc.Name
-	if name == "" {
-		return ""
+	if name := runner.CurrentFunc.Name; name != "anonymous" {
+		return name
 	}
 
-	if name == "anonymous" {
-		return "anonymous function"
-	}
-
-	return name
+	return "anonymous function"
 }
 
 func PackContext2(first, second string) string {
-	if first == "" && second == "" {
-		return ""
+	if second == "" {
+		return first // SplitContext2 reads it the same, and the text is there already
 	}
 
 	return first + messageContextSeparator + second

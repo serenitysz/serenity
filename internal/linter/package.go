@@ -68,7 +68,6 @@ type file struct {
 	linted  bool
 	// depends is set when a rule looked at the rest of the package for its issues.
 	depends      bool
-	lines        []int // the offset of the start of each line
 	suppressions *rules.Suppressions
 	fixesNothing bool // no fix is offered: it is a generated file
 
@@ -88,6 +87,7 @@ type span32 struct{ start, end uint32 }
 // newPackage returns the package of the files at paths, which are all or some of those of job.
 func newPackage(job *packageJob, paths []string) *pkg {
 	p := &pkg{job: job, files: make([]*file, len(paths))}
+	files := make([]file, len(paths))
 	index := 0
 
 	for i, path := range paths {
@@ -95,7 +95,8 @@ func newPackage(job *packageJob, paths []string) *pkg {
 			index++
 		}
 
-		p.files[i] = &file{path: path, index: index}
+		files[i].path, files[i].index = path, index
+		p.files[i] = &files[i]
 	}
 
 	p.left.Store(int64(len(paths)))
@@ -114,7 +115,7 @@ func (l *Linter) read(p *pkg, i int) bool {
 			f.err = loadSourceIntoInput(&p.inputs[i])
 			f.src = p.inputs[i].Src
 		default:
-			f.src, f.err = readfile.Into(nil, f.path)
+			f.src, f.err = readfile.File(f.path)
 		}
 
 		f.generated = f.err == nil && !l.lintGenerated && isGenerated(f.src)

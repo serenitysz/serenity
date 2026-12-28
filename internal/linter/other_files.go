@@ -2,6 +2,7 @@ package linter
 
 import (
 	"go/ast"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -19,10 +20,23 @@ type otherFiles struct {
 	incomplete bool
 }
 
-// readOtherFiles reads the files in the directory of paths that are not in it, as set has them. Those of
-// texts have these instead, or are not there.
-func readOtherFiles(set *changes.Set, texts map[string][]byte, paths []string) *otherFiles {
-	others, err := probeOtherFiles(set, texts, paths)
+// folder is a directory with what it has, which is nil when nobody read it yet.
+type folder struct {
+	path    string
+	entries []os.DirEntry
+}
+
+// readOtherFiles reads the files in the folder of p that are not in it.
+func (l *Linter) readOtherFiles(p *pkg) *otherFiles {
+	in := folder{filepath.Dir(p.files[0].path), p.job.entries}
+
+	others, err := probeOtherFiles(l.changes, p.texts, in, func(name string) bool {
+		_, found := slices.BinarySearchFunc(p.files, name, func(f *file, name string) int {
+			return strings.Compare(filepath.Base(f.path), name)
+		})
+
+		return found
+	})
 	if err != nil || loadPackageSources(others) != nil {
 		return &otherFiles{incomplete: true}
 	}
@@ -30,23 +44,19 @@ func readOtherFiles(set *changes.Set, texts map[string][]byte, paths []string) *
 	return &otherFiles{inputs: others}
 }
 
-// probeOtherFiles is readOtherFiles without the sources of what is on the disk, which comes last and in
-// order of name.
-func probeOtherFiles(set *changes.Set, texts map[string][]byte, paths []string) ([]packageInput, error) {
-	if len(paths) == 0 {
-		return nil, nil
-	}
+// probeOtherFiles returns the files of a folder that are not linted, as set has them, without the text
+// of those on the disk, which come last and in order of name. Those of texts have these instead, or are
+// not there.
+func probeOtherFiles(
+	set *changes.Set, texts map[string][]byte, in folder, linted func(name string) bool,
+) ([]packageInput, error) {
+	if in.entries == nil {
+		entries, err := set.ReadDir(in.path)
+		if err != nil {
+			return nil, err
+		}
 
-	dir := filepath.Dir(paths[0])
-
-	entries, err := set.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-
-	linted := make(map[string]struct{}, len(paths))
-	for _, path := range paths {
-		linted[filepath.Base(path)] = struct{}{}
+		in.entries = entries
 	}
 
 	var (
@@ -55,31 +65,30 @@ func probeOtherFiles(set *changes.Set, texts map[string][]byte, paths []string) 
 	)
 
 	for path, text := range texts {
-		name := filepath.Base(path)
-		if _, ok := linted[name]; !ok && text != nil && !ignoredByGo(name) {
+		if name := filepath.Base(path); text != nil && !ignoredByGo(name) && !linted(name) {
 			read = append(read, packageInput{Path: path, Src: text})
 		}
-
-		linted[name] = struct{}{} // what it has now does not count
 	}
 
-	for _, entry := range entries {
+	for _, entry := range in.entries {
 		name := entry.Name()
-		if _, ok := linted[name]; ok || entry.IsDir() || ignoredByGo(name) {
+		if entry.IsDir() || ignoredByGo(name) || !strings.HasSuffix(name, ".go") && !isAssembly(name) || linted(name) {
 			continue
 		}
 
-		path := filepath.Join(dir, name)
+		path := filepath.Join(in.path, name)
+		if _, had := texts[path]; had {
+			continue // what it has now does not count
+		}
+
 		if text := set.Text(path); text != nil {
 			read = append(read, packageInput{Path: path, Src: text})
-		} else if strings.HasSuffix(name, ".go") || isAssembly(name) {
+		} else {
 			others = append(others, path)
 		}
 	}
 
-	inputs, err := probePackageInputs(others)
-
-	return append(read, inputs...), err
+	return probePackageInputs(read, others)
 }
 
 func isAssembly(name string) bool { return strings.HasSuffix(name, ".s") }

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/cmds/migrate"
+	"github.com/serenitysz/serenity/internal/gcpolicy"
 	"github.com/spf13/cobra"
 )
 
@@ -40,6 +41,8 @@ the comments change.`,
 
 			opts.Verbose, _ = cmd.Flags().GetBool("verbose")
 			opts.Again = strings.Join(append([]string{"serenity"}, os.Args[1:]...), " ")
+
+			gcpolicy.Tune()
 
 			return migrate.Run(os.Stdout, os.Stderr, opts)
 		},

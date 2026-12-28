@@ -363,8 +363,10 @@ func (d *jsonDiagnostics) sourceField(n int) []byte {
 	if n != d.line {
 		d.line, d.source = n, d.source[:0]
 
-		if line, ok := d.sources.line(d.path, n); ok && len(line) <= maxSourceBytes {
-			d.source = appendJSONString(append(d.source, `,"source":`...), line)
+		if text := d.sources.from(d.path, n); text != "" {
+			if line, _ := cutLine(text); len(line) <= maxSourceBytes {
+				d.source = appendJSONString(append(d.source, `,"source":`...), line)
+			}
 		}
 	}
 
@@ -747,12 +749,10 @@ func sarifLevel(s rules.Severity) string {
 // utf16Columns converts 1-based byte columns to 1-based UTF-16 columns. Issues arrive
 // sorted, so it remembers whether the last line was ASCII, where both columns match.
 type utf16Columns struct {
-	sources   *sourceFiles
-	path      string
-	line      int
-	text      string
-	ascii     bool
-	available bool
+	sources *sourceFiles
+	place   place  // of the last issue
+	text    string // its line
+	ascii   bool   // or the line cannot be read
 }
 
 func (c *utf16Columns) convert(path string, line, col int) int {
@@ -760,13 +760,13 @@ func (c *utf16Columns) convert(path string, line, col int) int {
 		return col
 	}
 
-	if path != c.path || line != c.line {
-		c.path, c.line = path, line
-		c.text, c.available = c.sources.line(path, line)
-		c.ascii = c.available && isASCII(c.text)
+	if at := c.sources.place(path, line); at != c.place {
+		c.place = at
+		c.text, _ = cutLine(c.sources.from(path, line))
+		c.ascii = isASCII(c.text)
 	}
 
-	if !c.available || c.ascii {
+	if c.ascii {
 		return col
 	}
 

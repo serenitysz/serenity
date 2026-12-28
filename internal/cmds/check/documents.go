@@ -24,8 +24,11 @@ type format struct {
 	separated bool
 }
 
-// bytesPerIssue is what an issue takes in most formats.
-const bytesPerIssue = 384
+// bytesPerIssue is what an issue takes in most formats: from 120 in concise to 750 in pretty with links.
+const bytesPerIssue = 256
+
+// sizeMargin: a new chunk has room for one part in as many more than its issues should take.
+const sizeMargin = 8
 
 type issueAppender func(c *chunk, issue *rules.Issue)
 
@@ -88,8 +91,11 @@ func newFormat(rep *report, o *output) format {
 func (d *documents) newRenderer() linter.Renderer {
 	src := new(sourceFiles)
 	appenders := make([]issueAppender, len(d.docs))
+	size := make([]int, len(d.docs)) // of the issues so far in each format, which tells what the next take
+	seen := 1
+
 	for i, doc := range d.docs {
-		appenders[i] = doc.issues(src)
+		appenders[i], size[i] = doc.issues(src), bytesPerIssue
 	}
 
 	return func(issues []rules.Issue, sources linter.Sources) func() error {
@@ -102,7 +108,7 @@ func (d *documents) newRenderer() linter.Renderer {
 		for i, appendIssue := range appenders {
 			c, ok := pool.Get().(*chunk)
 			if !ok {
-				c = &chunk{buf: make([]byte, 0, len(issues)*bytesPerIssue)}
+				c = &chunk{buf: make([]byte, 0, len(issues)*size[i]/seen*sizeMargin/(sizeMargin-1))}
 			}
 
 			c.buf, c.ruleRefs = c.buf[:0], c.ruleRefs[:0]
@@ -112,7 +118,10 @@ func (d *documents) newRenderer() linter.Renderer {
 			}
 
 			rendered[i] = c
+			size[i] += len(c.buf)
 		}
+
+		seen += len(issues)
 
 		return func() error {
 			d.report.add(found)

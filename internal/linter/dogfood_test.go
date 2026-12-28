@@ -380,7 +380,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 		}
 	}
 
-	inputs, err := loadPackageInputs([]string{path})
+	inputs, err := loadInputs([]string{path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 	}
 	inputs[0].Suppressed = 3
 	store := &cacheStore{enabled: true, path: filepath.Join(t.TempDir(), "index"), build: "build"}
-	store.save("key", inputs, [][]rules.Issue{issues}, readOtherFiles(nil, nil, []string{path}))
+	store.save("key", inputs, [][]rules.Issue{issues}, new(Linter).readOtherFiles(packageOf([]string{path}, [][]byte{nil})))
 
 	if err := store.close(); err != nil {
 		t.Fatal(err)
@@ -403,7 +403,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 		store.open()
 		probed := slices.Clone(inputs)
 		probed[0].Issues, probed[0].Suppressed = 0, 0
-		got, others, ok := store.load("key", probed, nil)
+		got, others, ok := store.load("key", nil, probed, nil)
 
 		return got, ok && suppressedIn(probed) == 3 && others != nil
 	}

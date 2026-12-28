@@ -47,12 +47,12 @@ func (r *UseExportedNamePatternRule) Run(runner *rules.Runner, node ast.Node) {
 		r.check(runner, "function", n.Name)
 
 	case *ast.TypeSpec:
-		if runner.CurrentFunc == nil {
+		if runner.CurrentFunc.Name == "" {
 			r.check(runner, "type", n.Name)
 		}
 
 	case *ast.ValueSpec:
-		if runner.CurrentFunc != nil {
+		if runner.CurrentFunc.Name != "" {
 			return
 		}
 
@@ -66,7 +66,7 @@ func (r *UseExportedNamePatternRule) Run(runner *rules.Runner, node ast.Node) {
 		}
 
 	case *ast.Field:
-		if runner.CurrentFunc != nil || len(n.Names) == 0 {
+		if runner.CurrentFunc.Name != "" || len(n.Names) == 0 {
 			return
 		}
 

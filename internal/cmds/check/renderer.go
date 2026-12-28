@@ -32,6 +32,8 @@ const ellipsis = "…"
 // costs no allocation beyond the buffer's growth.
 type issueRenderer struct {
 	sources *sourceFiles
+	place   place       // of the last issue
+	around  linesAround // the lines around it
 	paths   relPaths
 	links   links
 	msg     []byte
@@ -142,18 +144,18 @@ func (r *issueRenderer) appendIssue(buf []byte, issue *rules.Issue, msg string) 
 }
 
 func (r *issueRenderer) appendFrame(buf []byte, issue *rules.Issue, sevColor string) []byte {
-	lineCount := r.sources.lineCount(issue.Path)
 	lineNo := int(issue.Line)
+	if at := r.sources.place(issue.Path, lineNo); at != r.place {
+		r.place, r.around = at, r.sources.linesAround(issue.Path, lineNo)
+	}
 
-	if lineNo < 1 || lineNo > lineCount {
+	around := &r.around
+	if lineNo < 1 || lineNo > around.last {
 		return buf
 	}
 
-	startLine := max(1, lineNo-frameContextLines)
-	endLine := min(lineCount, lineNo+frameContextLines)
-	gutterWidth := decimalWidth(endLine)
-
-	targetRaw := strings.TrimRight(r.sources.lineAt(lineNo), "\r")
+	gutterWidth := decimalWidth(around.last)
+	targetRaw := strings.TrimRight(around.lines[lineNo-around.first], "\r")
 	hlStart, hlEnd := issueSpan(issue)
 	if hlEnd <= hlStart {
 		hlEnd = hlStart + 1
@@ -165,8 +167,8 @@ func (r *issueRenderer) appendFrame(buf []byte, issue *rules.Issue, sevColor str
 	endColumn := displayColumn(target.text, hlEnd-target.offset)
 	window := cropWindow(target, startColumn, max(1, endColumn-startColumn))
 
-	for current := startLine; current <= endLine; current++ {
-		piece := cut.apply(strings.TrimRight(r.sources.lineAt(current), "\r"))
+	for current := around.first; current <= around.last; current++ {
+		piece := cut.apply(strings.TrimRight(around.lines[current-around.first], "\r"))
 
 		marker := " "
 		markerColor := render.Gray

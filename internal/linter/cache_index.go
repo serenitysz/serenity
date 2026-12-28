@@ -100,7 +100,7 @@ func (k *indexKeys) done() bool {
 // readCacheIndex reads the index at path. The entries alias the bytes of the file. ok is false
 // when it is missing, damaged or in the format of another version.
 func readCacheIndex(path string) (build string, entries []cacheEntry, ok bool) {
-	data, err := readfile.Into(nil, path)
+	data, err := readfile.File(path)
 	if err != nil {
 		return "", nil, false
 	}
