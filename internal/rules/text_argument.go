@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // TextArgument is a text that a function gets: one of its arguments, or a field of one.
@@ -17,7 +18,9 @@ type TextArgument struct {
 
 const goName = `([\pL_][\pL\pN_]*)`
 
-var textArgument = regexp.MustCompile(`^(?:` + goName + `\.)?` + goName + `(?:\[(\d{1,2})\](?:\.` + goName + `)?)?$`)
+var textArgument = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^(?:` + goName + `\.)?` + goName + `(?:\[(\d{1,2})\](?:\.` + goName + `)?)?$`)
+})
 
 // The parts that it finds.
 const (
@@ -32,7 +35,7 @@ func ParseTextArguments(in string) (all []TextArgument, err error) {
 	for one := range strings.SplitSeq(in, ",") {
 		one = strings.TrimSpace(one)
 
-		part := textArgument.FindStringSubmatch(one)
+		part := textArgument().FindStringSubmatch(one)
 		if part == nil {
 			return nil, fmt.Errorf("%q is not a function: write fmt.Errorf, slog.Log[2] for its third argument, "+
 				"or mail.Send[0].Subject for a field of one", one)
