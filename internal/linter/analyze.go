@@ -64,6 +64,8 @@ func (l *Linter) lintTree(p *pkg, i int, parsed parsedFile) {
 		File:         tree,
 		Src:          f.src,
 		Declaring:    l.declaring(p, i, tree),
+		Defers:       l.defers(p, i),
+		Locks:        l.locks(p, i),
 		Headers:      l.headersFor(p, i),
 		GoMinor:      l.goFor(p),
 		Fset:         fset,

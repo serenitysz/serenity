@@ -139,6 +139,101 @@ func TestDeclaringAgreesWithTheParser(t *testing.T) {
 	}
 }
 
+// The text tells which types may have a lock in them. It can name too many, and the parser says no then.
+func TestLockTypes(t *testing.T) {
+	t.Parallel()
+
+	const src = `package p
+
+import "sync"
+
+type plain struct {
+	name string
+	mu   sync.Mutex
+}
+
+type without struct {
+	name string
+}
+
+type oneLine struct{ sync.Mutex }
+
+type generic[K comparable, V any] struct {
+	hits atomic.Int64
+}
+
+type (
+	inGroup struct {
+		once *sync.Once
+	}
+	next struct{} // up to the next line with only a brace, it seems to have what comes after it
+)
+
+type Größe struct {
+	wg sync.WaitGroup
+}
+
+func f() struct{ n int } { return struct{ n int }{} }
+`
+
+	if got, want := lockTypes([]byte(src)), []string{"plain", "oneLine", "generic", "inGroup", "next", "Größe"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+
+	for _, src := range []string{"", " struct", "] struct sync.", "type[ struct atomic.\n}"} {
+		if got := lockTypes([]byte(src)); len(got) > 1 {
+			t.Errorf("%q: got %q", src, got)
+		}
+	}
+}
+
+// Every type of the standard library with something of sync in it is one that its text tells, but those that
+// only have it in one of their parts.
+func TestLockTypesAgreesWithTheParser(t *testing.T) {
+	t.Parallel()
+
+	for _, dir := range []string{"net/http", "sync", "go/types", "internal/poll", "testing", "text/template"} {
+		paths, srcs := standardLibrary(t, dir)
+
+		for i, src := range srcs {
+			tree, err := parser.ParseFile(token.NewFileSet(), paths[i], src, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			told := lockTypes(src)
+
+			for _, decl := range tree.Decls {
+				gen, ok := decl.(*ast.GenDecl)
+				if !ok || gen.Tok != token.TYPE {
+					continue
+				}
+
+				for _, spec := range gen.Specs {
+					typ := spec.(*ast.TypeSpec)
+					if fields, ok := typ.Type.(*ast.StructType); ok && hasLock(fields) && !slices.Contains(told, typ.Name.Name) {
+						t.Errorf("%s: %s is not among %q", paths[i], typ.Name.Name, told)
+					}
+				}
+			}
+		}
+	}
+}
+
+// hasLock reports whether a field of a struct is of a type of sync or sync/atomic.
+func hasLock(s *ast.StructType) bool {
+	return slices.ContainsFunc(s.Fields.List, func(field *ast.Field) bool {
+		sel, ok := field.Type.(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+
+		pkg, ok := sel.X.(*ast.Ident)
+
+		return ok && (pkg.Name == "sync" || pkg.Name == "atomic")
+	})
+}
+
 func standardLibrary(t *testing.T, dir string) (paths []string, srcs [][]byte) {
 	t.Helper()
 

@@ -239,6 +239,10 @@
           ],
           "description": "Name results that share a type, so that callers can tell them apart.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-ambiguous-returns"
         },
+        "no-atomic-assign": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not assign the result of a function of sync/atomic to the variable that it changes.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-atomic-assign"
+        },
         "no-bare-returns": {
           "anyOf": [
             {
@@ -322,9 +326,49 @@
           ],
           "description": "Keep the names of the language, such as len and error, for what they are.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-builtin-shadowing"
         },
+        "no-captured-results": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not share a named result with a goroutine that can run after the function returns.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-captured-results"
+        },
+        "no-deep-exit": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "allow": {
+                  "description": "Regular expressions for the names of other functions that can end the program.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "End the program in main or init only, and return an error everywhere else.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-deep-exit"
+        },
         "no-defer-in-loop": {
           "$ref": "#/definitions/rule",
           "description": "Do not defer inside a loop: the calls only run when the function returns, not after each turn.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-defer-in-loop"
+        },
+        "no-deferred-call-chains": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not defer what a call returns in the same line: the first call is not deferred.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-deferred-call-chains"
         },
         "no-dot-imports": {
           "$ref": "#/definitions/rule",
@@ -342,9 +386,126 @@
           "$ref": "#/definitions/rule",
           "description": "Question named types that hold no data.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-empty-structs"
         },
+        "no-exit-after-defer": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not end the program in a function that has deferred something: it does not run.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-exit-after-defer"
+        },
+        "no-explicit-gc": {
+          "$ref": "#/definitions/rule",
+          "description": "Let the runtime choose when to collect garbage.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-explicit-gc"
+        },
         "no-generic-receiver-names": {
           "$ref": "#/definitions/rule",
           "description": "Name a receiver after its type, not this or self, and leave it out when the method does not use it.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-generic-receiver-names"
+        },
+        "no-identical-branches": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "allow": {
+                  "description": "With \"default\", the default of a switch can do the same as one of its cases.",
+                  "items": {
+                    "enum": [
+                      "default"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Do not write the same code in two branches of an if or a switch.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-identical-branches"
+        },
+        "no-identical-conditions": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not ask the same twice in a chain of else if, or in a switch.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-identical-conditions"
+        },
+        "no-identical-operands": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not give an operator the same on both sides.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-identical-operands"
+        },
+        "no-insecure-urls": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "allow": {
+                  "description": "Regular expressions for the URLs that can go without encryption.",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Use https:// and wss:// for the servers that are not on this machine or its network.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-insecure-urls"
+        },
+        "no-invalid-dates": {
+          "$ref": "#/definitions/rule",
+          "description": "Give time.Date numbers that a date can have: it makes another date of the others.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-invalid-dates"
+        },
+        "no-invalid-struct-tags": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "allow": {
+                  "description": "The keys to leave alone, such as \"db\", and the options to accept, such as \"json:inline\".",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Write struct tags that the packages which read them understand: they ignore the others.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-invalid-struct-tags"
         },
         "no-magic-numbers": {
           "anyOf": [
@@ -377,6 +538,10 @@
             }
           ],
           "description": "Give numbers a name that says what they mean.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-magic-numbers"
+        },
+        "no-recover-outside-defer": {
+          "$ref": "#/definitions/rule",
+          "description": "Call recover in a function that is deferred: it does nothing anywhere else.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-recover-outside-defer"
         },
         "no-redundant-import-alias": {
           "$ref": "#/definitions/rule",
@@ -432,6 +597,10 @@
           ],
           "description": "Block the imports that your team agreed not to use.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-restricted-imports"
         },
+        "no-return-in-defer": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not return a value from a deferred function: nothing gets it.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-return-in-defer"
+        },
         "no-superfluous-else": {
           "anyOf": [
             {
@@ -459,6 +628,48 @@
             }
           ],
           "description": "Drop an else after a block that always leaves, to keep the usual path at the left.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-superfluous-else"
+        },
+        "no-sync-by-value": {
+          "$ref": "#/definitions/rule",
+          "description": "Pass a lock, and what has one, by pointer: a copy is another lock.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-sync-by-value"
+        },
+        "no-unchecked-type-assertions": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "use": {
+                  "const": false,
+                  "description": "Set it to false to turn the rule off and keep its settings."
+                },
+                "severity": {
+                  "$ref": "#/definitions/severity"
+                },
+                "allow": {
+                  "description": "With \"_\", v, _ := x.(T) is a way to say that a zero value will do.",
+                  "items": {
+                    "enum": [
+                      "_"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "fix": {
+                  "$ref": "#/definitions/fix"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Ask whether a type assertion holds: without a second value, it panics when it does not.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-unchecked-type-assertions"
+        },
+        "no-unconditional-recursion": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not write a function that calls itself every time that it runs: it never ends.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-unconditional-recursion"
         },
         "no-unexported-returns": {
           "$ref": "#/definitions/rule",
@@ -504,6 +715,18 @@
           "$ref": "#/definitions/rule",
           "description": "Wrap an error with fmt.Errorf and %w before returning it, so that its message can say where it came from.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-unwrapped-errors"
         },
+        "no-value-receiver-changes": {
+          "$ref": "#/definitions/rule",
+          "description": "Give a method that changes its receiver a pointer: any other receiver is a copy.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-value-receiver-changes"
+        },
+        "no-waitgroup-go-misuse": {
+          "$ref": "#/definitions/rule",
+          "description": "Do not call Done, or panic, in a function given to the Go method of a sync.WaitGroup.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-waitgroup-go-misuse"
+        },
+        "no-wrong-marshal-receiver": {
+          "$ref": "#/definitions/rule",
+          "description": "Give methods such as MarshalJSON a value receiver, and those such as UnmarshalJSON a pointer.\nhttps://serenity-website-amber.vercel.app/docs/rules/no-wrong-marshal-receiver"
+        },
         "use-consistent-receiver-names": {
           "$ref": "#/definitions/rule",
           "description": "Give the receiver the same name in all the methods of a type.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-consistent-receiver-names"
@@ -515,6 +738,10 @@
         "use-context-first": {
           "$ref": "#/definitions/rule",
           "description": "Put context.Context first among the parameters, as the standard library does.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-context-first"
+        },
+        "use-decimal-dates": {
+          "$ref": "#/definitions/rule",
+          "description": "Write the numbers of a date in decimal digits, without a zero in front: that makes them octal.\nhttps://serenity-website-amber.vercel.app/docs/rules/use-decimal-dates"
         },
         "use-doc-comment-format": {
           "anyOf": [

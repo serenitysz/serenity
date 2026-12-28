@@ -92,6 +92,7 @@ type golangciSettings struct {
 	}
 	Gocritic struct {
 		EnableAll      bool     `json:"enable-all"`
+		DisableAll     bool     `json:"disable-all"`
 		EnabledChecks  []string `json:"enabled-checks"`
 		DisabledChecks []string `json:"disabled-checks"`
 		EnabledTags    []string `json:"enabled-tags"`
@@ -298,6 +299,7 @@ func (p *plan) golangciFile(tree map[string]any, path, root string) error {
 
 	p.golangciLinters(c)
 	p.golangciChecks(c)
+	p.gocritic(c)
 
 	if c.has(revive).on {
 		p.golangciRevive(c)
@@ -390,6 +392,7 @@ func (p *plan) golangciLinters(c *golangciConfig) {
 		return true
 	})
 	look("mnd", func(it *item) bool { return p.magicNumbers(it, s) })
+	look("forcetypeassert", asItIs)
 	look("wrapcheck", asItIs)
 	look("prealloc", asItIs)
 	look("unparam", asItIs)
@@ -573,8 +576,8 @@ func (m golangciModule) advice() string {
 	return message + m.Reason
 }
 
-// golangciChecks adds the checks of staticcheck, govet and gocritic that have an equivalent. In version 1
-// of golangci-lint, stylecheck and gosimple have some of those of staticcheck.
+// golangciChecks adds the checks of staticcheck and govet that have an equivalent. In version 1 of
+// golangci-lint, stylecheck and gosimple have some of those of staticcheck.
 func (p *plan) golangciChecks(c *golangciConfig) {
 	s := &c.Linters.Settings
 
@@ -613,12 +616,20 @@ func (p *plan) golangciChecks(c *golangciConfig) {
 		on, off := slices.Contains(v.Enable, name), slices.Contains(v.Disable, name)
 		p.look(c.has("govet").and(state{on || !off && !v.DisableAll, off && !on}), c.item("govet", "govet "+name), asItIs)
 	}
+}
 
-	g := &s.Gocritic
+// gocritic adds the checks of gocritic that have an equivalent. The tags of a check say whether it is on
+// without a setting.
+func (p *plan) gocritic(c *golangciConfig) {
+	g := &c.Linters.Settings.Gocritic
 	tags := map[string][]string{
 		"builtinShadow":     {"style", "opinionated"},
 		"builtinShadowDecl": {"diagnostic", "experimental"},
 		"deferInLoop":       {"diagnostic", "experimental"},
+		"dupBranchBody":     {"diagnostic"},
+		"dupCase":           {"diagnostic"},
+		"dupSubExpr":        {"diagnostic"},
+		"exitAfterDefer":    {"diagnostic"},
 		"unnamedResult":     {"style", "opinionated", "experimental"},
 	}
 
@@ -627,7 +638,8 @@ func (p *plan) golangciChecks(c *golangciConfig) {
 			return slices.ContainsFunc(tags[name], func(tag string) bool { return slices.Contains(list, tag) })
 		}
 		off := tagged(g.DisabledTags) || slices.Contains(g.DisabledChecks, name)
-		on := g.EnableAll || tagged(g.EnabledTags) || slices.Contains(g.EnabledChecks, name)
+		usual := !g.DisableAll && !tagged([]string{"experimental", "opinionated", "performance", "security"})
+		on := usual || g.EnableAll || tagged(g.EnabledTags) || slices.Contains(g.EnabledChecks, name)
 
 		p.look(c.has("gocritic").and(state{on && !off, off}), c.item("gocritic", "gocritic "+name), asItIs)
 	}

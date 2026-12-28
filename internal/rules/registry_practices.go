@@ -228,4 +228,127 @@ func area(width, height int) int {
 		Same:    []string{"revive unused-parameter"},
 		Similar: []string{"unparam"},
 	},
+	{
+		ID:      NoDeepExitID,
+		Name:    "no-deep-exit",
+		Summary: "End the program in main or init only, and return an error everywhere else.",
+		Message: "{only main and init should call %a, which can end the program; return an error|" +
+			"only main and init should call %a, which ends the program when a flag is wrong; use flag.ContinueOnError}",
+		Preset: All,
+		Settings: []Setting{{
+			Key: "allow", Values: `check:"regexp"`, Example: `["^fatal", "^usage$"]`,
+			Summary: "Regular expressions for the names of other functions that can end the program.",
+		}},
+		Wrong: `
+func load(path string) []byte {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	return data
+}`,
+		Right: `
+func load(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("load the config: %w", err)
+	}
+
+	return data, nil
+}`,
+		Same: []string{"revive deep-exit"},
+	},
+	{
+		ID:      NoDeferredCallChainsID,
+		Name:    "no-deferred-call-chains",
+		Summary: "Do not defer what a call returns in the same line: the first call is not deferred.",
+		Message: "only the last call of this chain is deferred[, and %a runs at once]; give the first one a line of its own",
+		Preset:  All,
+		Wrong: `
+func load() {
+	defer timed("load")()
+}`,
+		Right: `
+func load() {
+	stop := timed("load")
+	defer stop()
+}`,
+		Same: []string{"revive defer"},
+	},
+	{
+		ID:      NoExplicitGCID,
+		Name:    "no-explicit-gc",
+		Summary: "Let the runtime choose when to collect garbage.",
+		Message: "runtime.GC blocks until all the garbage is collected; let the runtime choose when to do so",
+		Preset:  All,
+		Wrong: `
+func handle(r Request) {
+	process(r)
+	runtime.GC()
+}`,
+		Right: `
+func handle(r Request) {
+	process(r)
+}`,
+		Same: []string{"revive call-to-gc"},
+	},
+	{
+		ID:      NoInsecureURLsID,
+		Name:    "no-insecure-urls",
+		Summary: "Use https:// and wss:// for the servers that are not on this machine or its network.",
+		Message: "anyone on the way can read and change what goes to %1; use %bs",
+		Preset:  Strict,
+		Settings: []Setting{{
+			Key: "allow", Values: `check:"regexp"`, Example: `["^http://deb\\.debian\\.org/"]`,
+			Summary: "Regular expressions for the URLs that can go without encryption.",
+		}},
+		Wrong: `
+const api = "http://api.acme.com/v1"`,
+		Right: `
+const api = "https://api.acme.com/v1"`,
+		Same: []string{"revive unsecure-url-scheme"},
+	},
+	{
+		ID:      NoUncheckedTypeAssertionsID,
+		Name:    "no-unchecked-type-assertions",
+		Summary: "Ask whether a type assertion holds: without a second value, it panics when it does not.",
+		Message: "{this panics when the value is not of type %a; use v, ok := x.(T)|" +
+			"when the value is not of type %a, this goes on with a zero value; check the second one}",
+		Preset: All,
+		Settings: []Setting{{
+			Key: "allow", Values: `enum:"_"`, Example: `["_"]`,
+			Summary: "With \"_\", v, _ := x.(T) is a way to say that a zero value will do.",
+		}},
+		Wrong: `
+func name(v any) string {
+	return v.(string)
+}`,
+		Right: `
+func name(v any) (string, error) {
+	s, ok := v.(string)
+	if !ok {
+		return "", fmt.Errorf("the name is a %T", v)
+	}
+
+	return s, nil
+}`,
+		Same:    []string{"revive unchecked-type-assertion"},
+		Similar: []string{"forcetypeassert"},
+	},
+	{
+		ID:      UseDecimalDatesID,
+		Name:    "use-decimal-dates",
+		Summary: "Write the numbers of a date in decimal digits, without a zero in front: that makes them octal.",
+		Message: "{%a is %b in decimal digits; write it so|" +
+			"%a is octal and means %b; write %b, or the digits without the zero|" +
+			"%a needs no sign}",
+		Preset: Strict,
+		Fixes:  IssueFixableFlag,
+		Wrong: `
+var release = time.Date(2026, 010, 12, 0, 0, 0, 0, time.UTC)`,
+		Right: `
+var release = time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)`,
+		Same: []string{"revive time-date"},
+	},
 }

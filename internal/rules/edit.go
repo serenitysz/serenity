@@ -2,6 +2,7 @@ package rules
 
 import (
 	"bytes"
+	"go/ast"
 	"go/token"
 )
 
@@ -72,6 +73,11 @@ func (r *Runner) Replace(from, to token.Pos, text string) *Edit {
 // Text returns the source between two positions.
 func (r *Runner) Text(from, to token.Pos) []byte {
 	return r.Src[r.Offset(from):r.Offset(to)]
+}
+
+// IsSameCode reports whether two parts of the file are written the same.
+func (r *Runner) IsSameCode(a, b ast.Node) bool {
+	return bytes.Equal(r.Text(a.Pos(), a.End()), r.Text(b.Pos(), b.End()))
 }
 
 // LineAbove returns the line above the one that starts, but for blanks, at pos. It is nil when that has

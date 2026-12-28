@@ -53,6 +53,29 @@ func TestGoVersion(t *testing.T) {
 	}
 }
 
+// A file can be for a newer version than its module, with the line that says when to build it.
+func TestGoVersion_OfAFile(t *testing.T) {
+	t.Parallel()
+
+	const code = "package p\n\nfunc F(max int) int { return max }\n" // max came with Go 1.21
+
+	for line, want := range map[string]int{
+		"//go:build go1.21":               1,
+		"//go:build linux && go1.24":      1,
+		"//go:build go1.20":               0,
+		"//go:build !go1.21":              0,
+		"//go:build linux || go1.21":      0,
+		"//go:build linux":                0,
+		"// go:build go1.21":              0,
+		"// Built with //go:build go1.21": 0,
+	} {
+		dir := writeFiles(t, map[string]string{"go.mod": "module a\n\ngo 1.20\n", "a.go": line + "\n\n" + code})
+		if got := countIssues(t, newConfig(warn("no-builtin-shadowing"), false), Options{}, dir); got != want {
+			t.Errorf("%s: got %d issues, want %d", line, got, want)
+		}
+	}
+}
+
 func TestGoMinor(t *testing.T) {
 	t.Parallel()
 

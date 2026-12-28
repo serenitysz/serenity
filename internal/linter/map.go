@@ -7,6 +7,7 @@ import (
 	"github.com/serenitysz/serenity/internal/rules/bestpractices"
 	"github.com/serenitysz/serenity/internal/rules/comments"
 	"github.com/serenitysz/serenity/internal/rules/complexity"
+	"github.com/serenitysz/serenity/internal/rules/concurrency"
 	"github.com/serenitysz/serenity/internal/rules/correctness"
 	"github.com/serenitysz/serenity/internal/rules/errs"
 	"github.com/serenitysz/serenity/internal/rules/imports"
@@ -80,6 +81,18 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.ValueSpec, bestpractices.UseConst)
 	case rules.UseGetterReturnID:
 		on(&a.FuncDecl, bestpractices.UseGetterReturn)
+	case rules.NoDeepExitID:
+		on(&a.CallExpr, bestpractices.NoDeepExit(rules.Strings(set.Allow)))
+	case rules.NoDeferredCallChainsID:
+		on(&a.DeferStmt, bestpractices.NoDeferredCallChains)
+	case rules.NoExplicitGCID:
+		on(&a.CallExpr, bestpractices.NoExplicitGC)
+	case rules.NoInsecureURLsID:
+		on(&a.BasicLit, bestpractices.NoInsecureURLs(rules.Strings(set.Allow)))
+	case rules.NoUncheckedTypeAssertionsID:
+		on(&a.TypeAssertExpr, bestpractices.NoUncheckedTypeAssertions(len(set.Allow) > 0))
+	case rules.UseDecimalDatesID:
+		on(&a.CallExpr, bestpractices.UseDecimalDates)
 	case rules.NoBasicContextKeysID:
 		on(&a.CallExpr, correctness.NoBasicContextKeys)
 	case rules.NoUnreachableCodeID:
@@ -92,6 +105,41 @@ func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
 		on(&a.FuncDecl, correctness.NoAmbiguousReturns(limit))
 	case rules.NoBoolLiteralCompareID:
 		on(&a.BinaryExpr, correctness.NoBoolLiteralCompare)
+	case rules.NoExitAfterDeferID:
+		on(&a.CallExpr, correctness.NoExitAfterDefer)
+	case rules.NoIdenticalBranchesID:
+		check := correctness.NoIdenticalBranches(len(set.Allow) > 0)
+		on(&a.IfStmt, check)
+		on(&a.SwitchStmt, check)
+	case rules.NoIdenticalConditionsID:
+		on(&a.IfStmt, correctness.NoIdenticalConditions)
+		on(&a.SwitchStmt, correctness.NoIdenticalConditions)
+	case rules.NoIdenticalOperandsID:
+		on(&a.BinaryExpr, correctness.NoIdenticalOperands)
+	case rules.NoInvalidDatesID:
+		on(&a.CallExpr, correctness.NoInvalidDates)
+	case rules.NoInvalidStructTagsID:
+		on(&a.StructType, correctness.NoInvalidStructTags(rules.Strings(set.Allow)))
+	case rules.NoRecoverOutsideDeferID:
+		on(&a.CallExpr, correctness.NoRecoverOutsideDefer)
+	case rules.NoReturnInDeferID:
+		on(&a.DeferStmt, correctness.NoReturnInDefer)
+	case rules.NoUnconditionalRecursionID:
+		on(&a.FuncDecl, correctness.NoUnconditionalRecursion)
+	case rules.NoValueReceiverChangesID:
+		on(&a.AssignStmt, correctness.NoValueReceiverChanges)
+		on(&a.IncDecStmt, correctness.NoValueReceiverChanges)
+	case rules.NoWrongMarshalReceiverID:
+		on(&a.FuncDecl, correctness.NoWrongMarshalReceiver)
+	case rules.NoAtomicAssignID:
+		on(&a.AssignStmt, concurrency.NoAtomicAssign)
+	case rules.NoCapturedResultsID:
+		on(&a.GoStmt, concurrency.NoCapturedResults)
+	case rules.NoSyncByValueID:
+		on(&a.FuncDecl, concurrency.NoSyncByValue)
+		on(&a.FuncLit, concurrency.NoSyncByValue)
+	case rules.NoWaitgroupGoMisuseID:
+		on(&a.CallExpr, concurrency.NoWaitgroupGoMisuse)
 	case rules.MaxFuncLinesID:
 		on(&a.FuncDecl, complexity.MaxFuncLines(limit))
 	case rules.MaxLineLengthID:

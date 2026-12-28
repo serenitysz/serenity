@@ -117,6 +117,8 @@ func (p *plan) revive(cfg *reviveConfig, severity string) {
 		}
 	}
 
+	p.identicalBranches(set)
+
 	for _, name := range slices.Sorted(maps.Keys(set)) {
 		rule, from := set[name], revive+" "+strings.Replace(name, "imports-blacklist", "imports-blocklist", 1)
 		if rule.Disabled {
@@ -146,6 +148,26 @@ func (p *plan) revive(cfg *reviveConfig, severity string) {
 			p.blocklist(it, rule.Arguments)
 		} else {
 			p.add(it, func(it *item) bool { return p.reviveRule(it, name, rule.Arguments) })
+		}
+	}
+}
+
+// identicalBranches prepares the rules about branches that do the same. They are one here, and what the
+// one about switch accepts must not get lost when another one is on.
+func (p *plan) identicalBranches(set map[string]reviveRule) {
+	cases, found := set["identical-switch-branches"]
+
+	for _, name := range []string{"identical-branches", "identical-ifelseif-branches"} {
+		rule, ok := set[name]
+		if !ok || rule.Disabled {
+			continue
+		}
+
+		rule.Arguments = cases.Arguments
+		set[name] = rule
+
+		if !found || cases.Disabled {
+			p.note(revive+" "+name, "here it also finds the cases of a switch that do the same")
 		}
 	}
 }
@@ -279,9 +301,16 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 			set.KeepScope = new(true)
 		}
 	case "defer":
-		all, _ := argument(args, 0).([]any)
-		if all = slices.Concat(all, args[min(1, len(args)):]); len(args) > 0 && !slices.Contains(all, any("loop")) {
-			return false
+		return p.deferred(it, args)
+	case "identical-branches", "identical-ifelseif-branches", "identical-switch-branches":
+		if options["allowidenticaldefault"] == true {
+			set.Allow = []any{"default"}
+		}
+	case "struct-tag":
+		p.structTag(it, args)
+	case "unchecked-type-assertion":
+		if options["acceptignoredassertionresult"] == true {
+			set.Allow = []any{"_"}
 		}
 	case "import-alias-naming":
 		return p.aliasPattern(it, args, options)
@@ -298,6 +327,51 @@ func (p *plan) reviveRule(it *item, name string, args []any) bool {
 	}
 
 	return true
+}
+
+// deferred reports whether defer looks for what a rule here does: each of its checks is a rule of its own.
+func (p *plan) deferred(it *item, args []any) bool {
+	checks := map[string][]string{
+		"no-defer-in-loop":         {"loop"},
+		"no-deferred-call-chains":  {"callchain"},
+		"no-exit-after-defer":      {"exitafterdefer"},
+		"no-recover-outside-defer": {"recover", "immediaterecover"},
+		"no-return-in-defer":       {"return"},
+	}[it.rule]
+
+	list, _ := argument(args, 0).([]any)
+	given := flags(list)
+
+	if len(args) == 0 || slices.Contains(given, "methodcall") {
+		p.note(it.from, "its method-call check is not here: it only finds a deferred T.Method(v)")
+	}
+
+	return len(args) == 0 || slices.ContainsFunc(checks, func(check string) bool { return slices.Contains(given, check) })
+}
+
+// structTag sets the options that a config accepts in struct tags, and the keys that it leaves alone.
+func (p *plan) structTag(it *item, args []any) {
+	unchecked := []string{"protobuf", "required", "validate"}
+
+	for _, arg := range args {
+		key, options, _ := strings.Cut(strings.ReplaceAll(text(arg), " ", ""), ",")
+
+		key, alone := strings.CutPrefix(key, "!")
+		if slices.Contains(unchecked, key) {
+			continue
+		}
+
+		if alone {
+			it.set.Allow = append(it.set.Allow, key)
+			continue
+		}
+
+		for option := range strings.FieldsFuncSeq(options, func(r rune) bool { return r == ',' }) {
+			it.set.Allow = append(it.set.Allow, key+":"+option)
+		}
+	}
+
+	p.note(it.from, "what protobuf, required and validate tags say is not checked here")
 }
 
 // documented sets the kinds of names that the rules about comments look at. The options of exported add

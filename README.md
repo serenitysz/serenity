@@ -849,12 +849,34 @@ config error: 3 problems in the config file
   <tr><td><code>use-getter-return</code></td><td>Return something other than an error from a function named Get.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-unexported-returns</code></td><td>Return types that callers can name from exported functions.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-unused-params</code></td><td>Remove the parameters that a function does not use, or call them _ when its type asks for them.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>no-deep-exit</code></td><td>End the program in main or init only, and return an error everywhere else.</td><td>all</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>no-deferred-call-chains</code></td><td>Do not defer what a call returns in the same line: the first call is not deferred.</td><td>all</td><td></td><td></td></tr>
+  <tr><td><code>no-explicit-gc</code></td><td>Let the runtime choose when to collect garbage.</td><td>all</td><td></td><td></td></tr>
+  <tr><td><code>no-insecure-urls</code></td><td>Use https:// and wss:// for the servers that are not on this machine or its network.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>no-unchecked-type-assertions</code></td><td>Ask whether a type assertion holds: without a second value, it panics when it does not.</td><td>all</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>use-decimal-dates</code></td><td>Write the numbers of a date in decimal digits, without a zero in front: that makes them octal.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><th align="left">Correctness</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>no-empty-blocks</code></td><td>Remove empty blocks, or write what they were meant to do.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-ambiguous-returns</code></td><td>Name results that share a type, so that callers can tell them apart.</td><td>strict</td><td><code>max: 1</code></td><td></td></tr>
   <tr><td><code>no-bool-literal-compare</code></td><td>Drop comparisons with true and false.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
   <tr><td><code>no-basic-context-keys</code></td><td>Give context keys a type of their own, so that no other package can use the same one.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-unreachable-code</code></td><td>Remove code that never runs, such as what comes after a return.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-exit-after-defer</code></td><td>Do not end the program in a function that has deferred something: it does not run.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-identical-branches</code></td><td>Do not write the same code in two branches of an if or a switch.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>no-identical-conditions</code></td><td>Do not ask the same twice in a chain of else if, or in a switch.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-identical-operands</code></td><td>Do not give an operator the same on both sides.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-invalid-dates</code></td><td>Give time.Date numbers that a date can have: it makes another date of the others.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-invalid-struct-tags</code></td><td>Write struct tags that the packages which read them understand: they ignore the others.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
+  <tr><td><code>no-recover-outside-defer</code></td><td>Call recover in a function that is deferred: it does nothing anywhere else.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-return-in-defer</code></td><td>Do not return a value from a deferred function: nothing gets it.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-unconditional-recursion</code></td><td>Do not write a function that calls itself every time that it runs: it never ends.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-value-receiver-changes</code></td><td>Give a method that changes its receiver a pointer: any other receiver is a copy.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-wrong-marshal-receiver</code></td><td>Give methods such as MarshalJSON a value receiver, and those such as UnmarshalJSON a pointer.</td><td>all</td><td></td><td></td></tr>
+  <tr><th align="left">Concurrency</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
+  <tr><td><code>no-atomic-assign</code></td><td>Do not assign the result of a function of sync/atomic to the variable that it changes.</td><td>strict</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-captured-results</code></td><td>Do not share a named result with a goroutine that can run after the function returns.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-sync-by-value</code></td><td>Pass a lock, and what has one, by pointer: a copy is another lock.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-waitgroup-go-misuse</code></td><td>Do not call Done, or panic, in a function given to the Go method of a sync.WaitGroup.</td><td>strict</td><td></td><td></td></tr>
   <tr><th align="left">Complexity</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
   <tr><td><code>max-func-lines</code></td><td>Split long functions into steps with clear names.</td><td>all</td><td><code>max: 40</code></td><td></td></tr>
   <tr><td><code>max-line-length</code></td><td>Wrap long lines, so that they fit in reviews and split panes.</td><td>all</td><td><code>max: 80</code></td><td></td></tr>

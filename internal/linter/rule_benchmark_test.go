@@ -223,6 +223,8 @@ func wait%[1]d(ctx context.Context, found <-chan string) error {
 	stop := context.AfterFunc(ctx, func() { println("stopped") })
 	defer stop()
 
+	go func() { println("waiting") }()
+
 	select {
 	case item := <-found:
 		if item == "" {
@@ -238,6 +240,10 @@ func wait%[1]d(ctx context.Context, found <-chan string) error {
 }
 
 func kind%[1]d(err error) string {
+	if late, ok := err.(interface{ Timeout() bool }); ok && late.Timeout() {
+		return "timeout"
+	}
+
 	switch {
 	case err == nil:
 		return "none"

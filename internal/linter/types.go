@@ -12,23 +12,28 @@ import (
 
 // ActiveRules are the rules that check a file, by the kind of node each one looks at.
 type ActiveRules struct {
-	File       []rules.Rule
-	FuncDecl   []rules.Rule
-	TypeSpec   []rules.Rule
-	ValueSpec  []rules.Rule
-	ImportSpec []rules.Rule
-	ReturnStmt []rules.Rule
-	BasicLit   []rules.Rule
-	BlockStmt  []rules.Rule
-	BinaryExpr []rules.Rule
-	AssignStmt []rules.Rule
-	DeferStmt  []rules.Rule
-	CallExpr   []rules.Rule
-	FuncLit    []rules.Rule
-	IfStmt     []rules.Rule
-	RangeStmt  []rules.Rule
-	CaseClause []rules.Rule
-	CommClause []rules.Rule
+	File           []rules.Rule
+	FuncDecl       []rules.Rule
+	TypeSpec       []rules.Rule
+	ValueSpec      []rules.Rule
+	ImportSpec     []rules.Rule
+	ReturnStmt     []rules.Rule
+	BasicLit       []rules.Rule
+	BlockStmt      []rules.Rule
+	BinaryExpr     []rules.Rule
+	AssignStmt     []rules.Rule
+	IncDecStmt     []rules.Rule
+	DeferStmt      []rules.Rule
+	GoStmt         []rules.Rule
+	CallExpr       []rules.Rule
+	FuncLit        []rules.Rule
+	IfStmt         []rules.Rule
+	RangeStmt      []rules.Rule
+	SwitchStmt     []rules.Rule
+	CaseClause     []rules.Rule
+	CommClause     []rules.Rule
+	StructType     []rules.Rule
+	TypeAssertExpr []rules.Rule
 	// Name has those about the names that a declaration gives: an *ast.Ident whose parent declares it.
 	// Labels are not among them, nor _ and the dot of an import.
 	Name []rules.Rule

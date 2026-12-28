@@ -37,6 +37,9 @@ type pkg struct {
 	readingOthers sync.Once
 	// searches has a *search for each name that a rule asked about.
 	searches sync.Map
+	// lockTypes are the types that locks tells about, once a rule asks.
+	lockTypes    []string
+	findingLocks sync.Once
 	// headers are those of its files, once a rule asks: see headersFor.
 	headers        []rules.Header
 	readingHeaders sync.Once
@@ -209,6 +212,44 @@ func (l *Linter) fileDeclaring(p *pkg, name string, n int) int {
 	return s.found[n]
 }
 
+// defers returns the function that tells the rules for file own whether the package may defer another one.
+func (l *Linter) defers(p *pkg, own int) func(name string) bool {
+	return func(name string) bool {
+		p.files[own].depends = true
+
+		for i, f := range p.files {
+			if l.read(p, i); mayDefer(f.src, []byte(name)) {
+				return true
+			}
+		}
+
+		return slices.ContainsFunc(l.othersOf(p).inputs, func(other packageInput) bool {
+			return mayDefer(other.Src, []byte(name))
+		})
+	}
+}
+
+// mayDefer reports whether src has a function in a line with a defer, or as a value.
+func mayDefer(src, name []byte) bool {
+	for from := 0; ; from += len(name) {
+		i := indexWord(src[from:], name)
+		if i < 0 {
+			return false
+		}
+
+		from += i
+		line, after := src[bytes.LastIndexByte(src[:from], '\n')+1:from], src[from+len(name):]
+
+		if bytes.Contains(line, []byte("//")) {
+			continue
+		}
+
+		if !bytes.HasPrefix(after, []byte("(")) || bytes.Contains(line, []byte("defer ")) {
+			return true
+		}
+	}
+}
+
 // headersFor yields to the rules for file own those of the files in its folder.
 func (l *Linter) headersFor(p *pkg, own int) iter.Seq[rules.Header] {
 	return func(yield func(rules.Header) bool) {
@@ -258,6 +299,47 @@ func parseHeader(src []byte) *ast.File {
 	}
 
 	return file
+}
+
+// locks returns the function that tells the rules for file own whether another file may declare a type with
+// something of the packages sync and sync/atomic in it. Finding one with declaring is slow when there is
+// none, and nearly no type of a parameter is one.
+func (l *Linter) locks(p *pkg, own int) func(name string) bool {
+	return func(name string) bool {
+		p.files[own].depends = true
+		p.findingLocks.Do(func() {
+			for i, f := range p.files {
+				if l.read(p, i) && bytes.Contains(f.src, []byte(`"sync`)) {
+					p.lockTypes = append(p.lockTypes, lockTypes(f.src)...)
+				}
+			}
+		})
+
+		return slices.Contains(p.lockTypes, name)
+	}
+}
+
+// lockTypes returns what src, as gofmt writes it, calls the structs that mention sync or atomic.
+func lockTypes(src []byte) (names []string) {
+	for {
+		before, after, found := bytes.Cut(src, []byte(" struct"))
+		if !found {
+			return names
+		}
+
+		src = after
+
+		body, _, _ := bytes.Cut(after, []byte("\n}"))
+		if !bytes.Contains(body, []byte("sync.")) && !bytes.Contains(body, []byte("atomic.")) {
+			continue
+		}
+
+		if bytes.HasSuffix(before, []byte("]")) {
+			before = before[:max(bytes.LastIndexByte(before, '['), 0)] // the parameters of the type
+		}
+
+		names = append(names, string(before[len(bytes.TrimRightFunc(before, isIdentRune)):]))
+	}
 }
 
 // mayDeclare reports whether src may declare name at package level, or as a method. It looks at

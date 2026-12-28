@@ -67,12 +67,13 @@ func TestSchemaAgreesWithRead(t *testing.T) {
 	for _, name := range rules.LintRules() {
 		takes := func(key string) bool { return rules.RuleNamed(name).Setting(key) != nil }
 		numbers := takes("allow") && rules.RuleNamed(name).Setting("allow").Values.Get("check") == "number"
+		choices := takes("allow") && rules.RuleNamed(name).Setting("allow").Values.Get("enum") != ""
 
 		for value, want := range map[string]bool{
 			`"error"`: true, `"off"`: true, `{}`: true, `{"use":false,"severity":"off","fix":"safe"}`: true,
 			`3`: takes("max"), `{"max":3}`: takes("max"), `{"pattern":"a"}`: takes("pattern"), `{"packages":["log"]}`: takes("packages"),
 			`{"packages":{"log/...":"use log/slog","b":""}}`: takes("packages"),
-			`{"allow":[]}`: takes("allow"), `{"allow":[2,0.5]}`: numbers, `{"allow":["a"]}`: takes("allow") && !numbers,
+			`{"allow":[]}`: takes("allow"), `{"allow":[2,0.5]}`: numbers, `{"allow":["a"]}`: takes("allow") && !numbers && !choices,
 			`{"keepScope":true}`: takes("keepScope"), `{"keepScope":false}`: takes("keepScope"),
 			`{"packages":"log"}`: false, `{"packages":[1]}`: false, `{"packages":{"log":1}}`: false,
 			`{"allow":2}`: false, `{"allow":[2,"a"]}`: false, `{"allow":[-2]}`: false, `{"allow":[{}]}`: false, `{"keepScope":1}`: false,
@@ -95,6 +96,7 @@ func TestSchemaAgreesWithRead(t *testing.T) {
 		`{"rules":{}}`: false, `{"linter":{"preset":"lax"}}`: false, `{"linter":{"rules":{"gosec":"warn"}}}`: false,
 		`{"linter":{"overrides":[{"files":["a"]}]}}`: false, `{"linter":{"overrides":[{"files":[],"rules":{"use-const":"off"}}]}}`: false,
 		`{"linter":{"overrides":[{"files":["a"],"rules":{}}]}}`: false, `{"files":{"exclude":"a"}}`: false, `{"files":{"exclude":[1]}}`: false,
+		`{"linter":{"rules":{"no-identical-branches":{"allow":["default"]}}}}`: true,
 		`{"files":{"maxSize":1.5}}`: false, `{"issues":{"max":65536}}`: false, `{"linter":null}`: false, `[]`: false,
 	} {
 		if got := accepts([]byte(src)); got != want {

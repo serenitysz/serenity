@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"go/ast"
 	"go/token"
-	"slices"
+
+	"github.com/serenitysz/serenity/internal/rules/scope"
 )
 
 // constCand is a variable declared with a literal value.
@@ -111,30 +112,7 @@ func (w *constWalker) isTypeParam(typ ast.Expr) bool {
 		}
 	}
 
-	return w.fn.Recv != nil && len(w.fn.Recv.List) > 0 && isReceiverTypeParam(w.fn.Recv.List[0].Type, id.Name)
-}
-
-// isReceiverTypeParam reports whether recv, a receiver type such as *Set[K, V], names one of
-// its type parameters name.
-func isReceiverTypeParam(recv ast.Expr, name string) bool {
-	for {
-		switch t := recv.(type) {
-		case *ast.ParenExpr:
-			recv = t.X
-		case *ast.StarExpr:
-			recv = t.X
-		case *ast.IndexExpr:
-			id, ok := t.Index.(*ast.Ident)
-			return ok && id.Name == name
-		case *ast.IndexListExpr:
-			return slices.ContainsFunc(t.Indices, func(e ast.Expr) bool {
-				id, ok := e.(*ast.Ident)
-				return ok && id.Name == name
-			})
-		default:
-			return false
-		}
-	}
+	return w.fn.Recv != nil && len(w.fn.Recv.List) > 0 && scope.IsReceiverTypeParam(w.fn.Recv.List[0].Type, id.Name)
 }
 
 func (w *constWalker) isPackageName(name string) bool {

@@ -12,8 +12,6 @@ func ParseSeverity(s string) Severity {
 	switch s {
 	case "error":
 		return SeverityError
-	case "warn":
-		return SeverityWarn
 	case "info":
 		return SeverityInfo
 	default:

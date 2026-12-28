@@ -401,7 +401,7 @@ func (w *walker) expr(expr ast.Expr) {
 		w.expr(n.Max)
 
 	case *ast.TypeAssertExpr:
-		w.enter(n, nil)
+		w.enter(n, w.active.TypeAssertExpr)
 		w.expr(n.X)
 		w.expr(n.Type)
 
@@ -416,7 +416,7 @@ func (w *walker) expr(expr ast.Expr) {
 		w.expr(n.Value)
 
 	case *ast.StructType:
-		w.enter(n, nil)
+		w.enter(n, w.active.StructType)
 		w.fields(n.Fields)
 
 	case *ast.InterfaceType:
@@ -522,7 +522,7 @@ func (w *walker) stmt(stmt ast.Stmt) {
 		w.stmts(n.Body)
 
 	case *ast.SwitchStmt:
-		w.enter(n, nil)
+		w.enter(n, w.active.SwitchStmt)
 		w.stmt(n.Init)
 		w.expr(n.Tag)
 		w.block(n.Body)
@@ -551,11 +551,11 @@ func (w *walker) stmt(stmt ast.Stmt) {
 		w.call(n.Call)
 
 	case *ast.GoStmt:
-		w.enter(n, nil)
+		w.enter(n, w.active.GoStmt)
 		w.call(n.Call)
 
 	case *ast.IncDecStmt:
-		w.enter(n, nil)
+		w.enter(n, w.active.IncDecStmt)
 		w.expr(n.X)
 
 	case *ast.SendStmt:
