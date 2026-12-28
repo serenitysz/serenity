@@ -7,7 +7,6 @@ import (
 	"iter"
 	"maps"
 	"math"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -99,9 +98,9 @@ func (f *ruleFixture) run() int {
 	return len(f.issues)
 }
 
-// ruleFixtures parses src and returns a fixture for every rule of .github/ci/corpus.json,
-// the config that turns all of them on.
-func ruleFixtures(tb testing.TB, src string) []*ruleFixture {
+// ruleFixtures parses the text of a file and returns a fixture for every rule of .github/ci/corpus.json, the
+// config that turns all of them on.
+func ruleFixtures(tb testing.TB, path, src string) []*ruleFixture {
 	tb.Helper()
 
 	cfg, err := config.Read(filepath.Join("..", "..", ".github", "ci", "corpus.json"))
@@ -118,7 +117,7 @@ func ruleFixtures(tb testing.TB, src string) []*ruleFixture {
 
 	fset := token.NewFileSet()
 
-	file, err := l.parseFile(fset, "bench.go", []byte(src), l.ActiveRules.comments)
+	file, err := l.parseFile(fset, path, []byte(src), l.ActiveRules.comments)
 	if err != nil {
 		tb.Fatalf("the source does not parse: %v", err)
 	}
@@ -344,7 +343,7 @@ func most%[1]d(total int, trim bool) int {
 
 // A rule that finds nothing must not allocate: that is what it does on nearly every node.
 func TestRulesDoNotAllocateOnCleanCode(t *testing.T) {
-	for _, f := range ruleFixtures(t, cleanSource(1)) { // more would be over the limits for a file
+	for _, f := range ruleFixtures(t, "clean.go", cleanSource(1)) { // more would be over the limits for a file
 		if f.missing != "" {
 			t.Errorf("%s: the clean source has no %s for it", f.name, f.missing)
 		}
@@ -363,17 +362,20 @@ func TestRulesDoNotAllocateOnCleanCode(t *testing.T) {
 // BenchmarkRule measures each rule alone, on code it reports, that of its tests, and on code it does not.
 // The second is what most code is: a rule must not allocate there.
 func BenchmarkRule(b *testing.B) {
-	for _, f := range ruleFixtures(b, cleanSource(40)) {
+	for _, f := range ruleFixtures(b, "clean.go", cleanSource(40)) {
 		f.measure(b, "clean")
 	}
 
 	for _, name := range rules.LintRules() {
-		src, err := os.ReadFile(filepath.Join(goldenRules, name, "flagged.go"))
-		if err != nil {
-			b.Fatal(err)
+		path := filepath.Join(goldenRules, name, "flagged.go")
+
+		src, ok := readText(b, path)
+		if !ok { // the rule is about tests
+			path = strings.TrimSuffix(path, ".go") + "_test.go"
+			src, _ = readText(b, path)
 		}
 
-		for _, f := range ruleFixtures(b, string(src)) {
+		for _, f := range ruleFixtures(b, path, src) {
 			if f.name == name && len(f.visits) > 0 {
 				f.measure(b, "issues")
 			}
