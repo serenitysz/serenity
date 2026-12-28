@@ -355,13 +355,11 @@ func TestRulesDoNotAllocateOnCleanCode(t *testing.T) {
 			continue
 		}
 
-		// With the race detector, the pools of regexp lose some of what they get: one try without any is enough.
-		allocs := 1.0
-		for try := 0; try < 10 && allocs != 0; try++ {
-			allocs = testing.AllocsPerRun(10, func() { f.run() })
+		if raceDetector {
+			continue // the pools of regexp lose some of what they get
 		}
 
-		if allocs != 0 {
+		if allocs := testing.AllocsPerRun(10, func() { f.run() }); allocs != 0 {
 			t.Errorf("%s: %v allocations per run, want none", f.name, allocs)
 		}
 	}
