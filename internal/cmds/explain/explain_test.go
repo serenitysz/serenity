@@ -116,6 +116,28 @@ To ignore it, above the code or on its line:
 	}
 }
 
+// A rule that no preset has does nothing without one of its settings, and the output says which.
+func TestRunSaysWhatARuleNeeds(t *testing.T) {
+	for _, name := range rules.LintRules() {
+		r := newRule(rules.RuleNamed(name))
+		needs := ""
+
+		for _, setting := range r.Settings {
+			if setting.Required {
+				needs += setting.Key
+			}
+		}
+
+		if (needs == "") != (len(r.Presets) > 0) {
+			t.Errorf("%s is in %d presets and needs %q", name, len(r.Presets), needs)
+		}
+
+		if out := run(t, "pretty", name); strings.Contains(out, "none • needs "+needs+"\n") != (needs != "") {
+			t.Errorf("%s needs %q, which is not in\n%s", name, needs, out)
+		}
+	}
+}
+
 // What a rule says of its settings starts where the rest does, however long their names are.
 func TestRunAlignsTheSettings(t *testing.T) {
 	for _, rule := range rules.AllRules() {
