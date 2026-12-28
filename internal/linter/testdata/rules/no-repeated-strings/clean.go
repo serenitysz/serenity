@@ -157,3 +157,17 @@ func numbers() []any {
 }
 
 func main() { os.Exit(len(kinds) + len(modes) + len(debug+alias+other+third)) }
+
+type printer interface{ Print(args ...any) }
+
+func names(klog, grpclog, errlog, appLog, my_log, requestLogger, LOG printer, s struct{ Log, log printer }) {
+	klog.Print("klog", "klog", "klog")
+	grpclog.Print("grpclog", "grpclog", "grpclog")
+	errlog.Print("errlog", "errlog", "errlog")
+	appLog.Print("appLog", "appLog", "appLog")
+	my_log.Print("my_log", "my_log", "my_log")
+	requestLogger.Print("requestLogger", "requestLogger", "requestLogger")
+	LOG.Print("LOG", "LOG", "LOG")
+	s.Log.Print("s.Log", "s.Log", "s.Log")
+	s.log.Print("s.log", "s.log", "s.log")
+}

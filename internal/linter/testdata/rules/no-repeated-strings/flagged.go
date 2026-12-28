@@ -107,3 +107,9 @@ func init() {
 }
 
 func run(f func()) { f() }
+
+// A name that only ends in log is not that of a logger.
+func look(catalog, blog, dialog, backlog interface{ Get(name string) string }) (string, string) {
+	return catalog.Get("color") + blog.Get("color"), // want `string "color" is in this file 4 times; limit is 2, so make it a constant`
+		dialog.Get("color") + backlog.Get("color")
+}

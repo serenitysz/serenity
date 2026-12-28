@@ -55,9 +55,11 @@ func callOf(stack []ast.Node) *ast.CallExpr {
 	return nil
 }
 
-// logs matches the functions that get text for people, which no code compares: panic, those of a logger, which has
-// log in its name, and those that are called as a level, such as Info or http.Error.
-const logs = `^panic$|^zap\.|(?i:log(ger|rus)?(\.|$))|\.(Debug|Info|Warn|Error)(w|ln|Context)?$`
+// logs matches the functions that get text for people, which no code compares: panic, those that are called as a
+// level, such as Info or http.Error, and those of a logger, whose name ends in logger or log, but is not a word such
+// as blog, catalog, backlog or prolog.
+const logs = `^panic$|^zap\.|\.(Debug|Info|Warn|Error)(w|ln|Context)?$|` +
+	`(Log|(?i:logger|logrus|(^|[._])([ac-z]|\w*[^\Wabko])?log))(\.|$)`
 
 // NoRepeatedStrings returns the check for strings that a file has more than limit times. Those in allow can be
 // there more often, and those in the arguments of logs and of the functions in allowIn do not count.

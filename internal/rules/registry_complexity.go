@@ -234,7 +234,7 @@ func send(
 		ID:       MaxNestingID,
 		Name:     "max-nesting",
 		Summary:  "Return early, or move code to a function, instead of nesting control flow deeply.",
-		Message:  "control flow is nested more than %n levels deep; return early or move this to a function",
+		Message:  "control flow is nested too deeply; limit is %n, so return early or move this to a function",
 		Preset:   All,
 		Defaults: RuleConfig{Max: new(uint16(5))},
 		Settings: []Setting{{Key: "max", Summary: "The most levels of if, for, switch and select in a function."}},

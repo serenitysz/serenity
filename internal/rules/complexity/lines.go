@@ -6,9 +6,9 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// lines has how many lines of a file have code, how many of these also have a comment, and how many only have
-// comments. The others are blank, also when they are in a comment or in a string.
-type lines struct{ code, both, comments int }
+// lines has how many lines of a file have code, how many of these also have a comment, how many only have
+// comments, and how many blank ones are in a comment. The others are blank too, also when they are in a string.
+type lines struct{ code, both, comments, gaps int }
 
 // countLines counts the lines of a file. Without the comments of its syntax tree, all that they have is code.
 func countLines(runner *rules.Runner) (count lines) {
@@ -31,6 +31,8 @@ func countLines(runner *rules.Runner) (count lines) {
 				count.code++
 			case hasComment:
 				count.comments++
+			case has == &hasComment:
+				count.gaps++
 			}
 
 			hasCode, hasComment, text = false, false, rest

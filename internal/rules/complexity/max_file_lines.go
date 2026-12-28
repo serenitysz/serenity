@@ -24,14 +24,14 @@ func MaxFileLines(limit int, skip []string) rules.Check {
 
 		if len(skip) > 0 {
 			lines := countLines(runner)
-			empty := count - lines.code - lines.comments
 
-			if comments {
-				count -= lines.comments
-			}
-
-			if blank {
-				count -= empty
+			switch {
+			case comments && blank:
+				count = lines.code
+			case comments:
+				count -= lines.comments + lines.gaps
+			default:
+				count = lines.code + lines.comments
 			}
 		}
 
