@@ -873,20 +873,20 @@ config error: 3 problems in the config file
   <tr><td><code>no-unreachable-code</code></td><td>Remove code that never runs, such as what comes after a return.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-exit-after-defer</code></td><td>Do not end the program in a function that has deferred something: it does not run.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-identical-branches</code></td><td>Do not write the same code in two branches of an if or a switch.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
-  <tr><td><code>no-identical-conditions</code></td><td>Do not ask the same twice in a chain of else if, or in a switch.</td><td>strict</td><td></td><td></td></tr>
-  <tr><td><code>no-identical-operands</code></td><td>Do not give an operator the same on both sides.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-identical-conditions</code></td><td>Do not ask the same twice in a chain of else if, or in a switch.</td><td>recommended (error)</td><td></td><td></td></tr>
+  <tr><td><code>no-identical-operands</code></td><td>Do not give an operator the same on both sides.</td><td>recommended (error)</td><td></td><td></td></tr>
   <tr><td><code>no-invalid-dates</code></td><td>Give time.Date numbers that a date can have: it makes another date of the others.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>no-invalid-struct-tags</code></td><td>Write struct tags that the packages which read them understand: they ignore the others.</td><td>strict</td><td><code>allow</code></td><td></td></tr>
-  <tr><td><code>no-recover-outside-defer</code></td><td>Call recover in a function that is deferred: it does nothing anywhere else.</td><td>strict</td><td></td><td></td></tr>
-  <tr><td><code>no-return-in-defer</code></td><td>Do not return a value from a deferred function: nothing gets it.</td><td>strict</td><td></td><td></td></tr>
-  <tr><td><code>no-unconditional-recursion</code></td><td>Do not write a function that calls itself every time that it runs: it never ends.</td><td>strict</td><td></td><td></td></tr>
-  <tr><td><code>no-value-receiver-changes</code></td><td>Give a method that changes its receiver a pointer: any other receiver is a copy.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-recover-outside-defer</code></td><td>Call recover in a function that is deferred: it does nothing anywhere else.</td><td>recommended (error)</td><td></td><td></td></tr>
+  <tr><td><code>no-return-in-defer</code></td><td>Do not return a value from a deferred function: nothing gets it.</td><td>recommended (error)</td><td></td><td></td></tr>
+  <tr><td><code>no-unconditional-recursion</code></td><td>Do not write a function that calls itself every time that it runs: it never ends.</td><td>recommended (error)</td><td></td><td></td></tr>
+  <tr><td><code>no-value-receiver-changes</code></td><td>Give a method that changes its receiver a pointer: any other receiver is a copy.</td><td>recommended (error)</td><td></td><td></td></tr>
   <tr><td><code>no-wrong-marshal-receiver</code></td><td>Give methods such as MarshalJSON a value receiver, and those such as UnmarshalJSON a pointer.</td><td>all</td><td></td><td></td></tr>
   <tr><td><code>no-redundant-bool-if</code></td><td>Use a condition as it is instead of an if that turns it into true or false.</td><td>strict</td><td></td><td>safe or unsafe</td></tr>
   <tr><th align="left">Concurrency</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>
-  <tr><td><code>no-atomic-assign</code></td><td>Do not assign the result of a function of sync/atomic to the variable that it changes.</td><td>strict</td><td></td><td>safe</td></tr>
-  <tr><td><code>no-captured-results</code></td><td>Do not share a named result with a goroutine that can run after the function returns.</td><td>strict</td><td></td><td></td></tr>
-  <tr><td><code>no-sync-by-value</code></td><td>Pass a lock, and what has one, by pointer: a copy is another lock.</td><td>strict</td><td></td><td></td></tr>
+  <tr><td><code>no-atomic-assign</code></td><td>Do not assign the result of a function of sync/atomic to the variable that it changes.</td><td>recommended (error)</td><td></td><td>safe</td></tr>
+  <tr><td><code>no-captured-results</code></td><td>Do not share a named result with a goroutine that can run after the function returns.</td><td>recommended (error)</td><td></td><td></td></tr>
+  <tr><td><code>no-sync-by-value</code></td><td>Pass a lock, and what has one, by pointer: a copy is another lock.</td><td>recommended (error)</td><td></td><td></td></tr>
   <tr><td><code>no-waitgroup-go-misuse</code></td><td>Do not call Done, or panic, in a function given to the Go method of a sync.WaitGroup.</td><td>strict</td><td></td><td></td></tr>
   <tr><td><code>use-waitgroup-go</code></td><td>Start a goroutine with the Go method of a sync.WaitGroup, which calls Add and Done itself.</td><td>strict</td><td></td><td>safe</td></tr>
   <tr><th align="left">Complexity</th><th align="left">What it asks for</th><th>Preset</th><th>Options</th><th>Fix</th></tr>

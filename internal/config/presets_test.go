@@ -43,8 +43,11 @@ func TestPresets(t *testing.T) {
 		return strings.Join(all, " ")
 	}
 
-	recommended := "max-params=warn no-bare-returns=error no-defer-in-loop=error no-dot-imports=error " +
-		"no-empty-structs=warn use-const=warn use-context-first=warn use-slice-capacity=warn"
+	recommended := "max-params=warn no-atomic-assign=error no-bare-returns=error no-captured-results=error " +
+		"no-defer-in-loop=error no-dot-imports=error no-empty-structs=warn no-identical-conditions=error " +
+		"no-identical-operands=error no-recover-outside-defer=error no-return-in-defer=error no-sync-by-value=error " +
+		"no-unconditional-recursion=error no-value-receiver-changes=error use-const=warn use-context-first=warn " +
+		"use-slice-capacity=warn"
 
 	if got := severities(Default()); got != recommended {
 		t.Errorf("without a config the rules are\n%s\nwant\n%s", got, recommended)

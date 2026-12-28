@@ -2,12 +2,13 @@ package rules
 
 var concurrencyRules = []RuleMetadata{
 	{
-		ID:      NoAtomicAssignID,
-		Name:    "no-atomic-assign",
-		Summary: "Do not assign the result of a function of sync/atomic to the variable that it changes.",
-		Message: "atomic.%a changes %b already; the assignment is not atomic, and can undo what another goroutine does",
-		Preset:  Strict,
-		Fixes:   IssueFixableFlag,
+		ID:       NoAtomicAssignID,
+		Name:     "no-atomic-assign",
+		Summary:  "Do not assign the result of a function of sync/atomic to the variable that it changes.",
+		Message:  "atomic.%a changes %b already; the assignment is not atomic, and can undo what another goroutine does",
+		Preset:   Recommended,
+		Defaults: RuleConfig{Severity: "error"},
+		Fixes:    IssueFixableFlag,
 		Wrong: `
 func hit(count *int64) {
 	*count = atomic.AddInt64(count, 1)
@@ -24,7 +25,8 @@ func hit(count *int64) {
 		Summary: "Do not share a named result with a goroutine that can run after the function returns.",
 		Message: "the goroutine uses the result %1 of a function that can return before it ends; " +
 			"give it a variable of its own",
-		Preset: Strict,
+		Preset:   Recommended,
+		Defaults: RuleConfig{Severity: "error"},
 		Wrong: `
 func load() (data []byte, err error) {
 	go func() {
@@ -54,11 +56,12 @@ func load() ([]byte, error) {
 		Same: []string{"revive datarace"},
 	},
 	{
-		ID:      NoSyncByValueID,
-		Name:    "no-sync-by-value",
-		Summary: "Pass a lock, and what has one, by pointer: a copy is another lock.",
-		Message: "a call copies the %b[ in %1]; use a pointer",
-		Preset:  Strict,
+		ID:       NoSyncByValueID,
+		Name:     "no-sync-by-value",
+		Summary:  "Pass a lock, and what has one, by pointer: a copy is another lock.",
+		Message:  "a call copies the %b[ in %1]; use a pointer",
+		Preset:   Recommended,
+		Defaults: RuleConfig{Severity: "error"},
 		Wrong: `
 func work(wg sync.WaitGroup, job func()) {
 	defer wg.Done()

@@ -168,11 +168,12 @@ func price(member bool, amount int) int {
 		},
 	},
 	{
-		ID:      NoIdenticalConditionsID,
-		Name:    "no-identical-conditions",
-		Summary: "Do not ask the same twice in a chain of else if, or in a switch.",
-		Message: "line %n asks the same, so this is never true here",
-		Preset:  Strict,
+		ID:       NoIdenticalConditionsID,
+		Name:     "no-identical-conditions",
+		Summary:  "Do not ask the same twice in a chain of else if, or in a switch.",
+		Message:  "line %n asks the same, so this is never true here",
+		Preset:   Recommended,
+		Defaults: RuleConfig{Severity: "error"},
 		Wrong: `
 func grade(score int) string {
 	switch {
@@ -201,11 +202,12 @@ func grade(score int) string {
 		},
 	},
 	{
-		ID:      NoIdenticalOperandsID,
-		Name:    "no-identical-operands",
-		Summary: "Do not give an operator the same on both sides.",
-		Message: "%a has the same operand twice; one of them should be something else",
-		Preset:  Strict,
+		ID:       NoIdenticalOperandsID,
+		Name:     "no-identical-operands",
+		Summary:  "Do not give an operator the same on both sides.",
+		Message:  "%a has the same operand twice; one of them should be something else",
+		Preset:   Recommended,
+		Defaults: RuleConfig{Severity: "error"},
 		Wrong: `
 func isInside(x, y, size int) bool {
 	return x < size && x < size
@@ -263,7 +265,8 @@ var deadline = time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)`,
 		Summary: "Call recover in a function that is deferred: it does nothing anywhere else.",
 		Message: "{recover runs too early here to stop a panic|nothing defers this function, so recover stops no panic|" +
 			"nothing defers %a, so recover stops no panic}; defer a function that calls it",
-		Preset: Strict,
+		Preset:   Recommended,
+		Defaults: RuleConfig{Severity: "error"},
 		Wrong: `
 func run(job func()) {
 	defer recover()
@@ -283,11 +286,12 @@ func run(job func()) {
 		Same: []string{"revive defer"},
 	},
 	{
-		ID:      NoReturnInDeferID,
-		Name:    "no-return-in-defer",
-		Summary: "Do not return a value from a deferred function: nothing gets it.",
-		Message: "nothing gets what a deferred function returns; give it to a named result of the function around",
-		Preset:  Strict,
+		ID:       NoReturnInDeferID,
+		Name:     "no-return-in-defer",
+		Summary:  "Do not return a value from a deferred function: nothing gets it.",
+		Message:  "nothing gets what a deferred function returns; give it to a named result of the function around",
+		Preset:   Recommended,
+		Defaults: RuleConfig{Severity: "error"},
 		Wrong: `
 func save(f *os.File) error {
 	defer func() error {
@@ -307,11 +311,12 @@ func save(f *os.File) (err error) {
 		Same: []string{"revive defer"},
 	},
 	{
-		ID:      NoUnconditionalRecursionID,
-		Name:    "no-unconditional-recursion",
-		Summary: "Do not write a function that calls itself every time that it runs: it never ends.",
-		Message: "%a calls itself here every time that it runs, so it never ends",
-		Preset:  Strict,
+		ID:       NoUnconditionalRecursionID,
+		Name:     "no-unconditional-recursion",
+		Summary:  "Do not write a function that calls itself every time that it runs: it never ends.",
+		Message:  "%a calls itself here every time that it runs, so it never ends",
+		Preset:   Recommended,
+		Defaults: RuleConfig{Severity: "error"},
 		Wrong: `
 type Celsius int
 
@@ -327,11 +332,12 @@ func (c Celsius) String() string {
 		Same: []string{"revive unconditional-recursion", "staticcheck SA5007"},
 	},
 	{
-		ID:      NoValueReceiverChangesID,
-		Name:    "no-value-receiver-changes",
-		Summary: "Give a method that changes its receiver a pointer: any other receiver is a copy.",
-		Message: "the receiver is a copy, and nothing reads this change of %a; use a pointer receiver",
-		Preset:  Strict,
+		ID:       NoValueReceiverChangesID,
+		Name:     "no-value-receiver-changes",
+		Summary:  "Give a method that changes its receiver a pointer: any other receiver is a copy.",
+		Message:  "the receiver is a copy, and nothing reads this change of %a; use a pointer receiver",
+		Preset:   Recommended,
+		Defaults: RuleConfig{Severity: "error"},
 		Wrong: `
 type Counter struct{ total int }
 
