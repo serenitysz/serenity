@@ -45,7 +45,7 @@ func Opposite(runner *rules.Runner, cond ast.Expr) (code string, exact bool) {
 		case c.Op == token.EQL || c.Op == token.NEQ:
 			exact = true
 		default:
-			exact = isNeverNaN(runner, c.X) || isNeverNaN(runner, c.Y)
+			exact = isLen(c.X) || isLen(c.Y) || isNeverNaN(runner, c.X) || isNeverNaN(runner, c.Y)
 
 			if c.Op == token.GTR && isLen(c.X) && y == "0" {
 				op = "=="
@@ -84,7 +84,7 @@ func isNeverNaN(runner *rules.Runner, expr ast.Expr) bool {
 	types := scope.Types{Runner: runner}
 	typ, ok := types.Of(runner.Stack, expr).(*ast.Ident)
 
-	return isLen(expr) || ok && rules.IsBasicType(typ.Name) && !strings.HasPrefix(typ.Name, "float")
+	return ok && rules.IsBasicType(typ.Name) && !strings.HasPrefix(typ.Name, "float")
 }
 
 // isLen reports whether an expression is a call of len or cap.

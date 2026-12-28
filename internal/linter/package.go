@@ -76,8 +76,10 @@ type file struct {
 	// generated is set for a generated file that the run does not lint.
 	generated bool
 
-	parsing sync.Once
-	tree    *ast.File // see parsed
+	outlining sync.Once
+	short     []byte // see outline
+	parsing   sync.Once
+	tree      *ast.File // see parsed
 
 	// The rest is what linting it leaves.
 
@@ -157,12 +159,67 @@ func (l *Linter) parsed(p *pkg, i int) *ast.File {
 	f := p.files[i]
 
 	f.parsing.Do(func() {
-		if tree, err := parser.ParseFile(token.NewFileSet(), f.path, f.src, parser.SkipObjectResolution); err == nil {
-			f.tree = tree
+		for _, src := range [][]byte{f.outline(), f.src} {
+			if tree, err := parser.ParseFile(token.NewFileSet(), f.path, src, parser.SkipObjectResolution); err == nil {
+				f.tree = tree
+				return
+			}
 		}
 	})
 
 	return f.tree
+}
+
+// outline returns the source without its comments and what its functions do. That is most of it, and nothing asks
+// the rest of a package for it.
+func (f *file) outline() []byte {
+	f.outlining.Do(func() { f.short = outline(f.src) })
+
+	return f.short
+}
+
+// outline leaves out the lines of a body as gofmt writes it: all are blank or start with a tab, up to the one of
+// the closing brace. Other functions stay as they are, and so do comments that do not start their line.
+func outline(src []byte) []byte {
+	const (
+		none  = -1
+		share = 2 // what is left of most files is less than half
+	)
+
+	short := make([]byte, 0, len(src)/share)
+	body := none // where the one around a line starts
+
+	for kept, at := 0, 0; ; {
+		length := bytes.IndexByte(src[at:], '\n') + 1
+		if length == 0 {
+			return append(short, src[kept:]...)
+		}
+
+		line := src[at : at+length]
+
+		switch {
+		case body != none && line[0] == '}':
+			short = append(short, src[kept:body]...)
+			kept, body = at, none
+		case body == none || line[0] != '\t' && line[0] != '\n':
+			body = none
+
+			if startsBody(line) {
+				body = at + length
+			} else if bytes.HasPrefix(line, []byte("//")) {
+				short = append(short, src[kept:at]...)
+				kept = at + length
+			}
+		}
+
+		at += length
+	}
+}
+
+// startsBody reports whether a line is the last one of a signature.
+func startsBody(line []byte) bool {
+	return (line[0] == ')' || bytes.HasPrefix(line, []byte("func "))) && bytes.HasSuffix(line, []byte(" {\n")) &&
+		!bytes.HasSuffix(line, []byte("struct {\n")) && !bytes.HasSuffix(line, []byte("interface {\n"))
 }
 
 // declaring returns the files of the package that may declare a name, at package level or as a
@@ -210,7 +267,7 @@ func (l *Linter) fileDeclaring(p *pkg, name string, n int) int {
 	defer s.mu.Unlock()
 
 	for ; n >= len(s.found) && s.next < len(p.files); s.next++ {
-		if l.read(p, s.next) && mayDeclare(p.files[s.next].src, []byte(name)) {
+		if l.read(p, s.next) && mayDeclare(p.files[s.next].outline(), []byte(name)) {
 			s.found = append(s.found, s.next)
 		}
 	}
@@ -400,7 +457,7 @@ func declaresAt(before, after []byte) bool {
 	case ')':
 		// After the receiver of a method, and before its parameters.
 		after = bytes.TrimLeft(after, blanks+"\n")
-		return len(after) > 0 && (after[0] == '(' || after[0] == '/')
+		return len(after) > 0 && bytes.IndexByte([]byte("([/"), after[0]) >= 0
 	case '(':
 		before = bytes.TrimRight(before[:len(before)-1], blanks+"\n") // the first of a group
 	}

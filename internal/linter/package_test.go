@@ -367,3 +367,38 @@ func TestRun_FilesOfAPackageOnSeveralWorkers(t *testing.T) {
 		}
 	}
 }
+
+func TestMayDeclare(t *testing.T) {
+	t.Parallel()
+
+	for src, want := range map[string]bool{
+		"func x() {}":                              true,
+		"func x[T any]() {}":                       true,
+		"func (a A) x() {}":                        true,
+		"func (a A) x[T any](t T) {}":              true,
+		"func (a A[T]) /* a */ x /* b */ () {}":    true,
+		"type x int":                               true,
+		"type (\n\ta int\n\tx = a\n)":              true,
+		"type A int; type x int":                   true,
+		"var x int":                                true,
+		"var a, x = 1, 2":                          true,
+		"var (\n\ta, x int\n)":                     true,
+		"var (x int)":                              true,
+		"var ( // a\n\tx = 1\n)":                   true,
+		"const x = 1":                              true,
+		"const (\n\ta = iota\n\tx\n)":              true,
+		"func a() { x() }":                         false,
+		"func a() {\n\tx()\n\tx.y()\n\tx++\n}":     false,
+		"func a() { b(1, x); b(x, 1); b(c.x) }":    false,
+		"func a() (b.x, *x, []x) { return x, 1 }":  false,
+		"func xy() {}\n\nvar ax, xé int":           false,
+		"func (a x) b() {}\n\nfunc (*x) c() {}":    false,
+		"var a = x\n\nvar b x\n\nvar c, d = x, 1":  false,
+		"type a struct{ x int }\n\ntype b []x":     false,
+		"import \"x\"\n\n// x is here.\nvar a int": false,
+	} {
+		if got := mayDeclare([]byte("package a\n\n"+src+"\n"), []byte("x")); got != want {
+			t.Errorf("%s: got %v", src, got)
+		}
+	}
+}

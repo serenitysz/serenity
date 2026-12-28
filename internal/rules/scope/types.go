@@ -169,8 +169,13 @@ func (r *Types) Elem(typ ast.Expr) ast.Expr {
 
 // result returns the type of a call: of the first result of a function, or the one that make is given.
 func (r *Types) result(stack []ast.Node, call *ast.CallExpr) ast.Expr {
-	if IsNamed(call.Fun, "make") && len(call.Args) > 0 && !isHidden(stack, call.Fun.(*ast.Ident)) {
-		return call.Args[0]
+	if id, ok := call.Fun.(*ast.Ident); ok && !isHidden(stack, id) {
+		switch {
+		case rules.IsBasicType(id.Name):
+			return id
+		case id.Name == "make" && len(call.Args) > 0:
+			return call.Args[0]
+		}
 	}
 
 	fn := r.signature(stack, ast.Unparen(call.Fun))
@@ -245,6 +250,10 @@ func (r *Types) function(receiver, name string) *ast.FuncDecl {
 				rules.ReceiverType(fn) == receiver {
 				return fn
 			}
+		}
+
+		if receiver == "" && InFile(file, name) != nil {
+			break // a type or a variable
 		}
 	}
 
