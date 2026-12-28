@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -22,7 +23,7 @@ func NoInsecureURLs(allow []string) rules.Check {
 			return
 		}
 
-		if url := text[1 : len(text)-1]; isRemote(host(rest)) && !allowed.Match(url) {
+		if url := text[1 : len(text)-1]; isRemote(host(rest)) && !isPublic(rest) && !allowed.Match(url) {
 			runner.Report(node.Pos(), rules.Issue{ArgStr1: rules.PackContext2(url, scheme)})
 		}
 	}
@@ -46,30 +47,44 @@ func host(url string) string {
 	return strings.ToLower(url)
 }
 
-// isRemote reports whether a host is a server somewhere else: not this machine, one of its network, one of an
-// example, nor the start of the name of a format.
+// isRemote reports whether a host is a server somewhere else: not this machine, one of its network, nor one of
+// an example.
 func isRemote(host string) bool {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return ip.IsGlobalUnicast() && !ip.IsPrivate()
 	}
 
-	first, rest, hasDot := strings.Cut(host, ".")
+	_, rest, hasDot := strings.Cut(host, ".")
 
-	switch {
-	case !hasDot, first == "ns", first == "schemas", first == "xmlns":
-		return false
-	case slices.Contains(localDomains, rest[strings.LastIndexByte(rest, '.')+1:]):
-		return false
+	return hasDot && !slices.Contains(localDomains, rest[strings.LastIndexByte(rest, '.')+1:]) &&
+		!slices.ContainsFunc(names, func(name string) bool { return host == name || rest == name })
+}
+
+// isPublic reports whether a URL says that it is the name of a format, which nobody asks for, or where to get
+// something that has a signature of its own, such as a certificate.
+func isPublic(url string) bool {
+	isSign := func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }
+
+	for word := range strings.FieldsFuncSeq(url, isSign) {
+		if slices.Contains(publicWords, strings.ToLower(strings.TrimRight(word, "0123456789"))) { // crl3
+			return true
+		}
 	}
 
-	return !slices.ContainsFunc(names, func(name string) bool { return host == name || rest == name })
+	return false
 }
 
 // localDomains are the ends of the names that no public server has.
-var localDomains = []string{"example", "home", "internal", "invalid", "lan", "local", "localhost", "test"}
+var localDomains = []string{"example", "home", "internal", "invalid", "lan", "local", "localhost", "sock", "test"}
 
-// names are the hosts of examples, and those in the names of formats, such as XML namespaces, which nobody asks.
+// names are the hosts of examples, and those in the names of formats, such as XML namespaces.
 var names = []string{
-	"docs.oasis-open.org", "example.com", "example.net", "example.org", "json-schema.org", "purl.org",
-	"sitemaps.org", "www.w3.org",
+	"docs.oasis-open.org", "example.com", "example.net", "example.org", "oauth.net", "openid.net", "purl.org",
+	"sitemaps.org", "spdx.org", "www.w3.org",
+}
+
+// publicWords are in the names of formats, or in the addresses of what a certificate authority signs.
+var publicWords = []string{
+	"cer", "crl", "crt", "dtd", "dtds", "namespace", "namespaces", "ns", "ocsp", "p7b", "p7c", "schema", "schemas",
+	"timestamp", "wsdl", "xmlns", "xsd",
 }

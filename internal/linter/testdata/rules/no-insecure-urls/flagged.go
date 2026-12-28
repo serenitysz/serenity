@@ -8,6 +8,7 @@ const (
 	six    = "http://[2001:4860:4860::8888]:80/x" // want `anyone on the way can read and change what goes to "http://[2001:4860:4860::8888]:80/x"; use https`
 	format = "http://%s.acme.com/"                // want `anyone on the way can read and change what goes to "http://%s.acme.com/"; use https`
 	fake   = "http://localhost.acme.com"          // want `anyone on the way can read and change what goes to "http://localhost.acme.com"; use https`
+	specs  = "http://acme.com/inspections"        // want `anyone on the way can read and change what goes to "http://acme.com/inspections"; use https`
 )
 
 func get(ask func(string)) {
