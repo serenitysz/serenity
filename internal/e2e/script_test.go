@@ -481,7 +481,7 @@ func difference(want, got string) string {
 }
 
 var (
-	place = regexp.MustCompile(`\$(WORK|CACHE)[^\s"':;,]*`)
+	place = regexp.MustCompile(`\$(WORK|CACHE)[^\s\x1b"':;,]*`)
 	stamp = regexp.MustCompile(`\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d(\.\d+)?)?Z?`)
 	sha   = regexp.MustCompile(`\b[0-9a-f]{40}\b`)
 )

@@ -1,12 +1,16 @@
 package update
 
 import (
+	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -96,6 +100,57 @@ func TestReplace(t *testing.T) {
 
 	if err := replace(filepath.Join(dir, "none"), nil); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("without a binary: got %v", err)
+	}
+}
+
+// An editor or a hook can start serenity at any time, also while an update replaces it.
+func TestReplace_WhileItStarts(t *testing.T) {
+	t.Parallel()
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	program, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started.exe")
+
+	if err := os.WriteFile(started, program, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var starts sync.WaitGroup
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer func() {
+		stop()
+		starts.Wait()
+	}()
+
+	for range 4 {
+		starts.Go(func() {
+			for ctx.Err() == nil {
+				_ = exec.Command(started, "-test.run=^$").Run()
+			}
+		})
+	}
+
+	for i := range 50 {
+		exe := filepath.Join(dir, strconv.Itoa(i), "serenity.exe")
+
+		err := errors.Join(os.Mkdir(filepath.Dir(exe), 0o755), os.Link(started, exe))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := replace(exe, []byte("new")); err != nil {
+			t.Errorf("update %d: %v", i, err)
+		}
 	}
 }
 
