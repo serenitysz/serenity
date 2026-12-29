@@ -35,7 +35,7 @@ func Notify() {
 
 	if latest, ok := parseVersion(latest); ok && isNewer(latest) {
 		if _, kind, err := findInstall(); err == nil {
-			render.Logf(os.Stderr, render.Info, "Serenity %s is available (this is %s). Run %s",
+			render.Stderr.Info("Serenity %s is available (this is %s). Run %s",
 				render.Paint(latest, render.Green, false), version.Version, render.Paint(kind.command(""), render.Bold, false))
 		}
 	}

@@ -536,7 +536,7 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 {"version":1,"serenity":"1.0.0","diagnostics":[
 {"rule":"no-unwrapped-errors","id":2,"severity":"error","path":"api/user.go","line":42,"column":10,"message":"error value \"err\" in function \"Load\" should be wrapped before it is returned","fix":"unsafe","docs":"https://serenity-website-amber.vercel.app/docs/rules/no-unwrapped-errors","source":"\t\treturn err"},
 {"rule":"no-magic-numbers","id":9,"severity":"warn","path":"api/user.go","line":57,"column":18,"message":"extract magic number \"3\" into a named constant in function \"Load\"","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/rules/no-magic-numbers","source":"\tfor i := 0; i < 3; i++ {"}
-],"summary":{"total":2,"errors":1,"warnings":1,"infos":0,"fixable":0,"unsafeFixable":1,"fixed":0,"failOn":"warn","failed":true,"limitReached":false}}
+],"summary":{"total":2,"errors":1,"warnings":1,"infos":0,"fixable":0,"unsafeFixable":1,"fixed":0,"suppressed":0,"failOn":"warn","failed":true,"limitReached":false}}
 ```
 
 <div align="center">
@@ -1245,11 +1245,11 @@ jobs:
   </tr>
   <tr>
     <td><code>2</code></td>
-    <td>Usage or configuration error: unknown flag or format, missing path, invalid config file.</td>
+    <td>It could not run, or not in every folder: unknown flag or format, missing path, invalid config file, or something that the system refuses, such as writing to a full disk.</td>
   </tr>
   <tr>
     <td><code>3</code></td>
-    <td>Internal error inside Serenity.</td>
+    <td>A bug of Serenity. Please <a href="https://github.com/serenitysz/serenity/issues">report it</a>.</td>
   </tr>
 </table>
 

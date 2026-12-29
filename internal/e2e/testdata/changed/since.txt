@@ -20,8 +20,6 @@ cmp stdout two.txt
 cmp stderr unknown.txt
 !2 serenity check --since --write
 stderr '^failed: could not compare with --write:'
-!2 serenity check --since ''
-stderr '^failed: '
 
 -- a.go --
 package a

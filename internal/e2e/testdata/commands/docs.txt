@@ -2,7 +2,7 @@
 
 [!linux] skip 'the program that opens a page is another one there'
 
-!3 serenity docs
+!2 serenity docs
 cmp stderr nowhere.txt
 
 chmod 755 bin/xdg-open
@@ -15,7 +15,7 @@ wait opened.txt '^https://.*/docs$'
 #!/bin/sh
 echo "$1" >> opened.txt
 -- nowhere.txt --
-internal error: could not open the browser: exec: "xdg-open": executable file not found in $PATH
+failed: could not open the browser: exec: "xdg-open": executable file not found in $PATH
 hint: the documentation is at
       https://serenity-website-amber.vercel.app/docs
 -- want.txt --

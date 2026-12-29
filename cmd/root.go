@@ -23,7 +23,11 @@ var rootCmd = &cobra.Command{
 	Version:       version.Version,
 	Use:           "serenity <command> [flags]",
 	Short:         "An aggressive, no-noise and ultra fast Go linter",
-	PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		if err := refuseEmpty(cmd, args); err != nil {
+			return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		}
+
 		noColor, err := cmd.Flags().GetBool("no-color")
 		if err != nil {
 			return exception.InternalError("could not read --no-color: %w", err)
@@ -38,10 +42,16 @@ var rootCmd = &cobra.Command{
 }
 
 func Exec() {
+	rootCmd.SetOut(render.Stdout)
+
 	cmd, err := rootCmd.ExecuteC()
 	if err != nil && !started {
 		err = usageError(cmd, err)
 		check.WriteUsageError(os.Stdout, formatValues(os.Args[1:]), err)
+	}
+
+	if lost := render.Lost(); err == nil && lost != nil {
+		err = exception.CommandError("could not write the output: %w", lost)
 	}
 
 	noColor, _ := rootCmd.PersistentFlags().GetBool("no-color")

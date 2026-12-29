@@ -52,7 +52,7 @@ func Write(w io.Writer, format, indent string, command func() (Document, error))
 	}
 
 	if err != nil {
-		return exception.InternalError("could not write the output: %w", err)
+		return exception.CommandError("could not write the output: %w", err)
 	}
 
 	return nil

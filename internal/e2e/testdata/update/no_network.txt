@@ -1,7 +1,7 @@
 # Without a network, an update says so and changes nothing.
 
-!3 serenity update
-stderr '^internal error: could not look for a new version: could not reach the releases: '
+!2 serenity update
+stderr '^failed: could not look for a new version: could not reach the releases: '
 stderr '^hint: try again, or download it from$'
-!3 serenity update --check
-stderr '^internal error: could not look for a new version: could not reach the releases: '
+!2 serenity update --check
+stderr '^failed: could not look for a new version: could not reach the releases: '

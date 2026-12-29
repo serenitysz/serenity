@@ -82,7 +82,7 @@ func (o *initOptions) start() error {
 
 	folder, err := filepath.Abs(filepath.Dir(o.output))
 	if err != nil {
-		return exception.InternalError("could not resolve %q: %w", o.output, err)
+		return exception.CommandError("could not resolve %q: %w", o.output, err)
 	}
 
 	above, err := config.Above(folder)

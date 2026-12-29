@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/rules"
@@ -87,7 +89,7 @@ func readText(path string) ([]byte, error) {
 
 	data, err := readfile.File(path)
 	if err != nil {
-		return nil, exception.ConfigError("could not read config file %q: %w", path, err)
+		return nil, exception.ConfigError("could not read config file %q: %w", path, errors.Unwrap(err))
 	}
 
 	return data, nil

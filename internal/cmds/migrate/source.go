@@ -675,7 +675,7 @@ func (s *source) write(l *linter.Linter, path string) error {
 	}
 
 	if err := writefile.Replace(path, s.src, text); err != nil {
-		return exception.InternalError("could not write %q: %w", path, errors.Unwrap(err))
+		return exception.CommandError("could not write %q: %w", path, errors.Unwrap(err))
 	}
 
 	return nil

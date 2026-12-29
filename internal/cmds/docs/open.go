@@ -26,7 +26,7 @@ func Open() error {
 
 	if err := cmd.Start(); err != nil {
 		return exception.WithHint(
-			exception.InternalError("could not open the browser: %w", err),
+			exception.CommandError("could not open the browser: %w", err),
 			"the documentation is at "+docsURL,
 		)
 	}

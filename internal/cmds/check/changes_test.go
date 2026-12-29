@@ -208,13 +208,11 @@ func TestChanged_Errors(t *testing.T) {
 	r := branch(t)
 
 	for args, want := range map[string]string{
-		"--since=":                  "--since is empty",
-		"--since nope":              "could not compare with nope",
-		"--staged --write":          "--staged cannot be used with --write",
-		"--staged --changed":        "--staged cannot be used with --changed or --since",
-		"--staged --since=HEAD":     "--staged cannot be used with --changed or --since",
-		"--staged --since=":         "--staged cannot be used with --changed or --since",
-		"--staged --since= --write": "--staged cannot be used with --write",
+		"--since nope":               "could not compare with nope",
+		"--staged --write":           "--staged cannot be used with --write",
+		"--staged --changed":         "--staged cannot be used with --changed or --since",
+		"--staged --since=HEAD":      "--staged cannot be used with --changed or --since",
+		"--staged --since=a --write": "--staged cannot be used with --write",
 	} {
 		stdout, _, err := checkArgs(t, r.Dir, append(strings.Fields(args), "-f", "json")...)
 		if exception.ExitCode(err) != exception.ExitUsage || !strings.Contains(err.Error(), want) ||

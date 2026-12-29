@@ -72,7 +72,7 @@ func (r *report) create(stdout io.Writer) (*rules.Config, error) {
 	switch {
 	case r.Output == Stdout:
 		if _, err := stdout.Write(data); err != nil {
-			return nil, exception.InternalError("could not write the config: %w", err)
+			return nil, exception.CommandError("could not write the config: %w", err)
 		}
 	case !r.opts.DryRun:
 		if err := config.Create(r.Output, data, r.opts.Force); err != nil {

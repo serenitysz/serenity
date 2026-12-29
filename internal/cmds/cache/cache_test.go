@@ -174,9 +174,6 @@ func TestUsageErrors(t *testing.T) {
 
 	for name, run := range map[string]func(out *bytes.Buffer) error{
 		"format": func(out *bytes.Buffer) error { return Info(out, "xml") },
-		"empty path": func(out *bytes.Buffer) error {
-			return Clean(out, []string{""}, CleanOptions{Format: document.Pretty})
-		},
 		"file": func(out *bytes.Buffer) error {
 			return Clean(out, []string{filepath.Join(root, "a", "x.go")}, CleanOptions{Format: document.Pretty})
 		},
@@ -192,7 +189,7 @@ func TestUsageErrors(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := Clean(&out, []string{""}, CleanOptions{Format: document.JSON}); err == nil || !strings.Contains(out.String(), `"kind":"usage"`) {
+	if err := Clean(&out, []string{filepath.Join(root, "a", "x.go")}, CleanOptions{Format: document.JSON}); err == nil || !strings.Contains(out.String(), `"kind":"usage"`) {
 		t.Errorf("got %v and %q", err, out.String())
 	}
 

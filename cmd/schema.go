@@ -1,10 +1,8 @@
 package cmd
 
 import (
-	"os"
-
 	"github.com/serenitysz/serenity/internal/config"
-	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/spf13/cobra"
 )
 
@@ -17,13 +15,7 @@ func newSchemaCmd() *cobra.Command {
 with the schema that its $schema names, so it is only needed where that URL cannot be reached.`,
 		Example: "  serenity schema > schema.json",
 		Args:    cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			if _, err := os.Stdout.Write(config.Schema()); err != nil {
-				return exception.InternalError("could not write the schema: %w", err)
-			}
-
-			return nil
-		},
+		Run:     func(*cobra.Command, []string) { _, _ = render.Stdout.Write(config.Schema()) },
 	}
 }
 

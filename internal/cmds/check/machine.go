@@ -389,7 +389,7 @@ func WriteJSONError(w io.Writer, err error) error {
 	buf = append(appendJSONError(buf, err), "}\n"...)
 
 	if _, err := w.Write(buf); err != nil {
-		return exception.InternalError("could not write the error document: %w", err)
+		return exception.CommandError("could not write the error document: %w", err)
 	}
 
 	return nil
@@ -667,7 +667,7 @@ func writeSARIFError(w io.Writer, err error, base string) error {
 	buf = append(appendSARIFInvocation(append(buf, `]}},"results":[],`...), err), "}]}\n"...)
 
 	if _, err := w.Write(buf); err != nil {
-		return exception.InternalError("could not write the error document: %w", err)
+		return exception.CommandError("could not write the error document: %w", err)
 	}
 
 	return nil

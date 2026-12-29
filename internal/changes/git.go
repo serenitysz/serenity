@@ -199,7 +199,7 @@ func (r *reader) load(blobs map[string]string) (map[string][]byte, error) {
 	}
 
 	if r.start(); r.err != nil {
-		return nil, exception.InternalError("could not start git: %w", r.err)
+		return nil, exception.CommandError("could not start git: %w", r.err)
 	}
 
 	// git answers while it reads, and stops reading when nobody takes the answers.
@@ -232,7 +232,7 @@ func (r *reader) failed(path string, err error) error {
 		err = firstLine(r.said.String())
 	}
 
-	return exception.InternalError("could not read %q from git: %w", path, err)
+	return exception.CommandError("could not read %q from git: %w", path, err)
 }
 
 // all runs git commands at the same time and returns what each prints.

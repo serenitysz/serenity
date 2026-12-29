@@ -1,10 +1,10 @@
 package cmd
 
 import (
-	"os"
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/suggest"
 	"github.com/spf13/cobra"
 )
@@ -28,13 +28,13 @@ func newCompletionCmd() *cobra.Command {
 			case "":
 				return cmd.Help()
 			case "bash":
-				return root.GenBashCompletionV2(os.Stdout, true)
+				return root.GenBashCompletionV2(render.Stdout, true)
 			case "zsh":
-				return root.GenZshCompletion(os.Stdout)
+				return root.GenZshCompletion(render.Stdout)
 			case "fish":
-				return root.GenFishCompletion(os.Stdout, true)
+				return root.GenFishCompletion(render.Stdout, true)
 			case "powershell":
-				return root.GenPowerShellCompletionWithDesc(os.Stdout)
+				return root.GenPowerShellCompletionWithDesc(render.Stdout)
 			default:
 				return exception.WithHint(exception.CommandError("unknown shell %q", shell), suggest.Hint(shell, shells...))
 			}

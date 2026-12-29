@@ -57,7 +57,7 @@ func Exists(path string) (bool, error) {
 		return false, nil
 	}
 
-	return false, exception.InternalError("could not access %q: %w", path, err)
+	return false, exception.CommandError("could not access %q: %w", path, errors.Unwrap(err))
 }
 
 func SearchConfigPath() (string, error) {
@@ -70,7 +70,7 @@ func SearchConfigPath() (string, error) {
 	wd, err := os.Getwd()
 
 	if err != nil {
-		return "", exception.InternalError("could not determine the current working directory: %w", err)
+		return "", exception.CommandError("could not determine the current working directory: %w", err)
 	}
 
 	return Scan(wd)
@@ -250,7 +250,7 @@ func Create(path string, data []byte, force bool) error {
 	if err := os.WriteFile(path, data, 0o644); errors.Is(err, fs.ErrNotExist) {
 		return exception.CommandError("the folder %q does not exist", filepath.Dir(path))
 	} else if err != nil {
-		return exception.InternalError("could not write config file %q: %w", path, err)
+		return exception.CommandError("could not write config file %q: %w", path, errors.Unwrap(err))
 	}
 
 	return nil

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -82,6 +83,48 @@ func TestFixWithoutRoom(t *testing.T) {
 
 	if s.read("a.go") != before {
 		t.Error("a.go is not as it was")
+	}
+}
+
+// A command whose output does not get where it goes, as with a full disk, says so and fails, whatever it is.
+func TestOutputWithoutRoom(t *testing.T) {
+	const full = "/dev/full"
+	if _, err := os.Stat(full); err != nil {
+		t.Skip("there is no disk here that is always full")
+	}
+
+	t.Parallel()
+
+	for _, command := range []string{
+		"", "--help", "--version", "help check", "check --help", "cache", "cache dir", "cache info", "cache clean",
+		"check -f concise", "check -f json", "check -f sarif", "check -f github", "check -f markdown",
+		"completion bash", "completion zsh", "completion fish", "completion powershell",
+		"config", "config a.go", "config -f json", "explain", "explain max-params", "explain -f json", "init", "init -i",
+		"migrate revive", "migrate revive -o -", "schema", "status", "suppressions", "suppressions -f json", "update v1.2.3",
+	} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+
+			s := newScript(t)
+			s.stdin = "\n\n"
+			s.write("a.go", []byte("package a\n\nfunc F(a, b, c, d, e, f int) {}\n"))
+
+			out, err := os.OpenFile(full, os.O_WRONLY, 0)
+			s.try(err)
+
+			defer out.Close()
+
+			var said bytes.Buffer
+
+			cmd := s.process(serenity, strings.Fields(command)...)
+			cmd.Stdout, cmd.Stderr = out, &said
+			s.try(cmd.Start())
+
+			want := regexp.MustCompile(`\Afailed: could not write .*: no space left on device\n\z`)
+			if code := s.end(cmd); code != 2 || !want.Match(said.Bytes()) {
+				t.Errorf("exit code %d\n%s", code, &said)
+			}
+		})
 	}
 }
 

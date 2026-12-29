@@ -12,6 +12,8 @@ stdout '\Aa\.go:3:1: .*\n\z'
 
 !2 serenity check secret
 cmp stderr named.txt
+!2 serenity check secret/b.go
+cmp stderr inside.txt
 
 -- a.go --
 package a
@@ -27,3 +29,5 @@ func F(a, b, c, d, e, f int) {}
 warn  $WORK/secret  could not read the folder, so nothing in it was checked: permission denied; if that is fine, add it to files.exclude
 -- named.txt --
 failed: could not read the folder "secret": permission denied
+-- inside.txt --
+failed: could not access "secret/b.go": permission denied

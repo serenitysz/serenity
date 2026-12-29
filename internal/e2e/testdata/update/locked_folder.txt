@@ -5,9 +5,9 @@
 
 releases v1.3.0
 chmod 555 bin
-!3 serenity update
+!2 serenity update
 stdout '^done  the archive has the checksum of the release$'
-stderr '^internal error: could not replace \$WORK/bin/serenity: .* permission denied$'
+stderr '^failed: could not replace \$WORK/bin/serenity: .* permission denied$'
 stderr '^hint: run it as a user that can write there$'
 serenity --version
 stdout '^serenity version 1\.2\.3$'

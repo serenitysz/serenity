@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,9 +14,43 @@ import (
 	"github.com/spf13/pflag"
 )
 
+// refuseEmpty returns an error for an empty argument, and for an empty value of a flag. Both are nearly always a
+// variable that is not set, and the default in their place would do something else than what was asked for.
+func refuseEmpty(cmd *cobra.Command, args []string) error {
+	var empty string
+
+	if slices.Contains(args, "") && !cmd.DisableFlagParsing { // or else a shell asks what can come next
+		empty = "an argument"
+	}
+
+	cmd.Flags().Visit(func(flag *pflag.Flag) {
+		values := []string{flag.Value.String()}
+		if list, ok := flag.Value.(pflag.SliceValue); ok {
+			values = list.GetSlice()
+		}
+
+		if len(values) == 0 || slices.Contains(values, "") {
+			empty = "--" + flag.Name
+		}
+	})
+
+	if empty == "" {
+		return nil
+	}
+
+	return exception.WithHint(
+		exception.CommandError("%s is empty", empty),
+		"a variable that is not set gives an empty one",
+	)
+}
+
 // usageError turns an error that cobra found in the command line into one of ours, with what
 // the user most likely meant.
 func usageError(cmd *cobra.Command, err error) error {
+	if exception.Hint(err) != "" {
+		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+	}
+
 	var (
 		unknown *pflag.NotExistError
 		invalid *pflag.InvalidValueError
@@ -77,6 +112,8 @@ func unknownCommandError(cmd *cobra.Command, name string) error {
 
 	if closest := suggest.Closest(name, names); closest != "" {
 		hint = "did you mean " + cmd.CommandPath() + " " + closest + "?"
+	} else if cmd.Flag(name) != nil {
+		hint = "did you mean " + cmd.CommandPath() + " --" + name + "?"
 	} else if !cmd.HasParent() && isPath(name) {
 		hint = "did you mean " + cmd.CommandPath() + " check " + render.Quote(name) + "?"
 	}

@@ -38,11 +38,32 @@ func (s Screen) Fit(label string) Screen {
 	return s
 }
 
-// Stdout and Stderr are the screens of the standard streams.
+// Stdout and Stderr are the screens of the standard streams. Lost has the first error of Stdout.
 var (
-	Stdout = ScreenOn(os.Stdout, os.Stdout)
+	stdout = &stream{file: os.Stdout}
+	Stdout = ScreenOn(stdout, os.Stdout)
 	Stderr = ScreenOn(os.Stderr, os.Stderr)
 )
+
+// stream goes on after an error, which what prints for people does not look at.
+type stream struct {
+	file *os.File
+	err  error
+}
+
+func (s *stream) Write(text []byte) (int, error) {
+	if _, err := s.file.Write(text); s.err == nil {
+		s.err = err
+	}
+
+	return len(text), nil
+}
+
+// Lost returns the error that kept something that Stdout printed from getting where it goes, or nil.
+func Lost() error { return stdout.err }
+
+// Warnf prints a warning on stderr.
+func Warnf(format string, args ...any) { ScreenOn(os.Stderr, os.Stderr).Warn(format, args...) }
 
 func (s Screen) Paint(text, color string) string { return Paint(text, color, !s.colors) }
 
