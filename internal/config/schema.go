@@ -45,10 +45,10 @@ func (p properties) MarshalJSON() ([]byte, error) {
 
 // Schema returns the JSON Schema of a config, which editors complete and check it with.
 func Schema() []byte {
-	defaults := base()
-	defaults.Issues.Max = defaultMaxIssues
+	cfg := defaults()
+	cfg.Issues.Max = defaultMaxIssues
 
-	root := objectSchema(reflect.ValueOf(defaults).Elem(), nil)
+	root := objectSchema(reflect.ValueOf(cfg).Elem(), nil)
 	root["$schema"] = "http://json-schema.org/draft-07/schema#"
 	root["title"] = "The config of Serenity, a Go linter"
 	root["definitions"] = definitions()
@@ -68,8 +68,8 @@ func Schema() []byte {
 // of a rule without other ones, and of all rules.
 func definitions() properties {
 	setting := func(key string) property {
-		field, _ := fieldByKey(reflect.TypeFor[rules.RuleConfig](), nil, key)
-		return property{key, valueSchema(reflect.Zero(field.Type), field.Tag)}
+		field, tag := fieldByKey(reflect.TypeFor[rules.RuleConfig](), nil, key)
+		return property{key, valueSchema(reflect.Zero(field.Type), tag)}
 	}
 
 	var all properties
@@ -119,15 +119,15 @@ func objectSchema(v reflect.Value, rule *rules.RuleMetadata) schema {
 		one      []schema // those that have one of the keys of which one is enough
 	)
 
-	for field := range v.Type().Fields() {
-		key := keyOf(field)
+	for _, field := range fieldsOf(v.Type()) {
+		key := field.key
 
-		field, ok := fieldByKey(v.Type(), rule, key)
-		if !ok {
+		field, tag := fieldByKey(v.Type(), rule, key)
+		if field == nil {
 			continue
 		}
 
-		value := valueSchema(v.FieldByIndex(field.Index), field.Tag)
+		value := valueSchema(v.FieldByIndex(field.Index), tag)
 
 		switch {
 		case rule != nil && (key == "severity" || key == "fix"):
@@ -138,7 +138,7 @@ func objectSchema(v reflect.Value, rule *rules.RuleMetadata) schema {
 
 		keys = append(keys, property{key, value})
 
-		switch field.Tag.Get("required") {
+		switch field.required {
 		case "true":
 			required = append(required, key)
 		case "one":
@@ -174,14 +174,7 @@ func valueSchema(v reflect.Value, tag reflect.StructTag) schema {
 			value["minProperties"] = 1
 		}
 	case reflect.Slice:
-		items := valueSchema(reflect.Zero(v.Type().Elem()), tag)
-		delete(items, "description")
-
-		value["type"], value["items"] = "array", items
-
-		if required {
-			value["minItems"] = 1
-		}
+		value = listSchema(v.Type(), tag)
 	case reflect.Bool:
 		if v.Type() == reflect.TypeFor[rules.Off]() {
 			value["const"] = false
@@ -211,6 +204,23 @@ func valueSchema(v reflect.Value, tag reflect.StructTag) schema {
 
 	if doc := tag.Get("doc"); doc != "" {
 		value["description"] = doc
+	}
+
+	return value
+}
+
+func listSchema(t reflect.Type, tag reflect.StructTag) schema {
+	if t == reflect.TypeFor[rules.Paths]() {
+		path := schema{"type": "string", "minLength": 1}
+		return schema{"anyOf": []schema{path, {"type": "array", "items": path}}}
+	}
+
+	items := valueSchema(reflect.Zero(t.Elem()), tag)
+	delete(items, "description")
+
+	value := schema{"type": "array", "items": items}
+	if tag.Get("required") != "" {
+		value["minItems"] = 1
 	}
 
 	return value

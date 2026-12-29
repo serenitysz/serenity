@@ -3,6 +3,7 @@ package linter
 import (
 	"go/parser"
 	"runtime"
+	"sync"
 	"sync/atomic"
 
 	"github.com/serenitysz/serenity/internal/changes"
@@ -17,12 +18,12 @@ type Linter struct {
 	Config      *rules.Config
 	Workers     int
 	ParseMode   parser.Mode
-	ActiveRules *ActiveRules
 	Cache       *cacheStore
 
-	// exclude holds the globs of files.exclude.
-	exclude   []rules.Glob
-	overrides []override
+	// active returns the rules for every file, which only a package that the cache does not have needs.
+	active func() *ActiveRules
+	// root is the folder that the patterns of the config are relative to.
+	root place
 	// anyConst is whether use-const checks some file: the others of its package need the facts too.
 	anyConst bool
 	// suppressed counts the issues that comments suppress in the packages linted.
@@ -82,27 +83,27 @@ func New(config *rules.Config, opts Options) *Linter {
 		ParseMode: parser.ParseComments | parser.SkipObjectResolution,
 		Cache:     newCacheStore(config),
 
-		exclude:       rules.CompileGlobs(config.Files.Exclude),
 		lintGenerated: config.Files.Generated == rules.GeneratedLint,
 		changes:       opts.Changes,
 	}
 
 	l.Cache.goVersion = l.goVersions.of
 
-	// The defaults fill in what a config that was not read from a file leaves out.
-	set := rules.RuleSet{}.With(config.Linter.Rules)
-	l.ActiveRules = newActiveRules(set, len(config.Linter.Overrides))
+	set := config.Linter.Rules
+	l.active = sync.OnceValue(func() *ActiveRules { return newActiveRules(set, len(config.Linter.Overrides)) })
 	l.anyConst = set.On(constRule)
 	fixes := set.Fixes()
 
-	for _, over := range config.Linter.Overrides {
-		if over.Off {
-			over = rules.Override{} // it covers no file, and the others keep their places
-		}
+	for i, pattern := range config.Files.Exclude {
+		l.root.exclude = l.root.exclude.Add(i, pattern)
+	}
 
-		l.overrides = append(l.overrides, override{files: rules.CompileGlobs(over.Files), rules: over.Rules})
-		l.anyConst = l.anyConst || over.Rules.On(constRule)
-		fixes |= over.Rules.Fixes()
+	for i, over := range config.Linter.Overrides {
+		if !over.Off {
+			l.root.overrides = l.root.overrides.Add(i, over.Files...)
+			l.anyConst = l.anyConst || over.Rules.On(constRule)
+			fixes |= over.Rules.Fixes()
+		}
 	}
 
 	if l.mutating = l.Write && (fixes&rules.IssueFixableFlag != 0 || l.Unsafe && fixes != 0); l.mutating {

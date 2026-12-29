@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -86,6 +85,7 @@ type run struct {
 type packageJob struct {
 	path  string
 	files []string // sorted
+	place
 	// starts has the index in files where each segment starts: the files between two
 	// subdirectories stay together, as the output has the subdirectory's files in between.
 	starts []int
@@ -191,9 +191,11 @@ func (r *run) sendTargets(targets []string, dirs []bool) {
 
 	for i, target := range targets {
 		if dirs[i] {
-			r.walk(target, true)
-		} else if !r.first.excludes(target) && r.l.changes.In(filepath.Dir(target)) {
-			r.send(newPackageJob(target, []string{target}), 0)
+			r.walk(target, r.l.placeOf(target), true)
+		} else if dir := filepath.Dir(target); !r.first.excludes(target) && r.l.changes.In(dir) {
+			job := newPackageJob(target, []string{target})
+			job.place = r.l.placeOf(dir)
+			r.send(job, 0)
 		}
 	}
 }
@@ -280,9 +282,10 @@ func (r *run) finishOne() {
 func (w *worker) lint(job *packageJob) (cached bool) {
 	r, l := w.run, w.run.l
 
-	files := job.files
-	if l.MaxFileSize > 0 || len(l.exclude) > 0 {
-		files = slices.DeleteFunc(slices.Clone(files), l.skipsFile)
+	files, skips := job.files, func(path string) bool { return l.skips(job.place, path) }
+	if i := slices.IndexFunc(files, skips); i >= 0 {
+		files = slices.Clone(files)
+		files = append(files[:i], slices.DeleteFunc(files[i+1:], skips)...)
 	}
 
 	// Files come in path order: when the first one is excluded, so is the package.
@@ -657,8 +660,8 @@ func newPackageJob(path string, files []string) *packageJob {
 
 // walk sends the packages under dir in output order. It skips a directory that the issue limit,
 // files.exclude or a run about changes rules out, and, below the target, other modules.
-func (r *run) walk(dir string, target bool) {
-	if r.first.excludesDir(dir) || r.l.skipsDir(dir) || !r.l.changes.Below(dir) {
+func (r *run) walk(dir string, here place, target bool) {
+	if r.first.excludesDir(dir) || here.exclude.Cover() || !r.l.changes.Below(dir) {
 		return
 	}
 
@@ -677,10 +680,16 @@ func (r *run) walk(dir string, target bool) {
 	}
 
 	job, items := scan(dir, entries)
+	job.place = here
 
 	for _, item := range items {
 		if item.subdir != "" {
-			r.walk(item.subdir, false)
+			below, root := here.enter(filepath.Base(item.subdir)), r.l.Config.Root
+			if len(item.subdir) == len(root) && rules.RelPath(root, item.subdir) == "." { // the walk comes from above
+				below = r.l.root
+			}
+
+			r.walk(item.subdir, below, false)
 		} else if r.l.changes.In(dir) {
 			r.send(job, item.segment)
 		}
@@ -758,35 +767,25 @@ func byteAfter(entry os.DirEntry, n int) int {
 	}
 }
 
-func (l *Linter) skipsFile(path string) bool { return l.skippedBy(path) != "" }
-
-// skippedBy returns the key of the config that leaves a file out by its path or its size, or "".
-func (l *Linter) skippedBy(path string) string {
-	if len(l.exclude) > 0 {
-		segments := strings.Split(rules.RelPath(l.Config.Root, path), "/")
-		if i := slices.IndexFunc(l.exclude, func(g rules.Glob) bool { return g.Match(segments) }); i >= 0 {
-			return "files.exclude[" + strconv.Itoa(i) + "]"
+// skips reports whether the config leaves out a file of a folder.
+func (l *Linter) skips(in place, path string) bool {
+	if len(in.exclude) > 0 {
+		for range in.exclude.Matching(filepath.Base(path)) {
+			return true
 		}
 	}
 
-	if l.MaxFileSize > 0 {
-		if info, err := os.Stat(path); err == nil && info.Size() > l.MaxFileSize {
-			return "files.maxSize"
-		}
-	}
-
-	return ""
+	return l.tooLarge(path)
 }
 
-// skipsDir reports whether files.exclude covers a whole directory, which is then not even read.
-func (l *Linter) skipsDir(dir string) bool {
-	if len(l.exclude) == 0 {
+func (l *Linter) tooLarge(path string) bool {
+	if l.MaxFileSize == 0 {
 		return false
 	}
 
-	segments := strings.Split(rules.RelPath(l.Config.Root, dir), "/")
+	info, err := os.Stat(path)
 
-	return slices.ContainsFunc(l.exclude, func(g rules.Glob) bool { return g.MatchDir(segments) })
+	return err == nil && info.Size() > l.MaxFileSize
 }
 
 // GoFiles returns the Go files below dir, those of other modules too, but the ones that no run reads.

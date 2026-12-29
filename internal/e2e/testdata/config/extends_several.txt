@@ -1,0 +1,69 @@
+# A config can extend several files, each on top of the one before it, and they can extend others.
+
+!1 serenity check -f concise
+cmp stdout want.txt
+serenity config
+cmp stdout config.txt
+
+-- serenity.json --
+{
+	"extends": ["shared/go.jsonc", "shared/tests.json"],
+	"linter": { "rules": { "use-inc-dec": "error" } }
+}
+-- shared/base.json --
+{
+	"linter": { "preset": "none", "rules": { "max-params": 1, "use-inc-dec": "info" } },
+	"files": { "exclude": ["mocks"] }
+}
+-- shared/go.jsonc --
+{
+	// The path starts from the folder of this file.
+	"extends": "base.json",
+	"linter": { "rules": { "max-params": { "max": 2, "severity": "error" } } },
+}
+-- shared/tests.json --
+{
+	"linter": {
+		"rules": { "max-params": "warn" },
+		"overrides": [{ "files": ["*_test.go"], "rules": { "max-params": "off" } }]
+	},
+	"files": { "exclude": ["**/internal/gen"] }
+}
+-- a.go --
+package a
+
+func F(a, b, c int) { a += 1 }
+-- a_test.go --
+package a
+
+func f(a, b, c int) { a += 1 }
+-- mocks/a.go --
+package mocks
+
+func F(a, b, c int) {}
+-- api/internal/gen/a.go --
+package gen
+
+func F(a, b, c int) {}
+-- want.txt --
+a.go:3:1: warn max-params: function "F" has 3 parameters; limit is 2
+a.go:3:23: error use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "a" in function "F" [fixable]
+a_test.go:3:23: error use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "a" in function "f" [fixable]
+-- config.txt --
+Serenity • serenity.json
+
+  linter.preset    shared/base.json:2   none
+  files.exclude    shared/base.json:3   mocks
+                   shared/tests.json:6  **/internal/gen
+  files.maxSize    default              no limit
+  files.generated  default              skip
+  issues.max       default              20
+  issues.failOn    default              warn
+  git.base         default              the default branch of origin
+  cache            default              on
+
+  max-params       shared/tests.json:3  warn  max 2
+  use-inc-dec      serenity.json:3      error
+
+  *_test.go
+  max-params       shared/tests.json:4  off

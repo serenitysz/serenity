@@ -3,8 +3,10 @@ package rules
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -21,11 +23,14 @@ func RelPath(root, file string) string {
 	return filepath.ToSlash(file)
 }
 
-// Glob is a pattern of the config that matches files, compiled once: its segments, with ** standing
-// for any number of directories, and whether it only matches directories.
+// Glob is a pattern of the config that matches files, as one folder sees it: what the names on the way from
+// there to a file have to match, with ** standing for any number of folders, and whether the last one has to be
+// that of a folder. Without segments, it matches all that is in the folder.
 type Glob struct {
 	segments []string
 	dirOnly  bool
+	// Of is the place of what it is about in its list of the config.
+	Of int
 }
 
 // CompileGlob reads a pattern as .gitignore does. A pattern with a slash at its start or in
@@ -37,70 +42,180 @@ func CompileGlob(pattern string) Glob {
 	p := strings.TrimPrefix(pattern, "./")
 	dirOnly := strings.HasSuffix(p, "/")
 	p = strings.TrimSuffix(p, "/")
-	anchored := strings.Contains(p, "/")
-	p = strings.TrimPrefix(p, "/")
 
-	if !anchored {
-		return Glob{segments: []string{"**", p}, dirOnly: dirOnly}
+	if !strings.Contains(p, "/") {
+		p = "**/" + p
 	}
 
-	return Glob{segments: strings.Split(p, "/"), dirOnly: dirOnly}
+	segments := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	segments = slices.CompactFunc(segments, func(a, b string) bool { return a == "**" && b == "**" })
+
+	return Glob{segments: rest(segments), dirOnly: dirOnly}
 }
 
-// CompileGlobs compiles a list of patterns.
-func CompileGlobs(patterns []string) []Glob {
-	compiled := make([]Glob, len(patterns))
-	for i, pattern := range patterns {
-		compiled[i] = CompileGlob(pattern)
+// rest returns the segments that are left to match, or none when they match anything.
+func rest(segments []string) []string {
+	if len(segments) == 1 && segments[0] == "**" {
+		return nil
 	}
 
-	return compiled
+	return segments
 }
 
-// MatchDir reports whether the glob covers everything in a directory, given as in Match.
-func (g Glob) MatchDir(dir []string) bool {
-	return matchSegments(g.segments, dir, false)
+// String returns a pattern that compiles to g.
+func (g Glob) String() string {
+	if len(g.segments) == 0 {
+		return "**"
+	}
+
+	text := strings.Join(g.segments, "/")
+	if name, ok := strings.CutPrefix(text, "**/"); !strings.Contains(name, "/") {
+		text = name // one name is for any folder
+
+		if !ok {
+			text = "/" + name
+		}
+	}
+
+	if g.dirOnly {
+		text += "/"
+	}
+
+	return text
 }
 
-// Match reports whether the glob matches a path from RelPath, split at its slashes.
+// heeds reports whether g is another pattern in the folder with a name than in the one around it.
+func (g Glob) heeds(name string) bool {
+	return len(g.segments) > 0 && (g.segments[0] != "**" || matches(g.segments[1], name))
+}
+
+// Under returns the pattern that matches from a folder above what g matches from the one that the names lead to.
+// One for any folder is the same there, unless a name on the way matters to it.
+func (g Glob) Under(folder []string) Glob {
+	if !slices.ContainsFunc(folder, g.heeds) {
+		return g
+	}
+
+	segments := make([]string, 0, len(folder)+len(g.segments))
+	for _, name := range folder {
+		segments = append(segments, literal.Replace(name))
+	}
+
+	g.segments = append(segments, g.segments...)
+
+	return g
+}
+
+// literal makes a segment that only matches a name.
+var literal = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
+
+// Anywhere returns the pattern that matches in any folder what g matches in that of the config, or false when g
+// does so already.
+func (g Glob) Anywhere() (Glob, bool) {
+	if len(g.segments) == 0 || g.segments[0] == "**" {
+		return g, false
+	}
+
+	g.segments = append([]string{"**"}, g.segments...)
+
+	return g, true
+}
+
+// Match reports whether the glob matches a file, given by the names on the way to it.
 func (g Glob) Match(file []string) bool {
-	return matchSegments(g.segments, file, g.dirOnly)
+	here, last := Globs{g}, len(file)-1
+	for range here.Enter(file[:last]...).Matching(file[last]) {
+		return true
+	}
+
+	return false
 }
 
-// matchSegments matches pattern against file one segment at a time. A pattern used up before
-// the file matched one of its directories, which covers the rest; dirOnly requires that.
-func matchSegments(pattern, file []string, dirOnly bool) bool {
-	for len(pattern) > 0 {
-		if pattern[0] == "**" {
-			for len(pattern) > 0 && pattern[0] == "**" {
-				pattern = pattern[1:]
-			}
+// Globs are patterns as one folder sees them. They move along with a walk, so nothing looks at a whole path: most
+// folders change none of them, and those about other folders are gone after a few names.
+type Globs []Glob
 
-			if len(pattern) == 0 {
-				return true
-			}
+// Add appends patterns about an entry of a list of the config.
+func (gs Globs) Add(of int, patterns ...string) Globs {
+	for _, pattern := range patterns {
+		g := CompileGlob(pattern)
+		g.Of = of
+		gs = append(gs, g)
+	}
 
-			for i := range file {
-				if matchSegments(pattern, file[i:], dirOnly) {
-					return true
+	return gs
+}
+
+// Enter returns the patterns as a folder below sees them, given by the names on the way to it.
+func (gs Globs) Enter(folder ...string) Globs {
+	for _, name := range folder {
+		i := slices.IndexFunc(gs, func(g Glob) bool { return g.heeds(name) })
+		if i < 0 {
+			continue
+		}
+
+		inside := append(Globs(nil), gs[:i]...)
+		for _, g := range gs[i:] {
+			inside = g.enter(name, inside)
+		}
+
+		gs = inside
+	}
+
+	return gs
+}
+
+// enter appends what is left of g in the folder with a name.
+func (g Glob) enter(name string, inside Globs) Globs {
+	if !g.heeds(name) {
+		return append(inside, g)
+	}
+
+	if g.segments[0] == "**" { // it can also take the name, or end before it
+		inside = append(inside, g)
+		g.segments = g.segments[1:]
+	}
+
+	if matches(g.segments[0], name) {
+		g.segments = rest(g.segments[1:])
+		inside = append(inside, g)
+	}
+
+	return inside
+}
+
+// Cover reports whether one of the patterns matches all that is in the folder.
+func (gs Globs) Cover() bool {
+	return slices.ContainsFunc(gs, func(g Glob) bool { return len(g.segments) == 0 })
+}
+
+// Matching yields what the patterns that match a file of the folder are about, in order and once.
+func (gs Globs) Matching(name string) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		last := -1
+
+		for _, g := range gs {
+			if g.Of != last && g.matches(name) {
+				if last = g.Of; !yield(last) {
+					return
 				}
 			}
-
-			return false
 		}
+	}
+}
 
-		if len(file) == 0 {
-			return false
-		}
-
-		if ok, _ := path.Match(pattern[0], file[0]); !ok {
-			return false
-		}
-
-		pattern, file = pattern[1:], file[1:]
+func (g Glob) matches(name string) bool {
+	if len(g.segments) > 1 && g.segments[0] == "**" {
+		g.segments = g.segments[1:]
 	}
 
-	return len(file) > 0 || !dirOnly
+	return len(g.segments) == 0 || len(g.segments) == 1 && !g.dirOnly && matches(g.segments[0], name)
+}
+
+// matches reports whether a segment matches a name.
+func matches(segment, name string) bool {
+	ok, _ := path.Match(segment, name)
+	return ok
 }
 
 // ValidateGlob reports a pattern that can never match: malformed, empty, or with a

@@ -118,7 +118,7 @@ func TestSchemaAgreesWithRead(t *testing.T) {
 			t.Errorf("%s: the schema accepts it: %v, want %v", src, got, want)
 		}
 
-		if got := len(decode("a", []byte(src), base(), nil)) == 0; got != want {
+		if got := len(problemsOf(src)) == 0; got != want {
 			t.Errorf("%s: Serenity reads it: %v, want %v", src, got, want)
 		}
 	}

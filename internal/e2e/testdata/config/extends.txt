@@ -1,0 +1,159 @@
+# A config goes on top of the one that it extends: key by key, rule by rule, and the two lists add up.
+
+cd services/api
+!1 serenity check -f concise
+cmp stdout check.txt
+serenity config
+cmp stdout config.txt
+
+# Each file has its own rules, and says where they come from.
+serenity config a_test.go
+cmp stdout test_file.txt
+serenity config old/a.go
+cmp stdout old_file.txt
+
+# A program gets one config, which says the same in this folder.
+serenity config -f json
+cmp stdout config.json
+
+-- serenity.json --
+{
+	"linter": {
+		"preset": "none",
+		"rules": {
+			"max-params": { "severity": "error", "max": 2 },
+			"use-inc-dec": "warn"
+		},
+		"overrides": [
+			{ "files": ["*_test.go"], "rules": { "max-params": "off" } }
+		]
+	},
+	"files": { "exclude": ["*.pb.go", "services/api/old", "internal/gen"] },
+	"issues": { "failOn": "error" }
+}
+-- services/api/serenity.json --
+{
+	"extends": "../../serenity.json",
+	"linter": {
+		"rules": { "max-params": 3 },
+		"overrides": [
+			{ "files": ["cmd/**"], "rules": { "use-inc-dec": "off" } }
+		]
+	},
+	"files": { "exclude": ["/internal/mocks"] }
+}
+-- services/api/a.go --
+package api
+
+func F(a, b, c int) { a += 1 }
+
+func G(a, b, c, d int) {}
+-- services/api/a_test.go --
+package api
+
+func f(a, b, c, d int) { a += 1 }
+-- services/api/a.pb.go --
+package api
+
+func H(a, b, c, d int) {}
+-- services/api/cmd/tool/a.go --
+package tool
+
+func F(a, b, c, d int) { a += 1 }
+-- services/api/old/a.go --
+package old
+
+func F(a, b, c, d int) {}
+-- services/api/internal/mocks/a.go --
+package mocks
+
+func F(a, b, c, d int) {}
+-- services/api/internal/gen/a.go --
+package gen
+
+func F(a, b, c, d int) {}
+-- check.txt --
+a.go:3:23: warn use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "a" in function "F" [fixable]
+a.go:5:1: error max-params: function "G" has 4 parameters; limit is 3
+a_test.go:3:26: warn use-inc-dec: use ++ or -- instead of += 1 or -= 1 for "a" in function "f" [fixable]
+cmd/tool/a.go:3:1: error max-params: function "F" has 4 parameters; limit is 3
+internal/gen/a.go:3:1: error max-params: function "F" has 4 parameters; limit is 3
+-- config.txt --
+Serenity • serenity.json
+
+  linter.preset    ../../serenity.json:3   none
+  files.exclude    ../../serenity.json:12  *.pb.go, services/api/old, internal/gen
+                   serenity.json:9         /internal/mocks
+  files.maxSize    default                 no limit
+  files.generated  default                 skip
+  issues.max       default                 20
+  issues.failOn    ../../serenity.json:13  error
+  git.base         default                 the default branch of origin
+  cache            default                 on
+
+  max-params       serenity.json:4         error  max 3
+  use-inc-dec      ../../serenity.json:6   warn
+
+  *_test.go
+  max-params       ../../serenity.json:9   off
+
+  cmd/**
+  use-inc-dec      serenity.json:6         off
+-- test_file.txt --
+Serenity a_test.go • serenity.json
+
+  max-params   ../../serenity.json:9  off
+  use-inc-dec  ../../serenity.json:6  warn
+-- old_file.txt --
+Serenity old/a.go • serenity.json
+
+This file is not checked:
+
+  files.exclude[1]  ../../serenity.json:12  services/api/old
+-- config.json --
+{
+	"linter": {
+		"preset": "none",
+		"rules": {
+			"max-params": {
+				"severity": "error",
+				"max": 3
+			},
+			"use-inc-dec": "warn"
+		},
+		"overrides": [
+			{
+				"files": [
+					"*_test.go"
+				],
+				"rules": {
+					"max-params": {
+						"use": false
+					}
+				}
+			},
+			{
+				"files": [
+					"cmd/**"
+				],
+				"rules": {
+					"use-inc-dec": {
+						"use": false
+					}
+				}
+			}
+		]
+	},
+	"files": {
+		"exclude": [
+			"*.pb.go",
+			"/old",
+			"internal/mocks"
+		],
+		"generated": "skip"
+	},
+	"issues": {
+		"max": 20,
+		"failOn": "error"
+	}
+}

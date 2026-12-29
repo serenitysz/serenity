@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -22,18 +23,24 @@ const (
 	jsoncName = "serenity.jsonc"
 )
 
-// newFile is a config file but its schema and its preset.
+// newFile is a config file but its schema and what follows it.
 const newFile = `{
 	"$schema": %q,
-	"linter": {
-		"preset": %q
-	}
+	%s
 }
 `
 
 // New returns a config file with a preset, and the schema of this Serenity.
 func New(preset string) []byte {
-	return fmt.Appendf(nil, newFile, version.SchemaURL(version.Published()), preset)
+	return fmt.Appendf(nil, newFile, version.SchemaURL(version.Published()), fmt.Sprintf(`"linter": {
+		"preset": %q
+	}`, preset))
+}
+
+// NewOnTop is New for a config that extends another one, given by its path from there.
+func NewOnTop(base string) []byte {
+	name, _ := json.Marshal(base) // a string always can be
+	return fmt.Appendf(nil, newFile, version.SchemaURL(version.Published()), `"extends": `+string(name))
 }
 
 // removedNames are the names of the formats that Serenity used to read.
@@ -82,6 +89,25 @@ func Scan(start string) (string, error) {
 		}
 
 		dir = parent
+	}
+}
+
+// Above returns the config file that a new one in a folder goes on top of, or "": that of the closest folder
+// around it in the same repository. Others who have the code do not have one outside.
+func Above(folder string) (string, error) {
+	for {
+		_, err := os.Lstat(filepath.Join(folder, ".git"))
+
+		parent := filepath.Dir(folder)
+		if err == nil || parent == folder {
+			return "", nil
+		}
+
+		if path, err := InDir(parent); err != nil || path != "" {
+			return path, err
+		}
+
+		folder = parent
 	}
 }
 

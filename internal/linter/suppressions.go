@@ -71,7 +71,7 @@ func (l *Linter) FilesWith(targets []string, texts ...string) (Sources, error) {
 				job.sources = make(Sources, len(job.files))
 
 				for i, path := range job.files {
-					job.sources[i] = Source{Path: path, Data: l.readWith(words, path)}
+					job.sources[i] = Source{Path: path, Data: l.readWith(words, job, path)}
 				}
 
 				close(job.done)
@@ -101,9 +101,9 @@ func (l *Linter) FilesWith(targets []string, texts ...string) (Sources, error) {
 	return all, nil
 }
 
-// readWith returns the text of a file that Run would lint, or nil when it has none of texts.
-func (l *Linter) readWith(texts [][]byte, path string) []byte {
-	if l.skipsFile(path) {
+// readWith returns the text of a file of a job that Run would lint, or nil when it has none of texts.
+func (l *Linter) readWith(texts [][]byte, job *packageJob, path string) []byte {
+	if l.skips(job.place, path) {
 		return nil
 	}
 

@@ -351,7 +351,7 @@ func BenchmarkWalkPackagesMatrix(b *testing.B) {
 						go func() {
 							defer close(r.order)
 							defer close(r.jobs)
-							r.walk(corpus.root, true)
+							r.walk(corpus.root, place{}, true)
 						}()
 
 						for job := range r.jobs {
@@ -581,7 +581,7 @@ func newBenchmarkConfig(mode benchmarkRuleMode, cacheEnabled bool) *rules.Config
 
 	switch mode {
 	case benchmarkRuleModeStrictNoConst:
-		delete(cfg.Linter.Rules, constRule)
+		cfg.Linter.Rules = cfg.Linter.Rules.With(rules.RuleSet{constRule: {Off: true}})
 	case benchmarkRuleModeConstOnly:
 		cfg.Linter.Rules = rules.RuleSet{constRule: {Severity: "error"}}
 	}

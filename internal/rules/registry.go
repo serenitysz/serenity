@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"cmp"
 	"reflect"
 	"slices"
 	"strings"
@@ -22,7 +23,7 @@ type RuleMetadata struct {
 	Unsafe string
 	// Comments is set when the rule needs the comments of a file.
 	Comments bool
-	// Defaults has what the config can leave out, but the severity where it is warn.
+	// Defaults has what the config can leave out. Its severity is warn unless the rule says another.
 	Defaults RuleConfig
 	// Settings are the keys that not every rule has.
 	Settings []Setting
@@ -105,6 +106,7 @@ var registry = func() (all [ruleIDLimit]*RuleMetadata) {
 		for i := range group.rules {
 			rule := &group.rules[i]
 			rule.Group = group.name
+			rule.Defaults.Severity = cmp.Or(rule.Defaults.Severity, "warn")
 			all[rule.ID] = rule
 		}
 	}

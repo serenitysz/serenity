@@ -140,7 +140,7 @@ func checkComments(t *testing.T, meta *rules.RuleMetadata, f fixture) {
 	}
 
 	without := New(f.cfg, Options{})
-	without.ActiveRules.comments = false
+	without.active().comments = false
 
 	if slices.Equal(issueLines(lint(t, without, f.src)), issueLines(lint(t, New(f.cfg, Options{}), f.src))) {
 		t.Error("the rule finds the same without the comments, and parsing them takes time")
@@ -153,9 +153,9 @@ func checkSeverity(t *testing.T, meta *rules.RuleMetadata, f fixture, severity r
 	names := map[rules.Severity]string{rules.SeverityInfo: "info", rules.SeverityWarn: "warn", rules.SeverityError: "error"}
 	cfg := *f.cfg
 	cfg.Linter.Rules = maps.Clone(cfg.Linter.Rules)
-	set := cfg.Linter.Rules[meta.Name]
+	set := *cfg.Linter.Rules[meta.Name]
 	set.Severity = names[severity]
-	cfg.Linter.Rules[meta.Name] = set
+	cfg.Linter.Rules[meta.Name] = &set
 
 	for _, issue := range lint(t, New(&cfg, Options{}), f.src) {
 		if issue.ID == meta.ID && issue.Severity != severity {

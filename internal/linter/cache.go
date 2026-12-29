@@ -15,6 +15,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/version"
@@ -124,7 +125,8 @@ func resolveCacheDir() (string, error) {
 }
 
 // cacheConfigHash identifies the project and what its config makes of the issues of a file. The
-// rest of the config only decides which files and which of their issues a run shows.
+// rest of the config only decides which files and which of their issues a run shows. The name of the
+// preset stands for its rules, which only another build has different.
 func cacheConfigHash(cfg *rules.Config) string {
 	// Root decides which files the globs match. Without a config there is none, and the working
 	// directory stands for the project.
@@ -133,12 +135,21 @@ func cacheConfigHash(cfg *rules.Config) string {
 		root, _ = os.Getwd()
 	}
 
+	linter, preset := cfg.Linter, config.PresetRules(cfg.Linter.Preset)
+	linter.Rules = rules.RuleSet{}
+
+	for name, rule := range cfg.Linter.Rules {
+		if rule != preset[name] {
+			linter.Rules[name] = rule
+		}
+	}
+
 	data, err := json.Marshal(struct {
 		Schema    string
 		Linter    rules.LinterConfig
 		Generated string
 		Root      string
-	}{cacheSchemaVersion, cfg.Linter, cfg.Files.Generated, root})
+	}{cacheSchemaVersion, linter, cfg.Files.Generated, root})
 	if err != nil {
 		data = []byte(cacheSchemaVersion + root)
 	}

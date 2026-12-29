@@ -7,7 +7,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/cmds/document"
@@ -113,12 +112,12 @@ func newRule(meta *rules.RuleMetadata) rule {
 	}
 
 	if meta.Group != rules.AlwaysOn {
-		r.Default = new(settings(rules.RuleSet{}.With(rules.RuleSet{meta.Name: {}})[meta.Name]))
+		r.Default = new(settings(meta.Defaults))
 	}
 
-	for preset, all := range presets() {
-		if set, ok := all[meta.Name]; ok {
-			r.Presets[preset] = settings(set)
+	for _, preset := range rules.Presets() {
+		if set, ok := config.PresetRules(preset)[meta.Name]; ok {
+			r.Presets[preset] = settings(*set)
 		}
 	}
 
@@ -317,13 +316,3 @@ func (r *rule) example() string {
 
 	return example + " }"
 }
-
-// presets has the rules of each preset.
-var presets = sync.OnceValue(func() map[string]rules.RuleSet {
-	all := map[string]rules.RuleSet{}
-	for _, preset := range rules.Presets() {
-		all[preset] = config.PresetRules(preset)
-	}
-
-	return all
-})

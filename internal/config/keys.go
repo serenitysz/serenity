@@ -5,42 +5,62 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/suggest"
 	"github.com/serenitysz/serenity/internal/version"
 )
 
-// fieldByKey returns the field of the struct type t that a key sets. When t has the settings of a
-// rule, it must be one that the rule takes, and has the tags that the rule gives it.
-func fieldByKey(t reflect.Type, rule *rules.RuleMetadata, key string) (reflect.StructField, bool) {
-	for field := range t.Fields() {
-		if keyOf(field) != key || !takes(rule, field) {
-			continue
-		}
+// field is a field of a struct that a config sets.
+type field struct {
+	reflect.StructField
 
-		if rule != nil {
-			if setting := rule.Setting(key); setting != nil {
-				field.Tag = setting.Values + " " + field.Tag
-			}
-		}
+	key      string
+	required string // the tag with that name
+	common   bool   // whether every rule takes it, when it is a setting of one
+}
 
-		return field, true
+// known has the fields of each struct of a config: reflect makes new ones each time.
+var known sync.Map
+
+func fieldsOf(t reflect.Type) []field {
+	if all, ok := known.Load(t); ok {
+		return all.([]field)
 	}
 
-	return reflect.StructField{}, false
+	var all []field
+
+	for f := range t.Fields() {
+		if key, _, _ := strings.Cut(f.Tag.Get("json"), ","); key != "-" {
+			all = append(all, field{f, key, f.Tag.Get("required"), f.Tag.Get("doc") != ""})
+		}
+	}
+
+	known.Store(t, all)
+
+	return all
 }
 
-// takes reports whether a config can have a field. Without a doc, it is one of the settings of only some
-// rules.
-func takes(rule *rules.RuleMetadata, field reflect.StructField) bool {
-	key := keyOf(field)
-	return key != "-" && (rule == nil || field.Tag.Get("doc") != "" || rule.Setting(key) != nil)
-}
+// fieldByKey returns the field of the struct type t that a key sets, or nil, and its tags. When t has the
+// settings of a rule, it must be one that the rule takes, and has the tags that the rule gives it.
+func fieldByKey(t reflect.Type, rule *rules.RuleMetadata, key string) (*field, reflect.StructTag) {
+	all := fieldsOf(t)
 
-func keyOf(field reflect.StructField) string {
-	key, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-	return key
+	i := slices.IndexFunc(all, func(f field) bool { return f.key == key })
+	if i < 0 {
+		return nil, ""
+	}
+
+	if rule != nil {
+		if setting := rule.Setting(key); setting != nil {
+			return &all[i], setting.Values + " " + all[i].Tag
+		} else if !all[i].common {
+			return nil, ""
+		}
+	}
+
+	return &all[i], all[i].Tag
 }
 
 // setting is a key of the config and the object it goes in.
@@ -54,14 +74,9 @@ type setting struct {
 func settings(t reflect.Type, parent string) []setting {
 	var all []setting
 
-	for field := range t.Fields() {
-		key := keyOf(field)
-		if key == "-" {
-			continue
-		}
-
-		all = append(all, setting{parent, key})
-		path := strings.TrimPrefix(parent+"."+key, ".")
+	for _, field := range fieldsOf(t) {
+		all = append(all, setting{parent, field.key})
+		path := strings.TrimPrefix(parent+"."+field.key, ".")
 
 		switch field.Type.Kind() {
 		case reflect.Struct:
@@ -81,9 +96,9 @@ func settings(t reflect.Type, parent string) []setting {
 func (d *decoder) unknownKey(offset int, key string, t reflect.Type, rule *rules.RuleMetadata) {
 	var here []string
 
-	for field := range t.Fields() {
-		if takes(rule, field) {
-			here = append(here, keyOf(field))
+	for _, field := range fieldsOf(t) {
+		if rule == nil || field.common || rule.Setting(field.key) != nil {
+			here = append(here, field.key)
 		}
 	}
 

@@ -9,7 +9,6 @@ import (
 	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/render"
-	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/version"
 )
 
@@ -40,7 +39,7 @@ func Print(path string) error {
 	}
 
 	wd, _ := os.Getwd()
-	s.Detail("config", rules.RelPath(wd, path)+s.Paint(" • ", render.Gray)+state, "", "")
+	s.Detail("config", config.Relative(wd, path)+s.Paint(" • ", render.Gray)+state, "", "")
 
 	if notice := config.SchemaNotice(path, version.Published()); notice != "" {
 		fmt.Fprint(s, "\n"+notice)

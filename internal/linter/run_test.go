@@ -10,6 +10,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
@@ -204,5 +205,33 @@ func TestRun_LimitAcrossTargets(t *testing.T) {
 		if got := issuePaths(t, New(magicNumbersConfig(false), Options{MaxIssues: limit}), targets...); fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Fatalf("limit %d: got %v, want %v", limit, got, want)
 		}
+	}
+}
+
+// A config that says nothing more than the one that it extends has its results, whatever folder it is in.
+func TestCache_OfAConfigThatIsExtended(t *testing.T) {
+	t.Parallel()
+
+	root := writeFiles(t, map[string]string{
+		"serenity.json":     `{ "linter": { "rules": { "max-params": 3 } }, "files": { "exclude": ["/gen", "mocks"] } }`,
+		"api/serenity.json": `{ "$schema": "other", "extends": "../serenity.json", "files": { "exclude": ["old"] }, "issues": { "max": 1 } }`,
+		"web/serenity.json": `{ "extends": "../serenity.json", "linter": { "rules": { "max-params": 4 } } }`,
+	})
+
+	hash := func(name string) string {
+		cfg, err := config.Read(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return cacheConfigHash(cfg)
+	}
+
+	if hash("serenity.json") != hash("api/serenity.json") {
+		t.Error("the two do not share their results")
+	}
+
+	if hash("serenity.json") == hash("web/serenity.json") {
+		t.Error("another rule does not make other results")
 	}
 }

@@ -4,18 +4,24 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
-	"path/filepath"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
 // Print writes a table with each key, where its value comes from, and the value.
 func (a *answer) Print(s render.Screen) {
-	about, skipped := "• "+cmp.Or(relative(a.path), "no config file"), "Nothing is checked:"
+	about, skipped := "• no config file", "Nothing is checked:"
+
+	if a.path != "" {
+		wd, _ := os.Getwd()
+		about = "• " + config.Relative(wd, a.path)
+	}
 
 	if a.file == "" {
 		s.Title(about)
@@ -37,10 +43,9 @@ func (a *answer) Print(s render.Screen) {
 	var rows [][]render.Cell
 
 	if a.file == "" {
-		for _, key := range []string{
-			"linter.preset", "files.exclude", "files.maxSize", "files.generated", "issues.max", "issues.failOn",
-			"git.base", "cache",
-		} {
+		rows = append([][]render.Cell{a.setting(s, "linter.preset")}, a.excluded(s)...)
+
+		for _, key := range []string{"files.maxSize", "files.generated", "issues.max", "issues.failOn", "git.base", "cache"} {
 			rows = append(rows, a.setting(s, key))
 		}
 
@@ -51,25 +56,38 @@ func (a *answer) Print(s render.Screen) {
 		rows = append(rows, rule(s, name, a.whereRule(name), a.Linter.Rules[name]))
 	}
 
-	for i, over := range a.Linter.Overrides {
-		if over.Off {
-			continue
-		}
-
-		rows = append(rows, nil, []render.Cell{{Text: strings.Join(over.Files, ", "), Style: s.Style(render.Bold)}})
-		merged := a.Linter.Rules.With(over.Rules)
-
-		for _, name := range slices.Sorted(maps.Keys(over.Rules)) {
-			where := a.at(fmt.Sprintf("linter.overrides[%d].rules.%s", i, name))
-			rows = append(rows, rule(s, name, where, merged[name]))
-		}
+	for i := range a.Linter.Overrides {
+		rows = append(rows, a.override(s, i)...)
 	}
 
 	s.Table(rows)
 }
 
+// override returns the rows of an override: its files, as their config has them, and its rules.
+func (a *answer) override(s render.Screen, i int) [][]render.Cell {
+	over := a.Linter.Overrides[i]
+	if over.Off {
+		return nil
+	}
+
+	files := make([]string, len(over.Files))
+	for j := range files {
+		files[j] = a.lines[fmt.Sprintf("linter.overrides[%d].files[%d]", i, j)].Glob
+	}
+
+	rows := [][]render.Cell{nil, {{Text: strings.Join(files, ", "), Style: s.Style(render.Bold)}}}
+	merged := a.Linter.Rules.With(over.Rules)
+
+	for _, name := range slices.Sorted(maps.Keys(over.Rules)) {
+		where := a.at(fmt.Sprintf("linter.overrides[%d].rules.%s", i, name))
+		rows = append(rows, rule(s, name, where, merged[name]))
+	}
+
+	return rows
+}
+
 // rule returns the row of a rule.
-func rule(s render.Screen, name, where string, set rules.RuleConfig) []render.Cell {
+func rule(s render.Screen, name, where string, set *rules.RuleConfig) []render.Cell {
 	severity, settings := set.Severity, set.Settings()
 	if set.Off {
 		severity, settings = rules.SeverityOff, ""
@@ -85,14 +103,41 @@ func rule(s render.Screen, name, where string, set rules.RuleConfig) []render.Ce
 
 // setting returns the row of a key that is not a rule.
 func (a *answer) setting(s render.Screen, key string) []render.Cell {
-	block, _, _ := strings.Cut(key, ".")
 	where := cmp.Or(a.at(key), "default")
 
-	if a.lines[block+".use"] > 0 && (block == "files" || block == "issues" || block == "git") {
-		where = "default" // what a block that is off has does not count
+	return []render.Cell{{Text: key}, {Text: where, Style: s.Style(render.Gray)}, {Text: a.value(key)}}
+}
+
+// excluded returns the row of files.exclude, which has one more for each other config file with patterns.
+func (a *answer) excluded(s render.Screen) (rows [][]render.Cell) {
+	const key = "files.exclude"
+
+	var (
+		file  string   // the one of the last row
+		globs []string // those in it
+	)
+
+	for i := range a.Files.Exclude {
+		item := fmt.Sprintf(key+"[%d]", i)
+		at := a.lines[item]
+
+		if at.File != file {
+			file, globs, rows = at.File, nil, append(rows, a.setting(s, item))
+			rows[len(rows)-1][0].Text = ""
+		}
+
+		last := rows[len(rows)-1]
+		globs = append(globs, at.Glob)
+		last[len(last)-1].Text = strings.Join(globs, ", ")
 	}
 
-	return []render.Cell{{Text: key}, {Text: where, Style: s.Style(render.Gray)}, {Text: a.value(key)}}
+	if rows == nil {
+		return [][]render.Cell{a.setting(s, key)}
+	}
+
+	rows[0][0].Text = key
+
+	return rows
 }
 
 func (a *answer) value(key string) string {
@@ -110,7 +155,7 @@ func (a *answer) value(key string) string {
 	case "linter.preset":
 		return a.Linter.Preset
 	case "files.exclude":
-		return cmp.Or(strings.Join(a.Files.Exclude, ", "), "nothing")
+		return "nothing"
 	case "files.maxSize":
 		return limit(a.Files.MaxSize)
 	case "files.generated":
@@ -125,10 +170,7 @@ func (a *answer) value(key string) string {
 		return map[bool]string{false: "on", true: "off"}[bool(a.Cache.Off)]
 	}
 
-	var i int
-	_, _ = fmt.Sscanf(key, "files.exclude[%d]", &i)
-
-	return a.Files.Exclude[i]
+	return a.lines[key].Glob
 }
 
 // whereRule returns where the config last changes a rule, or its preset.
@@ -142,10 +184,10 @@ func (a *answer) whereRule(name string) string {
 	return where
 }
 
-// at returns the line of the config file that has a key, or "".
+// at returns the config file that has a key, as the one that applies sees it, and the line there, or "".
 func (a *answer) at(key string) string {
-	if line := a.lines[key]; line > 0 {
-		return filepath.Base(a.path) + ":" + strconv.Itoa(line)
+	if at := a.lines[key]; at.Line > 0 {
+		return config.Relative(a.folder(), at.File) + ":" + strconv.Itoa(at.Line)
 	}
 
 	return ""

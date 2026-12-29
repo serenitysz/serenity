@@ -1,0 +1,59 @@
+# The mistakes of all the files come at once, each with its file, its place and what was meant.
+
+cd api
+!2 serenity check
+cmp stderr want.txt
+!2 serenity config
+cmp stderr want.txt
+
+!2 serenity check -f json
+stdout '"kind":"config","message":"5 problems in the config files"'
+stdout '"path":"\.\./shared/base\.json","line":2,"column":25,"key":"linter\.rules\.max-parms"'
+cmp stderr want.txt
+
+# A pattern with a folder says nothing about the code when its file is elsewhere.
+cd $WORK/apart
+!2 serenity check
+cmp stderr apart.txt
+
+-- api/serenity.json --
+{
+	"extends": ["../shared/base.json", "serenity.json", "../serenity"],
+	"issues": { "max": -1 }
+}
+-- shared/base.json --
+{
+	"linter": { "rules": { "max-parms": 4 } },
+	"extends": "https://example.com/serenity.json"
+}
+-- shared/patterns.json --
+{
+	"linter": {
+		"overrides": [{ "files": ["*_test.go", "cmd/tool"], "rules": { "max-params": "off" } }]
+	},
+	"files": { "exclude": ["internal/gen", "/mocks"] }
+}
+-- serenity.json --
+{}
+-- api/a.go --
+package api
+-- apart/serenity.json --
+{ "extends": "../shared/patterns.json" }
+-- apart/a.go --
+package apart
+-- want.txt --
+config error: 5 problems in the config files
+  ../shared/base.json:2:25: unknown rule "max-parms"; did you mean "max-params"?
+  ../shared/base.json:3:13: extends: "https://example.com/serenity.json" is a URL, and a config can only extend files
+  serenity.json:2:37: extends[1]: the files extend each other in a circle: serenity.json → serenity.json
+  serenity.json:2:54: extends[2]: there is no file "../serenity"; did you mean "../serenity.json"?
+  serenity.json:3:21: issues.max must be a whole number from 0 to 65535, not -1
+hint: every key and its values:
+      https://serenity-website-amber.vercel.app/docs/configuration#reference
+-- apart.txt --
+config error: 3 problems in the config file
+  ../shared/patterns.json:3:42: linter.overrides[0].files[1]: glob "cmd/tool" can match no file: it is relative to the folder of this config, and the code is in another; did you mean "**/cmd/tool"?
+  ../shared/patterns.json:5:25: files.exclude[0]: glob "internal/gen" can match no file: it is relative to the folder of this config, and the code is in another; did you mean "**/internal/gen"?
+  ../shared/patterns.json:5:41: files.exclude[1]: glob "/mocks" can match no file: it is relative to the folder of this config, and the code is in another; did you mean "mocks"?
+hint: every key and its values:
+      https://serenity-website-amber.vercel.app/docs/configuration#reference

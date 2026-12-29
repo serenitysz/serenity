@@ -11,6 +11,12 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
+// problemsOf returns what is wrong with the text of a config.
+func problemsOf(src string) []exception.Problem {
+	_, problems := layers("a.json", []byte(src), false).config(nil)
+	return problems
+}
+
 func TestReadReportsProblems(t *testing.T) {
 	t.Parallel()
 
@@ -37,7 +43,7 @@ func TestReadReportsProblems(t *testing.T) {
 		"another option":     {inRules(`"max-params":{"pattern":"a"}`), `unknown key "pattern"; the keys here are "use", "severity", "max", "fix"`, ""},
 		"typo in an option":  {inRules(`"no-magic-numbers":{"sevrity":"warn"}`), `did you mean "severity"?`, "severity"},
 		"exclude of a rule":  {inRules(`"no-magic-numbers":{"exclude":["a"]}`), `unknown key "exclude"; to change a rule for some files, use linter.overrides`, ""},
-		"nothing close":      {`{"plugins":[1,{"a":"}"}]}`, `unknown key "plugins"; the keys here are "$schema", "linter", "files", "issues", "git", "cache"`, ""},
+		"nothing close":      {`{"plugins":[1,{"a":"}"}]}`, `unknown key "plugins"; the keys here are "$schema", "extends", "linter", "files", "issues", "git", "cache"`, ""},
 		"in many objects":    {`{"use":false}`, `unknown key "use"; the keys here are`, ""},
 		"field without key":  {`{"-":true}`, `unknown key "-"`, ""},
 		"use":                {`{"cache":{"use":true}}`, `cache.use can only be false: what the config has is on, so delete this key`, ""},
@@ -210,7 +216,7 @@ func TestEveryRuleHasSettings(t *testing.T) {
 		} {
 			src := `{"linter":{"rules":{"` + name + `":` + value + `},"overrides":[{"files":["a"],"rules":{` + chosen(name) + `}}]}}`
 
-			if problems := decode("a", []byte(src), base(), nil); len(problems) != 0 {
+			if problems := problemsOf(src); len(problems) != 0 {
 				t.Errorf("%s: %v", src, problems)
 			}
 		}
@@ -225,7 +231,7 @@ func TestIdleRules(t *testing.T) {
 		"overrides":[{"files":["a"],"rules":{"use-slice-style":{"style":"nil"},"use-map-style":"error"}}]}}`
 
 	var got []string
-	for _, p := range decode("a", []byte(src), base(), nil) {
+	for _, p := range problemsOf(src) {
 		got = append(got, p.Key)
 	}
 
@@ -246,31 +252,34 @@ func FuzzDecode(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, src []byte) {
-		cfg := base()
-
-		problems := decode("a", slices.Clone(src), cfg, nil)
-		for _, p := range problems {
+		for _, p := range problemsOf(string(src)) {
 			if p.Line < 1 || p.Column < 1 || p.Message == "" {
 				t.Fatalf("%q: bad problem %+v", src, p)
 			}
-		}
-
-		if len(problems) == 0 {
-			resolve(cfg)
 		}
 	})
 }
 
 func BenchmarkRead(b *testing.B) {
-	path := filepath.Join(b.TempDir(), "serenity.json")
-	if err := Create(path, New(rules.Strict), false); err != nil {
-		b.Fatal(err)
-	}
+	const own = `"rules": { "max-params": 6, "no-dot-imports": "off", "max-func-lines": { "max": 60 }, "no-magic-numbers": { "allow": [0, 1] } }`
 
-	for b.Loop() {
-		if _, err := Read(path); err != nil {
-			b.Fatal(err)
-		}
+	root := project(b, map[string]string{
+		"preset.json":      string(New(rules.Strict)),
+		"rules.json":       `{ "linter": { "preset": "strict", ` + own + ` }, "files": { "exclude": ["internal/gen", "*.pb.go"] } }`,
+		"api/extends.json": `{ "extends": "../rules.json" }`,
+		"api/both.json":    `{ "extends": "../rules.json", "linter": { ` + own + ` }, "files": { "exclude": ["/mocks"] } }`,
+	})
+
+	for _, name := range []string{"preset", "rules", "api/extends", "api/both"} {
+		b.Run(filepath.Base(name), func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				if _, err := Read(filepath.Join(root, name+".json")); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 

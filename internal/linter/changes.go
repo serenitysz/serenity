@@ -146,7 +146,7 @@ func (l *Linter) spotsBefore(p *pkg, set *changes.Set) []spot {
 	for path, text := range texts {
 		// A file that is checked alone still is when the go command ignores it.
 		checked := path == p.job.path || dir == p.job.path && !ignoredByGo(filepath.Base(path))
-		if checked && text != nil && !l.skipsFile(path) {
+		if checked && text != nil && !l.skips(p.job.place, path) {
 			paths = append(paths, path)
 		}
 	}
@@ -162,6 +162,7 @@ func (l *Linter) spotsBefore(p *pkg, set *changes.Set) []spot {
 	hasNew := slices.ContainsFunc(p.files, func(f *file) bool { return same[f.path] == nil && texts[f.path] == nil })
 
 	old := newPackage(newPackageJob(p.job.path, paths), paths)
+	old.job.place = p.job.place
 	old.texts = texts
 
 	var lint []int

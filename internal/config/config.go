@@ -2,15 +2,14 @@ package config
 
 import (
 	"os"
-	"path/filepath"
 
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/version"
 )
 
-// Read reads a config file, ready to use: with the rules of its preset. What the file leaves out
-// has the value of Default. Everything wrong with the file comes in one error, whose
+// Read reads a config file, ready to use: on top of the files that it extends, and of the rules of its preset.
+// What they leave out has the value of Default. Everything wrong with them comes in one error, whose
 // exception.Problems have the positions.
 func Read(path string) (*rules.Config, error) { return load(path, nil) }
 
@@ -39,16 +38,24 @@ func load(path string, lines Lines) (*rules.Config, error) {
 func Parse(path string, data []byte) (*rules.Config, error) { return parse(path, data, nil) }
 
 func parse(path string, data []byte, lines Lines) (*rules.Config, error) {
-	cfg := base()
-	wd, _ := os.Getwd()
-
-	if err := exception.ConfigProblems(decode(rules.RelPath(wd, path), data, cfg, lines)); err != nil {
+	cfg, problems := layers(path, data, lines != nil).config(lines)
+	if err := exception.ConfigProblems(problems); err != nil {
 		return nil, exception.WithHint(err, "every key and its values: "+version.DocsURL+"docs/configuration#reference")
 	}
 
-	if abs, err := filepath.Abs(path); err == nil {
-		cfg.Root = filepath.Dir(abs)
+	return cfg, nil
+}
+
+// Files returns the paths of a config file and of those that it extends, as far as they can be read.
+func Files(path string) (all []string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
 	}
 
-	return resolve(cfg), nil
+	for _, layer := range layers(path, data, false).files() {
+		all = append(all, layer.file)
+	}
+
+	return all
 }

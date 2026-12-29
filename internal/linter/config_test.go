@@ -14,7 +14,7 @@ func newConfig(set rules.RuleSet, cached bool) *rules.Config {
 func warn(names ...string) rules.RuleSet {
 	set := rules.RuleSet{}
 	for _, name := range names {
-		set[name] = rules.RuleConfig{Severity: "warn"}
+		set[name] = &rules.RuleConfig{Severity: "warn"}
 	}
 
 	return set

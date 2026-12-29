@@ -105,7 +105,7 @@ func (m *module) change() {
 
 		if off := rules.LintRules()[m.IntN(3)]; m.IntN(2) == 0 { // one of a few configs, so that they come back
 			m.steps = append(m.steps, "config without "+off)
-			m.cfg.Linter.Rules[off] = rules.RuleConfig{Off: true}
+			m.cfg.Linter.Rules[off] = &rules.RuleConfig{Off: true}
 		} else {
 			m.steps = append(m.steps, "config without "+off+" in a/")
 			m.cfg.Linter.Overrides = []rules.Override{{Files: []string{"a/**"}, Rules: rules.RuleSet{off: {Off: true}}}}

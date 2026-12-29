@@ -1,0 +1,28 @@
+# Files that extend each other never end, so the config says who extends whom.
+
+!2 serenity check
+cmp stderr want.txt
+
+# So does a link to the same folder.
+[windows] skip 'links take more rights there'
+cd loop
+link here .
+!2 serenity check
+stderr '^config error: (here/)+serenity\.json:1:14: extends: could not read "here/serenity\.json": '
+
+-- serenity.json --
+{ "extends": "team/a.json" }
+-- team/a.json --
+{ "extends": "b.json" }
+-- team/b.json --
+{ "extends": ["../serenity.json"] }
+-- loop/serenity.json --
+{ "extends": "here/serenity.json" }
+-- loop/a.go --
+package loop
+-- a.go --
+package a
+-- want.txt --
+config error: team/b.json:1:15: extends[0]: the files extend each other in a circle: serenity.json → team/a.json → team/b.json → serenity.json
+hint: every key and its values:
+      https://serenity-website-amber.vercel.app/docs/configuration#reference

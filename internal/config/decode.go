@@ -2,7 +2,6 @@ package config
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,64 +16,92 @@ import (
 	"github.com/serenitysz/serenity/internal/suggest"
 )
 
-// Lines has the line of each key of a config file, such as linter.rules.max-params, and of each
-// item of its lists, such as files.exclude[0].
-type Lines map[string]int
-
-// decode reads a config file into cfg, over the values it already has, and returns everything
-// wrong with it. The types of cfg say what is valid: see internal/rules/config.go. lines gets those
-// of the file, unless it is nil.
-func decode(path string, data []byte, cfg *rules.Config, lines Lines) []exception.Problem {
-	blankComments(data)
-
-	d := decoder{path: path, data: data, lines: lines, idle: map[string]exception.Problem{}, chosen: map[string]bool{}}
-
-	if !json.Valid(data) {
-		var (
-			syntax *json.SyntaxError
-			raw    json.RawMessage
-		)
-
-		err := json.Unmarshal(data, &raw)
-		if errors.As(err, &syntax) {
-			// The error counts the bytes read, the wrong one included.
-			d.pos = max(0, min(int(syntax.Offset), len(data))-1)
-		}
-
-		d.report(d.pos, "", "invalid JSON: %v", err)
-
-		return d.problems
-	}
-
-	d.space()
-	d.value(reflect.ValueOf(cfg).Elem(), "")
-
-	for rule, problem := range d.idle {
-		if !d.chosen[rule] {
-			d.problems = append(d.problems, problem)
-		}
-	}
-
-	slices.SortStableFunc(d.problems, func(a, b exception.Problem) int {
-		return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
-	})
-
-	return d.problems
-}
-
-// decoder walks valid JSON along the config types. pos is the next byte to read.
+// decoder reads the text of a config file along the types of a config, which say what is valid: see
+// internal/rules/config.go. pos is the next byte to read.
 type decoder struct {
-	path     string
+	path     string // as the problems have it
+	file     string // the absolute one
 	data     []byte
 	pos      int
 	key      []string // of the value being read, from the root
-	lines    Lines
+	lines    Lines    // of the file, or nil
 	problems []exception.Problem
 
 	// idle has a problem for each rule that is on without the setting that it needs. It is none when the
-	// rule is among those chosen: some part of the config has the setting, and the parts add up.
+	// rule is among those chosen, in this file or in another one of the config.
 	idle   map[string]exception.Problem
 	chosen map[string]bool
+
+	// anchored has a problem for each pattern that starts from the folder of the file. It is one when another
+	// file, which is not in or below that folder, extends this one.
+	extended bool
+	anchored []exception.Problem
+}
+
+// valid gets the text ready to be read. It reports text that is not JSON.
+func (d *decoder) valid() bool {
+	blankComments(d.data)
+
+	if json.Valid(d.data) {
+		return true
+	}
+
+	var (
+		syntax *json.SyntaxError
+		raw    json.RawMessage
+	)
+
+	err := json.Unmarshal(d.data, &raw)
+	if errors.As(err, &syntax) {
+		// The error counts the bytes read, the wrong one included.
+		d.pos = max(0, min(int(syntax.Offset), len(d.data))-1)
+	}
+
+	d.report(d.pos, "", "invalid JSON: %v", err)
+
+	return false
+}
+
+// base is a file that a config extends.
+type base struct {
+	name  string // as the config has it
+	key   string // extends, or extends[1] in a list
+	start int    // the offset of the name
+}
+
+// bases returns the files that a config with the text data extends, which have to be read before it. It leaves
+// out what is not a string, for value to report.
+func bases(data []byte) (all []base) {
+	d := decoder{data: data}
+	read := func() {
+		if start := d.pos; data[start] == '"' {
+			all = append(all, base{d.string(), d.name(), start})
+		} else {
+			d.skip()
+		}
+	}
+
+	if d.space(); data[d.pos] != '{' {
+		return nil
+	}
+
+	for _, key := range d.keys {
+		switch {
+		case key != "extends":
+			d.skip()
+			continue
+		case data[d.pos] == '[':
+			for range d.items {
+				read()
+			}
+		default:
+			read()
+		}
+
+		break
+	}
+
+	return all
 }
 
 // problem returns one at an offset, about the value being read. suggestion is what to write
@@ -92,10 +119,10 @@ func (d *decoder) problem(offset int, suggestion, format string, args ...any) ex
 
 func (d *decoder) line(offset int) int { return bytes.Count(d.data[:offset], []byte("\n")) + 1 }
 
-// mark keeps the line of the value being read, which has its key or itself at offset.
+// mark keeps the position of the value being read, which has its key or itself at offset.
 func (d *decoder) mark(offset int) {
 	if d.lines != nil {
-		d.lines[strings.Join(d.key, ".")] = d.line(offset)
+		d.lines[strings.Join(d.key, ".")] = Position{File: d.file, Line: d.line(offset)}
 	}
 }
 
@@ -121,6 +148,8 @@ func (d *decoder) value(v reflect.Value, tag reflect.StructTag) {
 		v.Set(reflect.ValueOf(d.ruleSet()))
 	case kind == reflect.Slice && first == '[':
 		d.list(v, tag)
+	case v.Type() == reflect.TypeFor[rules.Paths]() && first == '"':
+		v.Set(reflect.ValueOf(rules.Paths{d.string()}))
 	case kind == reflect.String && first == '"':
 		d.text(v, tag)
 	case kind == reflect.Bool && first == 'f':
@@ -211,8 +240,8 @@ func (d *decoder) object(v reflect.Value, rule *rules.RuleMetadata) {
 	begin, known := d.pos, len(d.problems)
 
 	for start, key := range d.keys {
-		if field, ok := fieldByKey(v.Type(), rule, key); ok {
-			d.value(v.FieldByIndex(field.Index), field.Tag)
+		if field, tag := fieldByKey(v.Type(), rule, key); field != nil {
+			d.value(v.FieldByIndex(field.Index), tag)
 		} else {
 			d.unknownKey(start, key, v.Type(), rule)
 			d.skip()
@@ -228,17 +257,16 @@ func (d *decoder) object(v reflect.Value, rule *rules.RuleMetadata) {
 		has bool     // whether the object has one of them
 	)
 
-	for field := range v.Type().Fields() {
-		required := field.Tag.Get("required")
-		if required == "" {
+	for _, field := range fieldsOf(v.Type()) {
+		if field.required == "" {
 			continue
 		}
 
 		switch set := v.FieldByIndex(field.Index).Len() > 0; {
-		case required == "one":
-			one, has = append(one, strconv.Quote(keyOf(field))), has || set
+		case field.required == "one":
+			one, has = append(one, strconv.Quote(field.key)), has || set
 		case !set:
-			d.report(begin, "", "%s does nothing without %q", d.name(), keyOf(field))
+			d.report(begin, "", "%s does nothing without %q", d.name(), field.key)
 		}
 	}
 
@@ -265,26 +293,31 @@ func (d *decoder) ruleSet() rules.RuleSet {
 
 // rule reads the settings of a rule, whose name is at start: an object, or only its severity, or
 // only its limit.
-func (d *decoder) rule(start int, rule *rules.RuleMetadata) rules.RuleConfig {
-	var set rules.RuleConfig
+func (d *decoder) rule(start int, rule *rules.RuleMetadata) *rules.RuleConfig {
+	set := new(rules.RuleConfig)
+	v, begin, first, known := reflect.ValueOf(set).Elem(), d.pos, d.data[d.pos], len(d.problems)
+	// only reads the value as that of one setting.
+	only := func(key string) {
+		field, tag := fieldByKey(v.Type(), rule, key)
+		d.value(v.FieldByIndex(field.Index), tag)
+	}
 
-	v, begin, first, known := reflect.ValueOf(&set).Elem(), d.pos, d.data[d.pos], len(d.problems)
-	severity, _ := fieldByKey(v.Type(), rule, "severity")
-	limit, hasLimit := fieldByKey(v.Type(), rule, "max")
-
-	switch {
+	switch hasLimit := rule.Setting("max") != nil; {
 	case first == '{':
 		d.object(v, rule)
 	case first == '"':
-		d.text(v.FieldByIndex(severity.Index), severity.Tag)
+		only("severity")
 	case hasLimit && (first == '-' || '0' <= first && first <= '9'):
-		d.value(v.FieldByIndex(limit.Index), limit.Tag)
+		only("max")
 	default:
 		d.skip()
 
-		want := quoted(severity.Tag)
+		_, severities := fieldByKey(v.Type(), rule, "severity")
+		want := quoted(severities)
+
 		if hasLimit {
-			want = append(want, expected(limit.Type.Elem(), limit.Tag))
+			limit, tag := fieldByKey(v.Type(), rule, "max")
+			want = append(want, expected(limit.Type.Elem(), tag))
 		}
 
 		// What someone who writes a rule as a boolean means.
@@ -301,13 +334,22 @@ func (d *decoder) rule(start int, rule *rules.RuleMetadata) rules.RuleConfig {
 		field, _ := fieldByKey(v.Type(), rule, needs)
 
 		if _, idle := d.idle[rule.Name]; !isEmpty(v.FieldByIndex(field.Index)) {
-			d.chosen[rule.Name] = true
+			put(&d.chosen, rule.Name, true)
 		} else if !idle && !bool(set.Off) && len(d.problems) == known {
-			d.idle[rule.Name] = d.problem(start, "", "%s does nothing without %q", d.name(), needs)
+			put(&d.idle, rule.Name, d.problem(start, "", "%s does nothing without %q", d.name(), needs))
 		}
 	}
 
 	return set
+}
+
+// put adds to a map that may not be there yet.
+func put[V any](m *map[string]V, key string, value V) {
+	if *m == nil {
+		*m = map[string]V{}
+	}
+
+	(*m)[key] = value
 }
 
 // isEmpty reports whether a setting is not there, or has nothing in it.
@@ -340,29 +382,42 @@ func (d *decoder) imports(tag reflect.StructTag) rules.Imports {
 	return set
 }
 
-func (d *decoder) list(v reflect.Value, tag reflect.StructTag) {
-	list := reflect.MakeSlice(v.Type(), 0, 0)
+// items yields the index of each item of the list at pos, with pos at the item, which the caller reads.
+func (d *decoder) items(yield func(i int) bool) {
 	last := len(d.key) - 1
 	name := d.key[last]
 	d.pos++
 
-	for d.space(); d.data[d.pos] != ']'; d.space() {
-		if d.data[d.pos] == ',' {
+	for i := 0; ; i++ {
+		if d.space(); d.data[d.pos] == ',' {
 			d.pos++
 			d.space()
 		}
 
-		d.key[last] = name + "[" + strconv.Itoa(list.Len()) + "]"
+		if d.data[d.pos] == ']' {
+			break
+		}
+
+		d.key[last] = name + "[" + strconv.Itoa(i) + "]"
 		d.mark(d.pos)
 
-		item := reflect.New(v.Type().Elem()).Elem()
-		d.value(item, tag)
-		list = reflect.Append(list, item)
+		if !yield(i) {
+			return
+		}
 	}
 
 	d.key[last] = name
 	d.pos++
-	v.Set(list)
+}
+
+func (d *decoder) list(v reflect.Value, tag reflect.StructTag) {
+	v.Set(reflect.MakeSlice(v.Type(), 0, 0))
+
+	for i := range d.items {
+		v.Grow(1)
+		v.SetLen(i + 1)
+		d.value(v.Index(i), tag)
+	}
 }
 
 // text reads the string at pos and checks it against the tag of its field.
@@ -399,6 +454,15 @@ func (d *decoder) check(start int, s string, tag reflect.StructTag) {
 	case "glob":
 		if err := rules.ValidateGlob(s); err != nil {
 			d.report(start, "", "%s: %v", d.name(), err)
+		} else if glob, anchored := rules.CompileGlob(s).Anywhere(); d.extended && anchored {
+			const why = "it is relative to the folder of this config, and the code is in another"
+
+			d.anchored = append(d.anchored, d.problem(start, glob.String(),
+				"%s: glob %q can match no file: %s; did you mean %q?", d.name(), s, why, glob))
+		}
+
+		if d.lines != nil {
+			d.lines[d.name()] = Position{d.file, d.line(start), s}
 		}
 	case "call":
 		if _, err := rules.ParseTextArguments(s); err != nil {
@@ -461,6 +525,8 @@ func expected(t reflect.Type, tag reflect.StructTag) string {
 		return "a string"
 	case reflect.Slice:
 		switch {
+		case t == reflect.TypeFor[rules.Paths]():
+			return "a path or a list of paths"
 		case t.Elem().Kind() == reflect.Struct:
 			return "a list of objects"
 		case t.Elem().Kind() == reflect.Interface && itemType(tag).Kind() == reflect.Float64:

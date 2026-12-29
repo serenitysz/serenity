@@ -19,7 +19,7 @@ func foundIn(t *testing.T, name string, set rules.RuleConfig, files map[string]s
 
 	dir := writeFiles(t, files)
 
-	issues, err := New(newConfig(rules.RuleSet{name: set}, false), Options{}).ProcessPath(dir)
+	issues, err := New(newConfig(rules.RuleSet{name: &set}, false), Options{}).ProcessPath(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +406,7 @@ func TestUseLowercaseLocals_Initialisms(t *testing.T) {
 		{rules.RuleSet{}, []string{"userId", "urlPath", "acmeKey", "id"}},
 	} {
 		set := maps.Clone(tt.set)
-		set["use-lowercase-locals"] = rules.RuleConfig{Severity: "warn"}
+		set["use-lowercase-locals"] = &rules.RuleConfig{Severity: "warn"}
 
 		issues, _ := lintSources(t, map[string]string{"a.go": src}, newConfig(set, false), Options{})
 

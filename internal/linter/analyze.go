@@ -34,7 +34,7 @@ func (l *Linter) lintFile(p *pkg, i int) {
 	}
 
 	// A set of its own: a shared one takes a lock, and a search, for every position.
-	fset, active := token.NewFileSet(), l.rulesFor(f.path)
+	fset, active := token.NewFileSet(), l.rulesFor(p.job.place, f.path)
 
 	tree, err := l.parseFile(fset, f.path, f.src, active.comments)
 	if err != nil {

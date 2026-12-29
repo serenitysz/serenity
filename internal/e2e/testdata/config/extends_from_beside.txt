@@ -1,0 +1,43 @@
+# A config for one job, such as that of the CI, extends the one of the project. The patterns of each one start
+# from its own folder, and -c does not change that.
+
+!1 serenity check -f concise -c ci/strict.json
+cmp stdout want.txt
+
+# The JSON has the patterns as the folder of the project sees them.
+serenity config -f json -c ci/strict.json
+stdout '^\t\t\t"/gen",\n\t\t\t"ci/tools"\n'
+
+cd gen
+serenity check -f concise -c ../ci/strict.json
+
+-- serenity.json --
+{
+	"linter": { "preset": "none", "rules": { "max-params": 5 } },
+	"files": { "exclude": ["/gen"] }
+}
+-- ci/strict.json --
+{
+	"extends": "../serenity.json",
+	"linter": { "rules": { "max-params": { "max": 1, "severity": "error" } } },
+	"files": { "exclude": ["/tools"] }
+}
+-- ci/tools/a.go --
+package tools
+
+func F(a, b int) {}
+-- a.go --
+package a
+
+func F(a, b int) {}
+-- gen/a.go --
+package gen
+
+func F(a, b int) {}
+-- tools/a.go --
+package tools
+
+func F(a, b int) {}
+-- want.txt --
+a.go:3:1: error max-params: function "F" has 2 parameters; limit is 1
+tools/a.go:3:1: error max-params: function "F" has 2 parameters; limit is 1
