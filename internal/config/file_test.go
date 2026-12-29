@@ -64,8 +64,8 @@ func TestReadLines(t *testing.T) {
 		"files": 3, "files.exclude": 4, "files.exclude[0]": 4, "files.exclude[1]": 4, "files.exclude[2]": 5, "linter.overrides": 7,
 		"linter.overrides[0]": 8, "linter.overrides[0].rules": 8, "linter.overrides[0].rules.use-const": 9, "issues": 0,
 	} {
-		if got := lines[key]; got != want {
-			t.Errorf("%s: got line %d, want %d", key, got, want)
+		if got := lines[key]; got.Line != want || want > 0 && got.File != path {
+			t.Errorf("%s: got %+v, want line %d", key, got, want)
 		}
 	}
 }

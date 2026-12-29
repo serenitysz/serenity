@@ -108,16 +108,16 @@ func ruleFixtures(tb testing.TB, path, src string) []*ruleFixture {
 		tb.Fatal(err)
 	}
 
-	lines := cfg.Linter.Rules["max-file-lines"]
+	lines := *cfg.Linter.Rules["max-file-lines"]
 	lines.Max = new(uint16(math.MaxUint16)) // the clean source may grow
-	cfg.Linter.Rules["max-file-lines"] = lines
+	cfg.Linter.Rules["max-file-lines"] = &lines
 
 	cfg.Cache.Off = true
 	l := New(cfg, Options{})
 
 	fset := token.NewFileSet()
 
-	file, err := l.parseFile(fset, path, []byte(src), l.ActiveRules.comments)
+	file, err := l.parseFile(fset, path, []byte(src), l.active().comments)
 	if err != nil {
 		tb.Fatalf("the source does not parse: %v", err)
 	}
@@ -130,7 +130,7 @@ func ruleFixtures(tb testing.TB, path, src string) []*ruleFixture {
 
 	byRule := map[uint16]*ruleFixture{}
 
-	for field, value := range reflect.ValueOf(l.ActiveRules).Elem().Fields() {
+	for field, value := range reflect.ValueOf(l.active()).Elem().Fields() {
 		if !field.IsExported() {
 			continue
 		}

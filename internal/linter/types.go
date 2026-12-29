@@ -1,9 +1,10 @@
 package linter
 
 import (
-	"iter"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -61,10 +62,25 @@ type ActiveRules struct {
 	next []atomic.Pointer[ActiveRules]
 }
 
-// override is a part of linter.overrides.
-type override struct {
-	files []rules.Glob
-	rules rules.RuleSet
+// place is a folder as the patterns of the config see it.
+type place struct {
+	exclude   rules.Globs // files.exclude
+	overrides rules.Globs // the files of linter.overrides
+}
+
+// placeOf returns the place of a folder that no walk led to.
+func (l *Linter) placeOf(dir string) place {
+	names := strings.Split(rules.RelPath(l.Config.Root, dir), "/")
+	if names[0] == "." {
+		names = nil
+	}
+
+	return l.root.enter(names...)
+}
+
+// enter returns the place of a folder below, given the names on the way to it.
+func (p place) enter(names ...string) place {
+	return place{p.exclude.Enter(names...), p.overrides.Enter(names...)}
 }
 
 // with returns the rules with those of override i on top.
@@ -79,30 +95,12 @@ func (a *ActiveRules) with(i int, over rules.RuleSet) *ActiveRules {
 	return next
 }
 
-// covering yields the overrides that cover the file at path, in order.
-func (l *Linter) covering(path string) iter.Seq[int] {
-	return func(yield func(int) bool) {
-		if len(l.overrides) == 0 {
-			return
-		}
-
-		segments := strings.Split(rules.RelPath(l.Config.Root, path), "/")
-		covers := func(g rules.Glob) bool { return g.Match(segments) }
-
-		for i, over := range l.overrides {
-			if slices.ContainsFunc(over.files, covers) && !yield(i) {
-				return
-			}
-		}
-	}
-}
-
-// rulesFor returns the rules for the file at path: those of every file, with each override that
-// covers it on top.
-func (l *Linter) rulesFor(path string) *ActiveRules {
-	active := l.ActiveRules
-	for i := range l.covering(path) {
-		active = active.with(i, l.overrides[i].rules)
+// rulesFor returns the rules for a file that is in a folder: those of every file, with each override
+// that covers it on top.
+func (l *Linter) rulesFor(in place, path string) *ActiveRules {
+	active := l.active()
+	for i := range in.overrides.Matching(filepath.Base(path)) {
+		active = active.with(i, l.Config.Linter.Overrides[i].Rules)
 	}
 
 	return active
@@ -119,12 +117,20 @@ type Settings struct {
 
 // Settings returns what a run does with the file at path.
 func (l *Linter) Settings(path string) Settings {
-	s := Settings{l.rulesFor(path).set, slices.Collect(l.covering(path)), l.skippedBy(path)}
+	here, name := l.placeOf(filepath.Dir(path)), filepath.Base(path)
+	s := Settings{Rules: l.rulesFor(here, path).set, Overrides: slices.Collect(here.overrides.Matching(name))}
 
-	if l.Config.Linter.Off {
+	switch excluded := slices.Collect(here.exclude.Matching(name)); {
+	case bool(l.Config.Linter.Off):
 		s.SkippedBy = "linter.use"
-	} else if src, err := os.ReadFile(path); s.SkippedBy == "" && err == nil && !l.lintGenerated && isGenerated(src) {
-		s.SkippedBy = "files.generated"
+	case excluded != nil:
+		s.SkippedBy = "files.exclude[" + strconv.Itoa(excluded[0]) + "]"
+	case l.tooLarge(path):
+		s.SkippedBy = "files.maxSize"
+	case !l.lintGenerated:
+		if src, err := os.ReadFile(path); err == nil && isGenerated(src) {
+			s.SkippedBy = "files.generated"
+		}
 	}
 
 	return s

@@ -55,7 +55,7 @@
   </tr>
   <tr>
     <td><strong>Config</strong></td>
-    <td>Loads JSON, with comments, from the current tree, an explicit path, or <code>SERENITY_CONFIG_PATH</code>.</td>
+    <td>Loads JSON, with comments, from the current tree, an explicit path, or <code>SERENITY_CONFIG_PATH</code>. A config can extend others.</td>
   </tr>
   <tr>
     <td><strong>Output</strong></td>
@@ -156,7 +156,7 @@ serenity config internal/api/handler.go
   </tr>
   <tr>
     <td><code>serenity init</code></td>
-    <td>Create <code>serenity.json</code>. <code>--preset</code> picks <code>recommended</code> (the default), <code>strict</code>, <code>all</code> or <code>none</code>, <code>-o</code> another file, <code>--force</code> overwrites it, and <code>-i</code> asks for each.</td>
+    <td>Create <code>serenity.json</code>. <code>--preset</code> picks <code>recommended</code> (the default), <code>strict</code>, <code>all</code> or <code>none</code>, <code>-o</code> another file, <code>--force</code> overwrites it, and <code>-i</code> asks for each. In a folder below another config of the repository, the new one <a href="#extends">extends</a> it, unless there is a <code>--preset</code>.</td>
   </tr>
   <tr>
     <td><code>serenity migrate [linter]</code></td>
@@ -603,7 +603,7 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 <h3>Format</h3>
 
 <p>
-  A config has four blocks. What you leave out keeps its default, so
+  A config has a block for each subject. What you leave out keeps its default, so
   <code>{}</code> does the same as no config.
 </p>
 
@@ -635,6 +635,11 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
     <th>Key</th>
     <th>Default</th>
     <th>What it does</th>
+  </tr>
+  <tr>
+    <td><code>extends</code></td>
+    <td></td>
+    <td>Other configs that this one goes <a href="#extends">on top of</a>: a path, or a list of them.</td>
   </tr>
   <tr>
     <td><code>linter.preset</code></td>
@@ -761,6 +766,39 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 ```
 
 <div align="center">
+
+<h3 id="extends">A config on top of others</h3>
+
+<p>
+  <code>extends</code> has the path of another config, from the folder of the file that
+  names it, or a list of paths. The file goes on top of what it extends, key by key and
+  rule by rule. In a list, each one goes on top of the one before it.
+</p>
+
+</div>
+
+```json
+{
+	"extends": "../../serenity.json",
+	"linter": { "rules": { "max-params": 3 } },
+	"files": { "exclude": ["/internal/mocks"] }
+}
+```
+
+<div align="center">
+
+<p>
+  The two lists, <code>files.exclude</code> and <code>linter.overrides</code>, add up:
+  first those of the other config, then those of the file. A pattern starts from the
+  folder of the file that has it, so <code>internal/gen</code> in the config of the root
+  is always that of the root. When that folder is not above the code, as with
+  <code>../shared/go.json</code>, the pattern would match nothing, which is an error:
+  <code>**/internal/gen</code> works everywhere.
+</p>
+
+<p>
+  <code>serenity config</code> shows the file and the line that each value comes from.
+</p>
 
 <h3>Mistakes in the config</h3>
 

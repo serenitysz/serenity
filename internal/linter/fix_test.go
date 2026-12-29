@@ -307,9 +307,9 @@ func TestFixSetting(t *testing.T) {
 			{"safe", rules.IssueFixableFlag, fixed, fixed},
 			{"unsafe", rules.IssueUnsafeFixableFlag, src, fixed},
 		} {
-			set := cfg.Linter.Rules[name]
+			set := *cfg.Linter.Rules[name]
 			set.Fix = tt.setting
-			cfg.Linter.Rules[name] = set
+			cfg.Linter.Rules[name] = &set
 
 			issues, _ := lintSources(t, src, cfg, Options{})
 			compareLines(t, issueLines(issues), issueLines(plain))
@@ -428,7 +428,9 @@ func TestApplyFixes_StopsWhenItDoesNotSettle(t *testing.T) {
 	}
 
 	l := New(fixConfig(), Options{Write: true})
-	l.ActiveRules = &ActiveRules{File: []rules.Rule{{Check: flipFlop, ID: rules.UseIncDecID}}}
+	l.active = func() *ActiveRules {
+		return &ActiveRules{File: []rules.Rule{{Check: flipFlop, ID: rules.UseIncDecID}}}
+	}
 
 	issues, err := l.ProcessPath(path)
 	if err != nil || l.FixPasses() != maxFixPasses {

@@ -9,7 +9,7 @@ cmp stdout valid.txt
 mkdir sub
 cd sub
 serenity status
-stdout '^  config   \$WORK/serenity\.json • valid$'
+stdout '^  config   \.\./serenity\.json • valid$'
 !2 serenity status -c other.json
 stderr '^config error: config file "other\.json" does not exist$'
 -- none.txt --

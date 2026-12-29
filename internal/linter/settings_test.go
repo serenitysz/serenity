@@ -369,7 +369,7 @@ func f(err error, code int) error {
 
 	const want = "package p\n\nvar err = status.Error(4, \"not here\")\n"
 	if got := lintFile(t, "package p\n\nvar err = status.Error(4, \"Not here.\")\n", rules.RuleSet{
-		"use-error-string-format": functions("status.Error"),
+		"use-error-string-format": new(functions("status.Error")),
 	}, Options{Write: true}).src; got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

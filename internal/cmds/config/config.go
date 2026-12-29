@@ -4,6 +4,7 @@ package config
 import (
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/cmds/document"
@@ -32,6 +33,12 @@ type answer struct {
 	settings linter.Settings
 }
 
+// folder returns the one of the config file.
+func (a *answer) folder() string {
+	path, _ := filepath.Abs(a.path)
+	return filepath.Dir(path)
+}
+
 // Run writes the config that applies to a project to w, or to one file of it unless file is "".
 func Run(w io.Writer, file string, opts Options) error {
 	return document.Write(w, opts.Format, "\t", func() (document.Document, error) {
@@ -44,8 +51,21 @@ func Run(w io.Writer, file string, opts Options) error {
 			err = a.narrow(file)
 		}
 
+		// A config that -c takes from elsewhere is not about the code in its folder.
+		if folder := a.folder(); opts.Format == document.JSON && within(folder) {
+			a.Config = config.For(folder, *a.Config)
+		}
+
 		return a, err
 	})
+}
+
+// within reports whether the current folder is a folder or below it.
+func within(folder string) bool {
+	wd, _ := os.Getwd()
+	rel, err := filepath.Rel(folder, wd)
+
+	return err == nil && filepath.IsLocal(rel)
 }
 
 func load(path string) (*answer, error) {

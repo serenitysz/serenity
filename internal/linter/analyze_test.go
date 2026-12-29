@@ -92,7 +92,7 @@ func Handle(name string, ctx context.Context) {
 
 	set := warn("use-context-first", "use-slice-capacity", "use-inc-dec")
 	// Widget does not match.
-	set["use-exported-name-pattern"] = rules.RuleConfig{Pattern: "^X"}
+	set["use-exported-name-pattern"] = &rules.RuleConfig{Pattern: "^X"}
 
 	cfg := newConfig(set, false)
 

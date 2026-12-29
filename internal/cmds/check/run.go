@@ -318,17 +318,24 @@ func (o *output) name() string {
 	}
 }
 
-// guardOutputs refuses an output file that is the config in use or a Go source file.
+// guardOutputs refuses an output file that is a Go source file, the config in use or one that it extends.
 // Outputs are created, and so truncated, before the config is read and the code linted,
 // so `-f json=serenity.json` would otherwise erase the config it was about to load.
 func guardOutputs(specs []outputSpec, configPath string) error {
+	if !slices.ContainsFunc(specs, func(spec outputSpec) bool { return spec.path != "" }) {
+		return nil
+	}
+
 	if configPath == "" {
 		// A failing search is reported by LoadConfig, with its own hint. It can fail because the
 		// folder has two configs, which IsConfigFile protects.
 		configPath, _ = config.SearchConfigPath()
 	}
 
-	configInfo, _ := os.Stat(configPath)
+	files := config.Files(configPath)
+	inUse := func(path string) bool {
+		return slices.ContainsFunc(files, func(file string) bool { return sameFile(file, path) })
+	}
 
 	for _, spec := range specs {
 		switch {
@@ -338,7 +345,7 @@ func guardOutputs(specs []outputSpec, configPath string) error {
 				exception.CommandError("output file %q is a Go source file", spec.path),
 				"write the report to a file such as serenity-report.json or serenity.sarif",
 			)
-		case configInfo != nil && sameFile(spec.path, configInfo), config.IsConfigFile(spec.path):
+		case config.IsConfigFile(spec.path), inUse(spec.path):
 			return exception.WithHint(
 				exception.CommandError("output file %q is the configuration file", spec.path),
 				"write the report to another file, such as serenity-report.json",
@@ -349,9 +356,11 @@ func guardOutputs(specs []outputSpec, configPath string) error {
 	return nil
 }
 
-func sameFile(path string, info os.FileInfo) bool {
-	other, err := os.Stat(path)
-	return err == nil && os.SameFile(other, info)
+func sameFile(a, b string) bool {
+	one, err := os.Stat(a)
+	other, otherErr := os.Stat(b)
+
+	return err == nil && otherErr == nil && os.SameFile(one, other)
 }
 
 // openOutputs opens every destination. On error it returns the ones it opened, so the

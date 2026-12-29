@@ -20,7 +20,7 @@ func written(t *testing.T, name string, set rules.RuleConfig, src string) (strin
 		t.Fatal(err)
 	}
 
-	issues, err := New(newConfig(rules.RuleSet{name: set}, false), Options{Write: true}).ProcessPath(path)
+	issues, err := New(newConfig(rules.RuleSet{name: &set}, false), Options{Write: true}).ProcessPath(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestStyleRules_Files(t *testing.T) {
 		"no-unused-receivers", "no-flag-params", "no-param-reassign", "no-nested-structs", "no-multiline-if-init",
 		"no-padded-blocks", "no-duplicate-imports",
 	} {
-		set[name] = rules.RuleConfig{}
+		set[name] = &rules.RuleConfig{}
 	}
 
 	for name, tt := range map[string]struct {

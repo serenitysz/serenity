@@ -70,13 +70,13 @@ func TestLayersKeepTheSettings(t *testing.T) {
 				}
 
 				if set, ok := cfg.Rules[name]; ok {
-					got = set
+					got = *set
 				}
 
 				for _, over := range cfg.Overrides {
 					set, ok := over.Rules[name]
 					if ok && slices.ContainsFunc(over.Files, func(glob string) bool { return rules.CompileGlob(glob).Match(project.segments[i]) }) {
-						got = set
+						got = *set
 					}
 				}
 

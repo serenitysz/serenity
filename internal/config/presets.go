@@ -2,6 +2,8 @@ package config
 
 import (
 	"os"
+	"slices"
+	"sync"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -17,7 +19,12 @@ const (
 )
 
 // Default returns the config of a run without a config file.
-func Default() *rules.Config { return resolve(base()) }
+func Default() *rules.Config {
+	cfg := defaults()
+	cfg.Linter.Rules = PresetRules(cfg.Linter.Preset)
+
+	return cfg
+}
 
 // OnGitHub reports whether this is a step of a GitHub Actions workflow, whose output people read later
 // in its pages. An AI agent in there reads it right away, as in a terminal.
@@ -25,8 +32,8 @@ func OnGitHub() bool {
 	return os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("AI_AGENT") == ""
 }
 
-// base returns what a config file starts from: a key that the file leaves out has its value here.
-func base() *rules.Config {
+// defaults returns what a config file starts from: a key that no file has gets its value from here.
+func defaults() *rules.Config {
 	cfg := &rules.Config{
 		Linter: rules.LinterConfig{Preset: rules.Recommended},
 		Files:  rules.FilesConfig{Generated: rules.GeneratedSkip},
@@ -40,44 +47,46 @@ func base() *rules.Config {
 	return cfg
 }
 
-// resolve leaves out the parts of cfg that it turns off, and puts its rules on top of the preset.
-func resolve(cfg *rules.Config) *rules.Config {
-	if cfg.Files.Off {
-		cfg.Files = base().Files
+// PresetRules returns the rules of a preset, which all configs share. But for those of recommended, all are
+// errors.
+func PresetRules(preset string) rules.RuleSet {
+	if i := slices.Index(rules.Presets(), preset); i >= 0 {
+		return presets[i]()
 	}
 
-	if cfg.Issues.Off {
-		cfg.Issues = base().Issues
-	}
-
-	if cfg.Git.Off {
-		cfg.Git = base().Git
-	}
-
-	cfg.Linter.Rules = PresetRules(cfg.Linter.Preset).With(cfg.Linter.Rules)
-
-	return cfg
+	return nil
 }
 
-// PresetRules returns the rules of a preset. But for those of recommended, all are errors.
-func PresetRules(preset string) rules.RuleSet {
-	var severity string
-	if preset != rules.Recommended {
-		severity = "error"
-	}
+var presets = [...]func() rules.RuleSet{
+	sync.OnceValue(func() rules.RuleSet { return newPreset(rules.Recommended) }),
+	sync.OnceValue(func() rules.RuleSet { return newPreset(rules.Strict) }),
+	sync.OnceValue(func() rules.RuleSet { return newPreset(rules.All) }),
+}
 
-	set := rules.RuleSet{}
+func newPreset(preset string) rules.RuleSet {
+	all := slices.DeleteFunc(rules.AllRules(), func(rule *rules.RuleMetadata) bool { return !rule.In(preset) })
+	set := make(rules.RuleSet, len(all))
 
-	for _, rule := range rules.AllRules() {
-		if rule.In(preset) {
-			set[rule.Name] = rules.RuleConfig{Severity: severity}
+	if preset == rules.Recommended {
+		for _, rule := range all {
+			set[rule.Name] = &rule.Defaults
 		}
+
+		return set
 	}
 
-	if rule, ok := set["max-params"]; ok && severity != "" {
-		rule.Max = new(uint16(strictMaxParams))
-		set["max-params"] = rule
+	settings := make([]rules.RuleConfig, len(all))
+
+	for i, rule := range all {
+		settings[i] = rule.Defaults
+		settings[i].Severity = "error"
+
+		if rule.ID == rules.MaxParamsID {
+			settings[i].Max = new(uint16(strictMaxParams))
+		}
+
+		set[rule.Name] = &settings[i]
 	}
 
-	return rules.RuleSet{}.With(set)
+	return set
 }

@@ -2134,6 +2134,22 @@
       "description": "The JSON Schema of this file, for editors.",
       "type": "string"
     },
+    "extends": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "The configs that this one goes on top of: a path from the folder of this file, such as \"../serenity.json\", or a list of them. The later ones win, and this file wins over all."
+    },
     "linter": {
       "additionalProperties": false,
       "description": "The rules that run, and where.",

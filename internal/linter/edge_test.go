@@ -129,7 +129,7 @@ func Magic() int { return 42 }
 			}
 
 			cfg := magicNumbersConfig(caching)
-			cfg.Linter.Rules["no-unwrapped-errors"] = rules.RuleConfig{Severity: "error"}
+			cfg.Linter.Rules["no-unwrapped-errors"] = &rules.RuleConfig{Severity: "error"}
 
 			for _, target := range []string{dir, path} {
 				if err := os.WriteFile(path, []byte(src), 0o644); err != nil {

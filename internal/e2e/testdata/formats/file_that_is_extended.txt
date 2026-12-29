@@ -1,0 +1,24 @@
+# A report never goes over the config, nor over one that it extends.
+
+!2 serenity check -f json=shared/base.json
+cmp stderr want.txt
+grep '"max-params"' shared/base.json
+!2 serenity check -f json=team.json
+stderr '^failed: output file "team\.json" is the configuration file$'
+serenity check -f json=shared/other.json
+grep '"version"' shared/other.json
+
+-- serenity.json --
+{ "extends": "team.json" }
+-- team.json --
+{ "extends": ["shared/base.json"] }
+-- shared/base.json --
+{ "linter": { "rules": { "max-params": 3 } } }
+-- shared/other.json --
+{}
+-- a.go --
+package a
+-- want.txt --
+failed: output file "shared/base.json" is the configuration file
+hint: write the report to another file, such as
+      serenity-report.json

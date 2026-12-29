@@ -23,17 +23,21 @@ import (
 //
 // The tags of a list are about each of its items.
 type Config struct {
-	Schema string       `json:"$schema,omitempty" doc:"The JSON Schema of this file, for editors."`
-	Linter LinterConfig `json:"linter" doc:"The rules that run, and where."`
-	Files  FilesConfig  `json:"files" doc:"The files that are checked."`
-	Issues IssuesConfig `json:"issues" doc:"What a run does with the issues that it finds."`
-	Git    GitConfig    `json:"git,omitzero" doc:"How serenity check --changed uses git."`
-	Cache  CacheConfig  `json:"cache,omitzero" doc:"The results that Serenity keeps between runs."`
+	Schema  string       `json:"$schema,omitempty" doc:"The JSON Schema of this file, for editors."`
+	Extends Paths        `json:"extends,omitempty" doc:"The configs that this one goes on top of: a path from the folder of this file, such as \"../serenity.json\", or a list of them. The later ones win, and this file wins over all."`
+	Linter  LinterConfig `json:"linter" doc:"The rules that run, and where."`
+	Files   FilesConfig  `json:"files" doc:"The files that are checked."`
+	Issues  IssuesConfig `json:"issues" doc:"What a run does with the issues that it finds."`
+	Git     GitConfig    `json:"git,omitzero" doc:"How serenity check --changed uses git."`
+	Cache   CacheConfig  `json:"cache,omitzero" doc:"The results that Serenity keeps between runs."`
 
-	// Root is the directory of the config file, which the globs are relative to. It is empty
-	// without a file.
+	// Root is the folder that the globs are relative to: that of the config file, or of the highest one
+	// above it that it extends. It is empty without a file.
 	Root string `json:"-"`
 }
+
+// Paths has the paths of files. A config has one as a string, too.
+type Paths []string
 
 // LinterConfig says which rules run. Once a config is read, Rules has those of the preset too.
 type LinterConfig struct {
@@ -213,13 +217,14 @@ func (r RuleConfig) Settings() string {
 	return strings.Join(all, " • ")
 }
 
-// RuleSet has the settings of rules, by name. A rule that it does not have is off.
-type RuleSet map[string]RuleConfig
+// RuleSet has the settings of rules, by name. A rule that it does not have is off. Sets share their
+// settings, so nothing changes those of a set: it gets other ones.
+type RuleSet map[string]*RuleConfig
 
 // On reports whether a rule is on.
 func (s RuleSet) On(name string) bool {
-	rule, ok := s[name]
-	return ok && !bool(rule.Off)
+	rule := s[name]
+	return rule != nil && !bool(rule.Off)
 }
 
 // Fixes returns the flags that the fixes of the rules can have. A rule that is off counts when it
@@ -237,44 +242,56 @@ func (s RuleSet) Fixes() (flags uint8) {
 	return flags
 }
 
-// With returns the rules of s with those of over on top. A rule in over is on, unless over turns it
-// off. What over leaves out is as in s, or as in the defaults of the rule when s does not have it.
-func (s RuleSet) With(over RuleSet) RuleSet {
-	merged := make(RuleSet, len(s)+len(over))
-	maps.Copy(merged, s)
+// With returns the rules of s with those of other sets on top, one after the other. A rule in one of them is on,
+// unless the set turns it off. What the set leaves out is as before it, or as in the defaults of the rule when
+// there is none. Without any other rule that is s itself.
+func (s RuleSet) With(sets ...RuleSet) RuleSet {
+	var merged RuleSet
 
-	for name, set := range over {
-		rule, ok := merged[name]
-		if !ok {
-			rule = RuleNamed(name).Defaults
+	for _, over := range sets {
+		if merged == nil && len(over) > 0 {
+			merged = make(RuleSet, len(s)+len(over))
+			maps.Copy(merged, s)
 		}
 
-		rule.Off = set.Off
-		rule.Severity = cmp.Or(set.Severity, rule.Severity, "warn")
-		rule.Fix = cmp.Or(set.Fix, rule.Fix)
-		rule.Max = cmp.Or(set.Max, rule.Max)
-		rule.Min = cmp.Or(set.Min, rule.Min)
-		rule.TabWidth = cmp.Or(set.TabWidth, rule.TabWidth)
-		rule.Pattern = cmp.Or(set.Pattern, rule.Pattern)
-		rule.Deny = orList(set.Deny, rule.Deny)
-		rule.Allow = orList(set.Allow, rule.Allow)
-		rule.AllowIn = orList(set.AllowIn, rule.AllowIn)
-		rule.Skip = orList(set.Skip, rule.Skip)
-		rule.AllowIn = orList(set.AllowIn, rule.AllowIn)
-		rule.Functions = orList(set.Functions, rule.Functions)
-		rule.Skip = orList(set.Skip, rule.Skip)
-		rule.Words = orList(set.Words, rule.Words)
-		rule.Characters = orList(set.Characters, rule.Characters)
-		rule.Patterns = orList(set.Patterns, rule.Patterns)
-		rule.Kinds = orList(set.Kinds, rule.Kinds)
-		rule.KeepScope = cmp.Or(set.KeepScope, rule.KeepScope)
-		rule.Style = cmp.Or(set.Style, rule.Style)
+		for name, set := range over {
+			under := merged[name]
+			if under == nil {
+				under = &RuleNamed(name).Defaults
+			}
 
-		if set.Packages != nil {
-			rule.Packages = set.Packages
+			rule := &RuleConfig{
+				Off:        set.Off,
+				Severity:   cmp.Or(set.Severity, under.Severity),
+				Fix:        cmp.Or(set.Fix, under.Fix),
+				Max:        cmp.Or(set.Max, under.Max),
+				Min:        cmp.Or(set.Min, under.Min),
+				TabWidth:   cmp.Or(set.TabWidth, under.TabWidth),
+				Pattern:    cmp.Or(set.Pattern, under.Pattern),
+				Patterns:   orList(set.Patterns, under.Patterns),
+				Deny:       orList(set.Deny, under.Deny),
+				Packages:   set.Packages,
+				Allow:      orList(set.Allow, under.Allow),
+				AllowIn:    orList(set.AllowIn, under.AllowIn),
+				Functions:  orList(set.Functions, under.Functions),
+				Skip:       orList(set.Skip, under.Skip),
+				Words:      orList(set.Words, under.Words),
+				Characters: orList(set.Characters, under.Characters),
+				Kinds:      orList(set.Kinds, under.Kinds),
+				KeepScope:  cmp.Or(set.KeepScope, under.KeepScope),
+				Style:      cmp.Or(set.Style, under.Style),
+			}
+
+			if rule.Packages == nil {
+				rule.Packages = under.Packages
+			}
+
+			merged[name] = rule
 		}
+	}
 
-		merged[name] = rule
+	if merged == nil {
+		return s
 	}
 
 	return merged

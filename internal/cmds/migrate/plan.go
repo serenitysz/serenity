@@ -310,7 +310,7 @@ func (p *plan) linterConfig(preset string) rules.LinterConfig {
 
 	for _, name := range slices.Sorted(maps.Keys(config.PresetRules(preset))) {
 		if p.off[name] && byRule[name] == nil {
-			cfg.Rules[name] = off
+			cfg.Rules[name] = &off
 		}
 	}
 
@@ -334,7 +334,7 @@ type patch struct {
 // addRule adds a rule to a config, and overrides for the files where not all of its items apply.
 func (p *plan) addRule(cfg *rules.LinterConfig, name string, items []item) {
 	l := newLayers(p.project, items)
-	if base := l.settings[0]; base.Severity != rules.SeverityOff {
+	if base := &l.settings[0]; base.Severity != rules.SeverityOff {
 		cfg.Rules[name] = base
 	}
 
@@ -357,7 +357,7 @@ func (p *plan) addRule(cfg *rules.LinterConfig, name string, items []item) {
 			cfg.Overrides = append(cfg.Overrides, rules.Override{Files: []string{patch.glob}, Rules: rules.RuleSet{}})
 		}
 
-		cfg.Overrides[at].Rules[name] = l.settings[patch.set]
+		cfg.Overrides[at].Rules[name] = &l.settings[patch.set]
 	}
 
 	if l.wrong > 0 {

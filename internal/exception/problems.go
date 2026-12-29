@@ -37,6 +37,10 @@ func (e problemsError) Error() string {
 
 	fmt.Fprintf(&b, "%d problems in the config file", len(e.problems))
 
+	if e.problems[0].Path != e.problems[len(e.problems)-1].Path { // it extends another one
+		b.WriteByte('s')
+	}
+
 	for _, p := range e.problems {
 		b.WriteString("\n  ")
 		b.WriteString(p.String())

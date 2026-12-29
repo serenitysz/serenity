@@ -33,7 +33,7 @@ func newActiveRules(set rules.RuleSet, overrides int) *ActiveRules {
 // add adds a rule to the lists of the nodes that it looks at.
 //
 // @serenity-ignore max-func-lines: it has one case per rule
-func (a *ActiveRules) add(id uint16, set rules.RuleConfig) {
+func (a *ActiveRules) add(id uint16, set *rules.RuleConfig) {
 	on := func(list *[]rules.Rule, check rules.Check) {
 		*list = append(*list, rules.Rule{Check: check, Fix: set.Fix, ID: id, Severity: rules.ParseSeverity(set.Severity)})
 	}
@@ -335,9 +335,10 @@ func number(setting *uint16) int {
 
 // initialisms returns those that a config asks for, for the names that other rules suggest too.
 func initialisms(set rules.RuleSet) naming.Initialisms {
-	name := rules.GetRuleName(rules.UseInitialismsID)
-
-	return naming.Initialisms{
-		Off: !set.On(name), Allow: rules.Strings(set[name].Allow), Words: set[name].Words,
+	rule := set[rules.GetRuleName(rules.UseInitialismsID)]
+	if rule == nil || bool(rule.Off) {
+		return naming.Initialisms{Off: true}
 	}
+
+	return naming.Initialisms{Allow: rules.Strings(rule.Allow), Words: rule.Words}
 }

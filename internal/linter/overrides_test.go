@@ -150,9 +150,9 @@ func TestOverrides_Fixes(t *testing.T) {
 	} {
 		root := writeFiles(t, map[string]string{"a.go": src, "b.go": src})
 
-		cfg := newConfig(rules.RuleSet{"use-inc-dec": tt.base}, false)
+		cfg := newConfig(rules.RuleSet{"use-inc-dec": &tt.base}, false)
 		cfg.Root = root
-		cfg.Linter.Overrides = []rules.Override{{Files: []string{"b.go"}, Rules: rules.RuleSet{"use-inc-dec": tt.over}}}
+		cfg.Linter.Overrides = []rules.Override{{Files: []string{"b.go"}, Rules: rules.RuleSet{"use-inc-dec": &tt.over}}}
 
 		if _, err := New(cfg, Options{Write: true}).ProcessPath(root); err != nil {
 			t.Fatal(err)

@@ -155,8 +155,8 @@ func TestRulesOnTopOfThePreset(t *testing.T) {
 		"no-restricted-imports":     {Severity: "error", Packages: rules.Imports{"log": ""}},
 		"use-context-first":         {Severity: "warn"},
 	} {
-		if !reflect.DeepEqual(got[name], want) {
-			t.Errorf("%s: got %+v, want %+v", name, got[name], want)
+		if !reflect.DeepEqual(*got[name], want) {
+			t.Errorf("%s: got %+v, want %+v", name, *got[name], want)
 		}
 	}
 }

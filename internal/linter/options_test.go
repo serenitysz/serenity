@@ -13,7 +13,7 @@ import (
 func found(t *testing.T, name string, set rules.RuleConfig, src string) (lines []uint32, messages []string) {
 	t.Helper()
 
-	issues, _ := lintSources(t, map[string]string{"a.go": src}, newConfig(rules.RuleSet{name: set}, false), Options{})
+	issues, _ := lintSources(t, map[string]string{"a.go": src}, newConfig(rules.RuleSet{name: &set}, false), Options{})
 
 	for _, issue := range issues {
 		if issue.ID != rules.ParseErrorID && rules.GetRuleName(issue.ID) != name {

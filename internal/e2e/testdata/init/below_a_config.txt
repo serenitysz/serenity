@@ -1,0 +1,69 @@
+# In a folder below another config of the repository, the new one extends it.
+
+git init -q
+cd services/api
+serenity init
+cmp stdout want.txt
+cmp serenity.json created.json
+!1 serenity check -f concise
+stdout '^a\.go:3:1: warn max-params: function "F" has 2 parameters; limit is 1$'
+
+# --preset starts from nothing.
+serenity init --preset strict --force
+stdout '^done  created serenity\.json with the preset strict$'
+! grep extends serenity.json
+
+# -o decides which config is above it, and where the path starts.
+cd $WORK
+serenity init -o services/web/serenity.jsonc
+cmp stdout output.txt
+grep '"extends": "\.\./\.\./serenity\.json"' services/web/serenity.jsonc
+
+# Two configs in a folder on the way are a mistake that comes out now, not later.
+cd services/web/two/three
+!2 serenity init
+cmp stderr two.txt
+! exists serenity.json
+
+# Outside of the repository there is nothing that the others have too.
+mkdir $WORK/services/own
+cd $WORK/services/own
+git init -q
+serenity init
+stdout '^done  created serenity\.json with the preset recommended$'
+
+-- serenity.json --
+{ "linter": { "rules": { "max-params": 1 } } }
+-- services/api/a.go --
+package api
+
+func F(a, b int) {}
+-- services/web/a.go --
+package web
+-- services/web/two/serenity.json --
+{}
+-- services/web/two/serenity.jsonc --
+{}
+-- services/web/two/three/a.go --
+package three
+-- want.txt --
+done  created serenity.json, which extends ../../serenity.json
+
+  check    serenity check ./...
+  config   serenity config
+  rules    serenity explain
+-- output.txt --
+done  created services/web/serenity.jsonc, which extends ../../serenity.json
+
+  check    serenity check -c services/web/serenity.jsonc ./...
+  config   serenity config -c services/web/serenity.jsonc
+  rules    serenity explain
+-- two.txt --
+config error: found both "$WORK/services/web/two/serenity.json" and "$WORK/services/web/two/serenity.jsonc"
+hint: keep one of them: both can have comments and trailing
+      commas
+-- created.json --
+{
+	"$schema": "https://serenity-website-amber.vercel.app/v1.2.3/schema.json",
+	"extends": "../../serenity.json"
+}

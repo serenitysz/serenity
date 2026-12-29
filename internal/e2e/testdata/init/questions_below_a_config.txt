@@ -1,0 +1,41 @@
+# Below another config, init -i asks which one to extend. The answer can also be a preset.
+
+cd api
+stdin "\n\n"
+serenity init -i
+cmp stdout want.txt
+grep '"extends": "\.\./serenity\.json"' serenity.json
+
+stdin "\nstrict\ny"
+serenity init -i
+stdout 'done  created serenity\.json with the preset strict$'
+grep '"preset": "strict"' serenity.json
+
+stdin "\n../shared.json\ny"
+serenity init -i
+stdout 'done  created serenity\.json, which extends \.\./shared\.json$'
+
+stdin "\n../sharde.json\ny"
+!2 serenity init -i
+stdout '^\? Which config to extend'
+cmp stderr mistake.txt
+grep '"extends": "\.\./shared\.json"' serenity.json
+
+-- serenity.json --
+{}
+-- shared.json --
+{}
+-- api/a.go --
+package api
+-- want.txt --
+? Which file? (serenity.json)
+? Which config to extend, or which preset: recommended, strict, all or none? (../serenity.json)
+done  created serenity.json, which extends ../serenity.json
+
+  check    serenity check ./...
+  config   serenity config
+  rules    serenity explain
+-- mistake.txt --
+config error: serenity.json:3:13: extends: there is no file "../sharde.json"
+hint: every key and its values:
+      https://serenity-website-amber.vercel.app/docs/configuration#reference
