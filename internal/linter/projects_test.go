@@ -2,6 +2,7 @@ package linter
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -400,4 +401,25 @@ func cmpConfig(l *Linter, name string) string {
 	}
 
 	return name
+}
+
+// The message of a config with something wrong names the files in its folder without the way there, however it has
+// their paths.
+func TestNewBadConfig(t *testing.T) {
+	t.Parallel()
+
+	for _, folder := range []string{filepath.Join(t.TempDir(), "a"), filepath.Join(t.TempDir(), `a "b\c`, "é\n")} {
+		file, other := filepath.Join(folder, "serenity.json"), filepath.Join(folder, "x.json")
+
+		for want, err := range map[string]error{
+			`found both "x.json" and "serenity.json"; keep one`: exception.WithHint(exception.ConfigError("found both %q and %q", other, file), "keep one"),
+			`could not read "serenity.json": open serenity.json: no`: exception.ConfigError("could not read %q: %w",
+				file, &os.PathError{Op: "open", Path: file, Err: errors.New("no")}),
+		} {
+			bad := newBadConfig(file, err)
+			if len(bad.problems) != 1 || bad.problems[0].Message != want || bad.hint != "" || bad.folder != folder {
+				t.Errorf("got %+v, want %q", bad, want)
+			}
+		}
+	}
 }

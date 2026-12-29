@@ -175,7 +175,9 @@ func newBadConfig(file string, err error) *badConfig {
 
 	if bad.problems == nil { // it is about the whole file
 		wd, _ := os.Getwd()
-		message := strings.ReplaceAll(exception.Message(err), bad.folder+string(filepath.Separator), "")
+		folder := bad.folder + string(filepath.Separator)
+		quoted := strconv.Quote(folder) // which has two backslashes for each one of a path of Windows
+		message := strings.NewReplacer(quoted[:len(quoted)-1], `"`, folder, "").Replace(exception.Message(err))
 
 		if bad.hint != "" {
 			message, bad.hint = message+"; "+bad.hint, ""
