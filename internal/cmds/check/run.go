@@ -100,13 +100,13 @@ func run(cmd *cobra.Command, args []string, opts *Options, outs []*output) error
 	rep.writeMode, rep.again, rep.changes = opts.Write, opts.Again, options.Changes
 	docs := newDocuments(rep, outs)
 
-	// The rest is checked when a folder has a config with problems, and the report says so.
-	if err = l.Run(targets, docs.newRenderer); err != nil && !errors.Is(err, exception.ErrConfig) {
+	// The rest is checked when there are problems with a folder, and the report says so.
+	if err = l.Run(targets, docs.newRenderer); err != nil && exception.Problems(err) == nil {
 		return err
 	}
 
-	if l.Off() && err == nil {
-		render.Warnf("nothing was checked: the config sets linter.use to false")
+	if err == nil && !l.Linted() {
+		warnNothing(l, args, options)
 	}
 
 	rep.complete(l, err)
@@ -116,6 +116,28 @@ func run(cmd *cobra.Command, args []string, opts *Options, outs []*output) error
 	}
 
 	return rep.finish(outs)
+}
+
+// warnNothing says why a run had no file to check.
+func warnNothing(l *linter.Linter, args []string, options linter.Options) {
+	switch {
+	case l.Off():
+		render.Warnf("nothing was checked: the config sets linter.use to false")
+	case options.Changes == nil: // the report is about them
+		render.Warnf("no Go files to check in %s", placesOf(args))
+	}
+}
+
+// placesOf says where args are.
+func placesOf(args []string) string {
+	switch len(args) {
+	case 0:
+		return "this folder"
+	case 1:
+		return render.Quote(args[0])
+	default:
+		return "these paths"
+	}
 }
 
 func validateOptions(opts *Options) error {
@@ -237,7 +259,7 @@ func ResolveTargets(args []string) ([]string, error) {
 			return nil, exception.CommandError("could not access %q: %w", arg, errors.Unwrap(err))
 		}
 
-		if !info.IsDir() && filepath.Ext(abs) != ".go" {
+		if !info.IsDir() && (filepath.Ext(abs) != ".go" || !linter.HasText(info.Mode())) {
 			return nil, exception.WithHint(
 				exception.CommandError("%q is not a Go file", arg),
 				"pass .go files, directories or a pattern such as ./...",

@@ -304,6 +304,9 @@ func TestGlob(t *testing.T) {
 		{"gen/", "x/gen", false},
 		{"mocks", "a/mocks/m.go", true},
 		{"mocks", "a/mocksx/m.go", false},
+		{"[!_]*.go", "a.go", true},
+		{"[!_]*.go", "_a.go", false},
+		{"{{name}}/{b}.go", "{{name}}/{b}.go", true}, // of a template
 	} {
 		if got := rules.CompileGlob(tc.pattern).Match(strings.Split(tc.path, "/")); got != tc.want {
 			t.Errorf("%q on %q: got %v, want %v", tc.pattern, tc.path, got, tc.want)
@@ -314,9 +317,31 @@ func TestGlob(t *testing.T) {
 		t.Error("a malformed pattern must be rejected")
 	}
 
-	for _, pattern := range []string{"../shared/**", "a/../b", "/", "./"} {
+	for _, pattern := range []string{"../shared/**", "a/../b", "/", "./", "!a.go"} {
 		if rules.ValidateGlob(pattern) == nil {
 			t.Errorf("ValidateGlob(%q) accepted a pattern that can match nothing", pattern)
+		}
+	}
+
+	for pattern, want := range map[string]string{
+		"{a,b}.go":       `"a.go", "b.go"`,
+		"a{,_test}.go":   `"a.go", "a_test.go"`,
+		"{a,{b,c}}/*.go": `"a/*.go", "b/*.go", "a/*.go", "c/*.go"`,
+		"{a,b}/{c,d}.go": `"a/c.go", "a/d.go", "b/c.go", "b/d.go"`,
+		"{x}/{a,b}.go":   `"x/a.go", "x/b.go"`,
+	} {
+		if err := rules.ValidateGlob(pattern); err == nil || !strings.HasSuffix(err.Error(), ": write "+want+" instead") {
+			t.Errorf("ValidateGlob(%q): got %v, want to write %s", pattern, err, want)
+		}
+	}
+
+	if err := rules.ValidateGlob(strings.Repeat("{a,b}", 1000)); err == nil || len(err.Error()) > 200_000 {
+		t.Error("a pattern with many braces must not have all that it stands for")
+	}
+
+	for _, pattern := range []string{`\!a.go`, "a!.go", "{{name}}", "{a}.go", "a,b.go", "{a", "a}", "}{,"} {
+		if err := rules.ValidateGlob(pattern); err != nil {
+			t.Errorf("ValidateGlob(%q): %v", pattern, err)
 		}
 	}
 }

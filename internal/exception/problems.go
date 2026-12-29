@@ -2,16 +2,17 @@ package exception
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// Problem is one thing wrong in a config file, with what to write instead when it is known.
+// Problem is one thing wrong in a config file, with what to write instead when it is known, or with a folder.
 type Problem struct {
 	Path string `json:"path"`
-	// Line and Column count from 1, the column in bytes.
-	Line   int `json:"line"`
-	Column int `json:"column"`
+	// Line and Column count from 1, the column in bytes. A folder has none.
+	Line   int `json:"line,omitempty"`
+	Column int `json:"column,omitempty"`
 	// Key is the full name of the setting, such as issues.max.
 	Key        string `json:"key,omitempty"`
 	Message    string `json:"message"`
@@ -19,17 +20,27 @@ type Problem struct {
 }
 
 func (p Problem) String() string {
+	if p.Line == 0 {
+		return p.Path + ": " + p.Message
+	}
+
 	return p.Path + ":" + strconv.Itoa(p.Line) + ":" + strconv.Itoa(p.Column) + ": " + p.Message
 }
 
-// problemsError has the problems of a config file, or of several, all of them. title says what they are, and is ""
-// for one that speaks for itself.
+// problemsError has the problems of config files and folders, all of them. title says what they are, and is "" for one
+// that speaks for itself.
 type problemsError struct {
 	title    string
 	problems []Problem
 }
 
-func (e problemsError) Unwrap() error { return ErrConfig }
+func (e problemsError) Unwrap() error {
+	if slices.ContainsFunc(e.problems, func(p Problem) bool { return p.Line > 0 }) {
+		return ErrConfig
+	}
+
+	return ErrCommand
+}
 
 func (e problemsError) Error() string {
 	if e.title == "" {
@@ -61,8 +72,8 @@ func ConfigProblems(problems []Problem) error {
 	return problemsError{title, problems}
 }
 
-// Unchecked returns the error of a run that checked nothing in these folders, because of the problems of their
-// configs, or nil without any.
+// Unchecked returns the error of a run that checked nothing in these folders, because of these problems, or nil without
+// any.
 func Unchecked(folders []string, problems []Problem) error {
 	if len(problems) == 0 {
 		return nil
@@ -75,22 +86,16 @@ func Unchecked(folders []string, problems []Problem) error {
 	}
 
 	last := len(folders) - 1
-	title, configs := folders[last]+" was not checked: ", "its config"
+	title := folders[last] + " was not checked"
 
 	if last > 0 {
-		title = strings.Join(folders[:last], ", ") + " and " + folders[last] + " were not checked: "
-		configs = "their configs"
+		title = strings.Join(folders[:last], ", ") + " and " + folders[last] + " were not checked"
 	}
 
-	count := "a problem"
-	if len(problems) > 1 {
-		count = strconv.Itoa(len(problems)) + " problems"
-	}
-
-	return problemsError{title + count + " in " + configs, problems}
+	return problemsError{title, problems}
 }
 
-// Problems returns the problems of an error that ConfigProblems made, or nil.
+// Problems returns the problems of an error that ConfigProblems or Unchecked made, or nil.
 func Problems(err error) []Problem {
 	var e problemsError
 	if errors.As(err, &e) {

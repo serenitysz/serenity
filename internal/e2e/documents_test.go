@@ -119,8 +119,8 @@ func (s *script) auditJSON(args []string, code int, text string) checkDocument {
 			s.fail("exit code %d with the error %+v", code, doc.Error)
 		}
 
-		// Only a config in a folder below leaves the rest of the run as it is.
-		if sum != nil && (doc.Error.Kind != "config" || len(doc.Error.Problems) == 0) {
+		// Only what is wrong with a folder below leaves the rest of the run as it is.
+		if sum != nil && len(doc.Error.Problems) == 0 {
 			s.fail("a summary with the error %+v", doc.Error)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/linter"
 	"github.com/serenitysz/serenity/internal/parallel"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
@@ -182,6 +183,10 @@ func (r *report) filesWithComments(l *linter.Linter, dir string) (linter.Sources
 	}
 
 	files, err := l.FilesWith([]string{dir}, "nolint", "revive:")
+	if exception.Problems(err) != nil { // the other folders still have theirs
+		render.Warnf("%s", exception.Message(err))
+		err = nil
+	}
 
 	var (
 		last  string // the folder of the file before

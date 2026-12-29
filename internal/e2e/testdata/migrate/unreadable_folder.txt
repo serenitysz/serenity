@@ -1,0 +1,42 @@
+# The comments of a folder that cannot be read stay, with a warning. The others change.
+
+[windows] skip 'chmod does not take the right to read away there'
+[root] skip 'root can read every folder'
+
+chmod 000 secret
+serenity migrate --comments
+cmp stdout want.txt
+cmp stderr warning.txt
+cmp a.go a.golden
+
+-- revive.toml --
+[rule.argument-limit]
+arguments = [3]
+-- a.go --
+package a
+
+//revive:disable-next-line:argument-limit the API of a library
+func F(a, b, c, d int) {}
+-- secret/b.go --
+package b
+-- want.txt --
+done  created serenity.json from revive.toml, with 1 rule
+done  changed 1 comment in 1 file
+
+  argument-limit  max-params • max 3
+
+warn  1 difference
+  exit code  Revive exits with 0 even with issues; to keep
+             that, set issues.failOn to never
+
+info  nothing else is on in revive.toml, so it can go
+
+  check    serenity check ./...
+-- warning.txt --
+warn  secret was not checked
+  secret: could not read the folder: permission denied
+-- a.golden --
+package a
+
+// @serenity-ignore max-params: the API of a library
+func F(a, b, c, d int) {}

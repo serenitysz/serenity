@@ -9,7 +9,7 @@ cmp api/a.go api.txt
 cp mistake.json b/serenity.json
 cp plus.txt api/a.go
 !2 serenity check --write
-stderr '(?s)done  1 issue found \(1 warning\), 1 fixed\nconfig error: b was not checked: a problem in its config\n  b/serenity\.json:1:15: '
+stderr '(?s)done  1 issue found \(1 warning\), 1 fixed\nconfig error: b was not checked\n  b/serenity\.json:1:15: '
 cmp b/a.go plus.txt
 cmp api/a.go api.txt
 

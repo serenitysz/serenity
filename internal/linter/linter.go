@@ -35,9 +35,10 @@ type Linter struct {
 	suppressed atomic.Int64
 	// passes is the most times that the last Run fixed a package.
 	passes atomic.Int64
-	// off and sent are whether the last Run left out code because a config turns the linter off, and whether it
-	// had other code to lint.
-	off, sent  bool
+	// off and linted are whether the last Run left out code because a config turns the linter off, and whether it
+	// had a file to lint.
+	off        bool
+	linted     atomic.Bool
 	goVersions goVersions
 	// today tells which suppressions are over.
 	today rules.Day
@@ -59,8 +60,11 @@ func (l *Linter) FixPasses() int { return int(l.passes.Load()) }
 // that reaches its limit does not get to all of them.
 func (l *Linter) ChangedFiles() int { return int(l.changed.Load()) }
 
-// Off reports whether the last Run checked nothing because of configs that turn the linter off.
-func (l *Linter) Off() bool { return !l.sent && (l.off || bool(l.main.config.Linter.Off)) }
+// Linted reports whether the last Run had a file to lint.
+func (l *Linter) Linted() bool { return l.linted.Load() }
+
+// Off reports whether the last Run left out code because a config turns the linter off.
+func (l *Linter) Off() bool { return l.off || bool(l.main.config.Linter.Off) }
 
 // constRule is the rule that looks at the whole package.
 var constRule = rules.GetRuleName(rules.UseConstID)

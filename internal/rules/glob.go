@@ -37,9 +37,9 @@ type Glob struct {
 // its middle is anchored at the config folder; one without matches a name at any depth. A
 // leading ./ is the same anchor, and a trailing / matches only directories. A pattern that
 // matches a directory covers everything below it. *, ? and [...] work as in path.Match within
-// one segment.
+// one segment, and [!...] is [^...].
 func CompileGlob(pattern string) Glob {
-	p := strings.TrimPrefix(pattern, "./")
+	p := strings.ReplaceAll(strings.TrimPrefix(pattern, "./"), "[!", "[^")
 	dirOnly := strings.HasSuffix(p, "/")
 	p = strings.TrimSuffix(p, "/")
 
@@ -219,10 +219,19 @@ func matches(segment, name string) bool {
 }
 
 // ValidateGlob reports a pattern that can never match: malformed, empty, or with a
-// segment that is empty, . or .., since globs cannot leave the config folder.
+// segment that is empty, . or .., since globs cannot leave the config folder. The ! and {a,b} of
+// other tools have no meaning here, so they would only match a file with that name.
 func ValidateGlob(pattern string) error {
 	if pattern == "" {
 		return errors.New("a glob is empty")
+	}
+
+	if pattern[0] == '!' {
+		return fmt.Errorf("glob %q can match no file: ! does not bring files back, so name only those to match", pattern)
+	}
+
+	if all := spell(pattern); len(all) > 1 {
+		return fmt.Errorf(`glob %q can match no file: write "%s" instead`, pattern, strings.Join(all, `", "`))
 	}
 
 	for _, segment := range CompileGlob(pattern).segments {
@@ -237,4 +246,24 @@ func ValidateGlob(pattern string) error {
 	}
 
 	return nil
+}
+
+// spell returns the patterns that one with {a,b} stands for in other tools, or the first ones of very many.
+func spell(pattern string) (all []string) {
+	const enough = 50
+
+	end := strings.IndexByte(pattern, '}')
+	start := strings.LastIndexByte(pattern[:max(end, 0)], '{')
+
+	if start < 0 {
+		return []string{pattern}
+	}
+
+	for text := range strings.SplitSeq(pattern[start+1:end], ",") {
+		if all = append(all, spell(pattern[:start]+text+pattern[end+1:])...); len(all) >= enough {
+			break
+		}
+	}
+
+	return all
 }

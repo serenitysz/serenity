@@ -1,0 +1,49 @@
+# A link to a folder and a submodule are in what is staged as files are, but have no text, even when they are called
+# like a Go file.
+
+link app/link.go ../lib
+cd lib
+git init -qb main
+git add .
+git commit -qm one
+cd ../app
+git init -qb main
+git add a.go
+git commit -qm one
+cp ../b.txt b.go
+link c.go ../c.txt
+git add b.go c.go link.go
+git clone -q ../lib nats.go
+git add nats.go
+
+!1 serenity check --staged -f concise
+cmp stdout want.txt
+git commit -qm two
+
+# Only the submodule goes on.
+cp ../b.txt nats.go/b.go
+cd nats.go
+git add .
+git commit -qm two
+cd ..
+git add nats.go
+serenity check --staged
+stderr '^info  no staged Go files to check$'
+
+-- lib/a.go --
+package lib
+-- app/a.go --
+package app
+
+func Old(a, b, c, d, e, f int) {}
+-- b.txt --
+package app
+
+func B(a, b, c, d, e, f int) {}
+-- c.txt --
+package app
+
+func C(a, b, c, d, e, f int) {}
+-- want.txt --
+b.go:3:1: warn max-params: function "B" has 6 parameters; limit is 5
+c.go:3:1: warn max-params: function "C" has 6 parameters; limit is 5

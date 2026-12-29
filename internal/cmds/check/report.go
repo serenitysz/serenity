@@ -33,7 +33,7 @@ type report struct {
 	// many files it linted because of them.
 	changes      *changes.Set
 	changedFiles int
-	// unchecked says which folders nothing was checked in, as their configs have problems.
+	// unchecked says which folders nothing was checked in, and why.
 	unchecked error
 	counts
 }

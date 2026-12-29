@@ -1,0 +1,37 @@
+# Only files have a text to read. A run would wait for that of a pipe, and the one of some devices has no end.
+
+[windows] skip 'there are no such files there'
+
+pipe a/pipe.go
+link a/link.go pipe.go
+link a/zero.go /dev/zero
+link a/null.go /dev/null
+
+!1 serenity check -f concise
+cmp stdout want.txt
+!1 serenity check -f concise a/a.go
+cmp stdout want.txt
+serenity suppressions
+stdout '^info  no suppressions$'
+
+!2 serenity check a/pipe.go
+cmp stderr pipe.txt
+!2 serenity check a/a.go a/link.go
+stderr '^failed: "a/link\.go" is not a Go file$'
+!2 serenity check a/zero.go
+stderr '^failed: "a/zero\.go" is not a Go file$'
+!2 serenity config a/pipe.go
+cmp stderr pipe.txt
+
+-- a/a.go --
+package a
+
+func F(a, b, c, d, e, f int) {}
+
+var one = 1
+-- want.txt --
+a/a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+a/a.go:5:5: warn use-const: replace variable "one" with a constant
+-- pipe.txt --
+failed: "a/pipe.go" is not a Go file
+hint: pass .go files, directories or a pattern such as ./...

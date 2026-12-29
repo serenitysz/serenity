@@ -122,7 +122,7 @@ func FindStaged(targets []string) (*Set, error) {
 		showHeads,
 		append(rawDiff, "--cached", "--", goFiles),
 		append(rawDiff, "--no-renames", "--", goFiles),
-		[]string{"ls-files", "-z", "-t", "--", "*.go", "*.s"},
+		[]string{"ls-files", "-z", "-t", "-s", "--", "*.go", "*.s"},
 	)
 
 	var prefix string
@@ -201,28 +201,34 @@ func (s *Set) fill(prefix, changed, untracked string) {
 func (s *Set) list(files string, differ blobs) {
 	for dir := range s.above {
 		if parent := filepath.Dir(dir); parent != dir {
-			s.entries[parent] = append(s.entries[parent], entry{name: filepath.Base(dir), folder: true})
+			s.entries[parent] = append(s.entries[parent], entry{name: filepath.Base(dir), kind: os.ModeDir})
 		}
 	}
 
 	var folder, dir string // the same one in git and on the disk
 
 	for file := range strings.SplitSeq(files, "\x00") {
-		tag, name, _ := strings.Cut(file, " ")
+		about, name, _ := strings.Cut(file, "\t") // as in H 100644 <blob> 0
 		i := strings.LastIndexByte(name, '/') + 1
 
 		if dir == "" || name[:i] != folder { // files come by folder
 			folder, dir = name[:i], s.path(name[:i])
 		}
 
-		// Another tag is for a conflict, or for what a sparse checkout leaves out.
-		if tag != "H" || !s.above[dir] {
+		// Another tag is for a conflict, or for what a sparse checkout leaves out, and another mode for a submodule.
+		isLink := strings.HasPrefix(about, "H 12")
+		if !isLink && !strings.HasPrefix(about, "H 10") || !s.above[dir] {
 			continue
 		}
 
 		// After git add -N, there is no text yet.
 		if blob, ok := differ[dir][filepath.Join(dir, name[i:])]; !ok || blob != "" {
-			s.entries[dir] = append(s.entries[dir], entry{name: name[i:]})
+			found := entry{name: name[i:]}
+			if isLink {
+				found.kind = os.ModeSymlink
+			}
+
+			s.entries[dir] = append(s.entries[dir], found)
 		}
 	}
 }
@@ -230,20 +236,13 @@ func (s *Set) list(files string, differ blobs) {
 // entry is a file or a folder of what is staged. Nobody asks for the rest of what the disk tells.
 type entry struct {
 	os.DirEntry
-	name   string
-	folder bool
+	name string
+	kind os.FileMode
 }
 
-func (e entry) Name() string { return e.name }
-func (e entry) IsDir() bool  { return e.folder }
-
-func (e entry) Type() os.FileMode {
-	if e.folder {
-		return os.ModeDir
-	}
-
-	return 0
-}
+func (e entry) Name() string      { return e.name }
+func (e entry) IsDir() bool       { return e.kind == os.ModeDir }
+func (e entry) Type() os.FileMode { return e.kind }
 
 // path returns the path of a file from its name in the folder that git runs in.
 func (s *Set) path(name string) string { return filepath.Join(s.dir, filepath.FromSlash(name)) }

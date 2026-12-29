@@ -10,6 +10,8 @@ serenity check --config serenity.jsonc
 {}
 -- serenity.jsonc --
 {}
+-- a.go --
+package a
 -- want.txt --
 config error: found both "$WORK/serenity.json" and "$WORK/serenity.jsonc"
 hint: keep one of them: both can have comments and trailing
