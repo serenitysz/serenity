@@ -68,7 +68,7 @@ func markdownFormat(r *report, o *output) format {
 	}
 }
 
-// appendUnchecked appends which folders were not checked, if any, and a list of the problems in their configs.
+// appendUnchecked appends which folders were not checked, if any, and a list of the reasons.
 func appendUnchecked(buf []byte, err error) []byte {
 	if err == nil {
 		return buf

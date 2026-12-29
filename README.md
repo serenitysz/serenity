@@ -560,9 +560,10 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   <code>invocations[0].toolExecutionNotifications</code>. When the config has
   mistakes, <code>problems</code> lists them, each with <code>path</code>,
   <code>line</code>, <code>column</code>, <code>key</code>, <code>message</code>
-  and, when there is one, a <code>suggestion</code> to write instead. If they are only in
-  the config of a folder <a href="#monorepos">below</a>, the document has the diagnostics
-  and the <code>summary</code> of the rest too, and then the <code>error</code>.
+  and, when there is one, a <code>suggestion</code> to write instead. A folder that cannot
+  be read is there too, with a <code>path</code> and a <code>message</code>. If all of them
+  are about folders <a href="#monorepos">below</a>, the document has the diagnostics and the
+  <code>summary</code> of the rest too, and then the <code>error</code>.
 </p>
 
 <h3>Coding agents</h3>
@@ -660,7 +661,7 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   <tr>
     <td><code>files.exclude</code></td>
     <td></td>
-    <td><code>.gitignore</code>-style patterns, relative to the config folder, of files that are not checked, even when the command line names them.</td>
+    <td><code>.gitignore</code>-style patterns, relative to the config folder, of files that are not checked, even when the command line names them. There is no <code>!</code> and no <code>{a,b}</code> in them.</td>
   </tr>
   <tr>
     <td><code>files.maxSize</code></td>
@@ -832,8 +833,8 @@ services/web/web.go           # goes by serenity.json
 </p>
 
 <p>
-  If the config in a folder has a mistake, nothing in that folder is checked. The rest is,
-  and then the run says what is wrong and exits with <code>2</code>.
+  If the config in a folder has a mistake, or the folder cannot be read, nothing in it is
+  checked. The rest is, and then the run says what is wrong and exits with <code>2</code>.
 </p>
 
 <h3>Mistakes in the config</h3>

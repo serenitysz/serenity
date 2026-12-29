@@ -81,7 +81,7 @@ func (l *Linter) FilesWith(targets []string, texts ...string) (Sources, error) {
 
 	var (
 		all Sources
-		bad []*badConfig
+		bad []*badFolder
 	)
 
 	for s := range r.order {

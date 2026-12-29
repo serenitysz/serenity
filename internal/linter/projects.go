@@ -2,6 +2,7 @@ package linter
 
 import (
 	"cmp"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,8 +39,8 @@ type place struct {
 	file string
 }
 
-// badConfig is why nothing in a folder can be checked: what is wrong with its config.
-type badConfig struct {
+// badFolder is why nothing in a folder can be checked: what is wrong with its config, or that it cannot be read.
+type badFolder struct {
 	folder   string
 	problems []exception.Problem
 	hint     string
@@ -48,7 +49,7 @@ type badConfig struct {
 // located is what placeOf found.
 type located struct {
 	place
-	bad *badConfig
+	bad *badFolder
 }
 
 // projectOf returns the project of a config, the same one each time.
@@ -117,7 +118,7 @@ func (p place) below(dir string) place {
 
 // placeOf returns the place of a folder that no walk led to. Below the current one it is what a walk from there
 // comes to. Another one is as if the run were there.
-func (l *Linter) placeOf(dir string) (here place, bad *badConfig) {
+func (l *Linter) placeOf(dir string) (here place, bad *badFolder) {
 	if l.configs == nil || dir == l.folder {
 		return l.main.placeOf(dir), nil
 	}
@@ -147,7 +148,7 @@ func (l *Linter) placeOf(dir string) (here place, bad *badConfig) {
 
 // withConfig returns the place that a folder is for the config in a file, or here, the place that it is without one,
 // when there is no file. err is what went wrong when something looked for it.
-func (l *Linter) withConfig(dir string, here place, file string, err error) (place, *badConfig) {
+func (l *Linter) withConfig(dir string, here place, file string, err error) (place, *badFolder) {
 	if file == "" && err == nil {
 		return here, nil
 	}
@@ -170,8 +171,8 @@ func (l *Linter) withConfig(dir string, here place, file string, err error) (pla
 	return here, nil
 }
 
-func newBadConfig(file string, err error) *badConfig {
-	bad := &badConfig{folder: filepath.Dir(file), problems: exception.Problems(err), hint: exception.Hint(err)}
+func newBadConfig(file string, err error) *badFolder {
+	bad := &badFolder{folder: filepath.Dir(file), problems: exception.Problems(err), hint: exception.Hint(err)}
 
 	if bad.problems == nil { // it is about the whole file
 		wd, _ := os.Getwd()
@@ -189,9 +190,19 @@ func newBadConfig(file string, err error) *badConfig {
 	return bad
 }
 
-// unchecked returns the error of a run that left folders out because of their configs, or nil without any. Several
-// configs can have the same problem, in a file that they all extend.
-func unchecked(all []*badConfig) error {
+func unreadableFolder(dir string, err error) *badFolder {
+	wd, _ := os.Getwd()
+	message := "could not read the folder: " + errors.Unwrap(err).Error()
+
+	return &badFolder{
+		folder: dir, problems: []exception.Problem{{Path: config.Relative(wd, dir), Message: message}},
+		hint: "to leave a folder out for good, add it to files.exclude",
+	}
+}
+
+// unchecked returns the error of a run that left folders out, or nil without any. Several configs can have the same
+// problem, in a file that they all extend.
+func unchecked(all []*badFolder) error {
 	var (
 		wd, _    = os.Getwd()
 		folders  []string
@@ -263,7 +274,7 @@ type Settings struct {
 func (l *Linter) Settings(path string) (Settings, error) {
 	here, bad := l.placeOf(filepath.Dir(path))
 	if bad != nil {
-		return Settings{}, unchecked([]*badConfig{bad})
+		return Settings{}, unchecked([]*badFolder{bad})
 	}
 
 	name := filepath.Base(path)

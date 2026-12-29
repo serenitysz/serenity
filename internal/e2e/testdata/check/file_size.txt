@@ -7,6 +7,7 @@ stdout '^small\.go:3:1'
 ! stdout 'big\.go'
 
 serenity check -f concise -m 100 big.go
+stderr '^warn  no Go files to check in big\.go$'
 
 cp limit.json serenity.json
 !1 serenity check -f concise

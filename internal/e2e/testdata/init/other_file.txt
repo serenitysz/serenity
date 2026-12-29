@@ -8,6 +8,8 @@ cmp stdout name.txt
 serenity check -c lint.json
 !2 serenity init -o missing/serenity.json
 cmp stderr missing.txt
+-- a.go --
+package a
 -- folder.txt --
 done  created my service/serenity.json with the preset recommended
 
