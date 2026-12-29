@@ -1,0 +1,41 @@
+# Errors and warnings have names too.
+
+[windows] skip 'files cannot have these names there'
+
+mkdir "a\x1b[2J\nb"
+cp mistake.json "a\x1b[2J\nb/serenity.json"
+cp ok.txt "a\x1b[2J\nb/a.go"
+link "gone\x07.go" nowhere
+!2 serenity check
+cmp stderr want.txt
+!2 serenity suppressions
+stdout '^info  no suppressions$'
+cmp stderr suppressions.txt
+
+-- mistake.json --
+{ "linterr": {} }
+-- ok.txt --
+package a
+-- want.txt --
+Error • parse-error (30)
+gone␇.go:1:1
+
+Hint:
+  open $WORK/gone␇.go: no such file or directory; the file was not linted
+
+──────────────────
+fail  1 issue found (1 error)
+config error: a␛[2J
+b was not checked
+  a␛[2J
+b/serenity.json:1:3: unknown key "linterr"; did you mean "linter"?
+hint: every key and its values:
+      https://serenity-website-amber.vercel.app/docs/configuration#reference
+-- suppressions.txt --
+warn  open $WORK/gone␇.go: no such file or directory
+config error: a␛[2J
+b was not checked
+  a␛[2J
+b/serenity.json:1:3: unknown key "linterr"; did you mean "linter"?
+hint: every key and its values:
+      https://serenity-website-amber.vercel.app/docs/configuration#reference

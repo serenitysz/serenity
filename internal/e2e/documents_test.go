@@ -73,10 +73,16 @@ type sarifDocument struct {
 	}
 }
 
-var crash = regexp.MustCompile(`(?m)^(panic|fatal error): |^goroutine \d+ \[`)
+var (
+	crash = regexp.MustCompile(`(?m)^(panic|fatal error): |^goroutine \d+ \[`)
+	// styles are the colors and the links of Serenity, and control is what else a terminal would obey.
+	styles  = regexp.MustCompile("\x1b\\[[0-9;]*m|\x1b]8;;[^\x1b]*\x1b\\\\")
+	control = regexp.MustCompile(`[^\P{Cc}\n\t]|[\x{202a}-\x{202e}\x{2066}-\x{2069}]`)
+)
 
 // audit checks what holds for every run, whatever it prints: it does not crash, a text ends with a line
-// break or with a question, and a document of a check is one that a program can rely on.
+// break or with a question and has no control characters, and a document of a check is one that a program can
+// rely on.
 func (s *script) audit(args []string, code int, stdout, stderr string) {
 	s.Helper()
 
@@ -87,6 +93,14 @@ func (s *script) audit(args []string, code int, stdout, stderr string) {
 
 		if text != "" && !strings.HasSuffix(text, "\n") && !strings.HasSuffix(text, "\n> ") {
 			s.fail("no line break at the end of %q", text)
+		}
+
+		if s.terminal != "" {
+			text = strings.ReplaceAll(text, "\r\n", "\n") // as it goes to the next line
+		}
+
+		if !strings.HasPrefix(text, "{") && control.MatchString(styles.ReplaceAllString(text, "")) {
+			s.fail("a control character in %q", text)
 		}
 	}
 
@@ -248,7 +262,7 @@ func (s *script) formats(not string, args []string) {
 		}
 
 		fmt.Fprintf(&concise, "%s:%d:%d: %s %s: %s%s\n",
-			oneLine.Replace(d.Path), d.Line, d.Column, d.Severity, d.Rule, oneLine.Replace(d.Message), mark)
+			pictures(d.Path), d.Line, d.Column, d.Severity, d.Rule, d.Message, mark)
 		fmt.Fprintf(&github, "::%s file=%s,line=%d,col=%d%s,title=serenity%%3A %s::%s%s\n",
 			level, property.Replace(d.Path), d.Line, d.Column, end, d.Rule, data.Replace(d.Message), fix)
 	}
@@ -270,8 +284,21 @@ func (s *script) formats(not string, args []string) {
 	s.compareSARIF(issues)
 }
 
+// pictures returns a text as a terminal gets it.
+func pictures(text string) string {
+	return control.ReplaceAllStringFunc(strings.ReplaceAll(text, "\n", "␊"), func(c string) string {
+		switch {
+		case c < " ":
+			return string('␀' + rune(c[0]))
+		case c == "\x7f":
+			return "␡"
+		default:
+			return "\uFFFD"
+		}
+	})
+}
+
 var (
-	oneLine  = strings.NewReplacer("\n", " ", "\r", " ")
 	data     = strings.NewReplacer("%", "%25", "\n", "%0A", "\r", "%0D")
 	property = strings.NewReplacer("%", "%25", "\n", "%0A", "\r", "%0D", ":", "%3A", ",", "%2C")
 )

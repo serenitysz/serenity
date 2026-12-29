@@ -35,7 +35,7 @@ a.go:5:2
   4 │     if café > 0 { n += 1 }
 > 5 │     n += 1; /* 😀 */ n += 1
     │     ^
-  6 │         /* 界世 */ n += 1 // after    a   tab
+  6 │         /* 界世 */ n += 1   // after    a   tab
 
 Hint:
   use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
@@ -46,8 +46,8 @@ a.go:5:21
 
   4 │     if café > 0 { n += 1 }
 > 5 │     n += 1; /* 😀 */ n += 1
-    │                     ^
-  6 │         /* 界世 */ n += 1 // after    a   tab
+    │                      ^
+  6 │         /* 界世 */ n += 1   // after    a   tab
 
 Hint:
   use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
@@ -57,8 +57,8 @@ Warn • use-inc-dec (27) [fixable]
 a.go:6:16
 
   5 │     n += 1; /* 😀 */ n += 1
-> 6 │         /* 界世 */ n += 1 // after    a   tab
-    │                  ^
+> 6 │         /* 界世 */ n += 1   // after    a   tab
+    │                    ^
   7 │ }
 
 Hint:

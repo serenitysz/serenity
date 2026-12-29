@@ -35,7 +35,7 @@ const sarifSchemaURI = "https://json.schemastore.org/sarif-2.1.0.json"
 // conciseFormat prints one `path:line:col: severity rule: message` line per unfixed issue.
 func conciseFormat(r *report, style *linkStyle) format {
 	return format{issues: func(*sourceFiles) issueAppender {
-		paths := relPaths{base: r.cwd}
+		paths := relPaths{base: r.cwd, visible: true}
 		link := links{style: style, base: r.cwd}
 
 		return func(c *chunk, issue *rules.Issue) {
@@ -46,7 +46,6 @@ func conciseFormat(r *report, style *linkStyle) format {
 			start, _ := issueSpan(issue)
 			rule := ruleOut(issue.ID)
 
-			from := len(c.buf)
 			buf := link.openPath(c.buf, issue.Path, int(issue.Line), start)
 			buf = append(buf, paths.of(issue.Path)...)
 			buf = append(buf, ':')
@@ -62,7 +61,6 @@ func conciseFormat(r *report, style *linkStyle) format {
 			buf = link.close(buf)
 			buf = append(buf, ": "...)
 			buf = rules.AppendMessage(buf, issue)
-			flattenLineBreaks(buf[from:]) // a name of a file can have some too
 
 			switch {
 			case issue.RequiresUnsafeFix():
@@ -74,15 +72,6 @@ func conciseFormat(r *report, style *linkStyle) format {
 			c.buf = append(buf, '\n')
 		}
 	}}
-}
-
-// flattenLineBreaks turns line breaks into spaces, so one issue stays on one line.
-func flattenLineBreaks(b []byte) {
-	for i, c := range b {
-		if c == '\n' || c == '\r' {
-			b[i] = ' '
-		}
-	}
 }
 
 // ---- github ----

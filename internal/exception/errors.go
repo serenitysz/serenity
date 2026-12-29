@@ -115,6 +115,7 @@ func wrap(kind error, format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, allArgs...)
 }
 
+// Message returns what an error says to people, without its kind.
 func Message(err error) string {
 	if err == nil {
 		return ""
@@ -144,7 +145,7 @@ func Message(err error) string {
 		break
 	}
 
-	return msg
+	return render.Visible(msg)
 }
 
 func Write(w io.Writer, err error, noColor bool) {
