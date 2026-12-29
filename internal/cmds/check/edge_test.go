@@ -277,8 +277,8 @@ func TestFixedIssuesShowNoCurrentSource(t *testing.T) {
 		t.Fatalf("expected a clean run after fixing, got %v", err)
 	}
 
-	if strings.Contains(stdout, `"source"`) {
-		t.Fatalf("fixed issue carries a source line: %s", stdout)
+	if strings.Contains(stdout, `"source"`) || strings.Contains(stdout, `"edits"`) {
+		t.Fatalf("fixed issue carries a source line or edits: %s", stdout)
 	}
 
 	if strings.Contains(stderr, "│") {
@@ -350,6 +350,8 @@ func TestFixSettingInEveryOutput(t *testing.T) {
 
 		if got := check(Options{}, "json", src); !strings.Contains(got, `"fix":"`+tt.state+`"`) || !strings.Contains(got, tt.counts) {
 			t.Errorf("%s: want the fix %q and the counts %s:\n%s", tt.setting, tt.state, tt.counts, got)
+		} else if strings.Contains(got, `"edits"`) != (tt.state != "none") {
+			t.Errorf("%s: only available fixes should have edits:\n%s", tt.setting, got)
 		}
 
 		if got := check(Options{}, "concise", src); !strings.HasSuffix(got, `for "n" in function "F"`+tt.label+"\n") {

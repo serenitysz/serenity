@@ -269,8 +269,8 @@ func fixState(issue *rules.Issue) string {
 // sourceFiles serves the lines of the file being written. The linter hands over the files that it
 // linted. Others, such as those of a package that the cache had, are read, one at a time.
 //
-// Issues come sorted, so it goes forward from the last line that it was asked for, and needs no index
-// of them. The texts are valid until it opens another file.
+// Issues come sorted, but an edit can refer to any line. Only files with fixes need the line
+// index. The texts are valid until it opens another file.
 type sourceFiles struct {
 	linted linter.Sources
 	path   string
@@ -279,6 +279,8 @@ type sourceFiles struct {
 	text   string
 	rest   string // text from line on
 	line   int
+	starts []int // byte offsets of the beginnings of lines
+	edits  []*rules.Edit
 }
 
 // use sets the files the linter parsed for the next issues. With the same ones it goes on where it is.
@@ -315,6 +317,14 @@ func (s *sourceFiles) from(path string, line int) string {
 
 	if path != s.path {
 		s.open(path)
+	}
+
+	if s.starts != nil {
+		if line > len(s.starts) {
+			return ""
+		}
+
+		return s.text[s.starts[line-1]:]
 	}
 
 	if line < s.line || s.line == 0 {

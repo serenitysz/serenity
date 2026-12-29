@@ -41,6 +41,9 @@ a.go:4:2
 Hint:
   use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
 
+-     n += 1
++     n++
+
 ──────────────────
 Warn • use-inc-dec (27) [fixed]
 b.go:4:2

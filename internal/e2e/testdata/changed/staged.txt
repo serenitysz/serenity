@@ -19,6 +19,8 @@ stdout '"changes":\{"since":"HEAD","commit":"\$COMMIT","staged":true,"files":2\}
 # The command that fixes is about the files, as --write does not go with --staged.
 !1 serenity check --staged --config fix.json
 stderr '^  fix      serenity check --since HEAD --config fix\.json --write • 2 issues$'
+!1 serenity check --staged --config fix.json -f json
+stdout '"path":"c.go".*"edits":\[\{"start":\{"line":4,"column":3,.*"text":"\+\+"'
 
 git commit -qm two
 serenity check --staged

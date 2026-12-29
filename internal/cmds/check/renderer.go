@@ -37,6 +37,7 @@ type issueRenderer struct {
 	paths   relPaths
 	links   links
 	msg     []byte
+	preview []byte
 	color   bool
 }
 
@@ -138,6 +139,9 @@ func (r *issueRenderer) appendIssue(buf []byte, issue *rules.Issue, msg string) 
 	buf = append(buf, '\n', ' ', ' ')
 	buf = append(buf, msg...)
 	buf = append(buf, '\n', '\n')
+	if edits := r.sources.fixEdits(issue); len(edits) > 0 {
+		buf = r.appendPreview(buf, edits, issue.RequiresUnsafeFix())
+	}
 	buf = r.paint(buf, issueSeparator, render.Gray)
 
 	return append(buf, '\n')
