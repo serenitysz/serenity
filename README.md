@@ -536,6 +536,9 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   <code>start</code> up to, but excluding, <code>end</code> with <code>text</code>.
   Line and byte column start at 1. Byte offset starts at 0 in the file as checked.
   In SARIF the same edits are the replacements of one fix, with UTF-16 columns.
+  The edits describe the rule's changes. After applying them, <code>--write</code>
+  also removes imports left unused by the fix and runs <code>gofmt</code> if
+  the file was formatted before. Do the same when applying edits by hand.
 </p>
 
 </div>
@@ -581,7 +584,8 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   Agents should run <code>serenity check -f json ./...</code> (or
   <code>-f concise</code> to save tokens), read <code>summary.failed</code> or
   the exit code, apply safe fixes with <code>serenity check --write ./...</code>,
-  and use <code>edits</code> to preview a fix without writing the file.
+  and edit the rest using <code>path</code>, <code>line</code> and
+  <code>source</code>. Use <code>edits</code> to preview a fix without writing the file.
   To apply a single fix, use all its edits from last to first so the offsets stay
   valid. Check again before applying another fix, as two fixes can overlap.
   With <code>--changed</code>, they only get the issues of their

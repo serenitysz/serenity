@@ -49,8 +49,9 @@ func F(n, m int) {
 ␛[1m␛[90mHint:␛[0m
   use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
 
-␛[31m-     n += 1␛[0m
-␛[32m+     n++␛[0m
+␛[1m␛[90mFix:␛[0m
+␛[31m- 4 │     n += 1␛[0m
+␛[32m+ 4 │     n++␛[0m
 
 ␛[90m──────────────────␛[0m
 ␛[31mfail␛[0m  2 issues found (1 error and 1 info diagnostic)

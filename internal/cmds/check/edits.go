@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
 )
@@ -14,9 +15,7 @@ func (s *sourceFiles) fixEdits(issue *rules.Issue) []*rules.Edit {
 	if issue.Fix == nil || issue.WasFixed() || !issue.IsFixable() {
 		return nil
 	}
-	if issue.Path != s.path {
-		s.open(issue.Path)
-	}
+	s.from(issue.Path, max(1, int(issue.Line)))
 	if s.text == "" {
 		return nil
 	}
@@ -35,26 +34,20 @@ func (s *sourceFiles) fixEdits(issue *rules.Issue) []*rules.Edit {
 		}
 	}
 
-	if s.starts == nil {
-		s.starts = []int{0}
-		for i := range len(s.text) {
-			if s.text[i] == '\n' {
-				s.starts = append(s.starts, i+1)
-			}
-		}
-	}
-
 	return s.edits
 }
 
 // position returns the one-based line and byte column, including for an insertion at EOF.
 func (s *sourceFiles) position(offset uint32) (line, column int) {
-	line, exact := slices.BinarySearch(s.starts, int(offset))
-	if exact {
-		line++
+	// Most edits are on the issue's line. Count from there, or from the start
+	// of the file for earlier edits, such as a new import.
+	line = 1
+	before := s.text[:offset]
+	if start := len(s.text) - len(s.rest); s.rest != "" && start <= len(before) {
+		line, before = s.line, before[start:]
 	}
 
-	return line, int(offset) - s.starts[line-1] + 1
+	return line + strings.Count(before, "\n"), len(before) - strings.LastIndexByte(before, '\n')
 }
 
 func (s *sourceFiles) appendPosition(buf []byte, offset uint32) []byte {

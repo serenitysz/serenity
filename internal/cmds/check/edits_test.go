@@ -59,7 +59,7 @@ func TestPrettyFixEdits(t *testing.T) {
 	out := writeReport(t, dir, formatPretty, slices.Chunk([]rules.Issue{issue}, 1))
 
 	_, after, ok := strings.Cut(out, "Hint:")
-	if !ok || !strings.Contains(after, "--unsafe") || !strings.Contains(after, "- var a = 1\n- var b = 2\n+ var x = 2\n+ var y = 3\n") {
+	if !ok || !strings.Contains(after, "Fix, with --unsafe:\n- 2 │ var a = 1\n- 3 │ var b = 2\n+ 2 │ var x = 2\n+ 3 │ var y = 3\n") {
 		t.Errorf("want a single preview of the whole unsafe fix under the hint: %s", out)
 	}
 }
@@ -75,7 +75,7 @@ func TestPreviewInsertAndRemove(t *testing.T) {
 	issue := rules.Issue{Path: path, Flags: rules.IssueFixableFlag, Fix: fix}
 	edits := r.sources.fixEdits(&issue)
 	got := string(r.appendPreview(nil, edits, false))
-	if want := "+ \n+ import \"fmt\"\n- var a = 1\n\n"; got != want {
+	if want := "Fix:\n+ 2 │ \n+ 3 │ import \"fmt\"\n- 3 │ var a = 1\n\n"; got != want {
 		t.Errorf("want changed lines only %q, got %q", want, got)
 	}
 }
@@ -86,7 +86,7 @@ func TestPreviewLongLines(t *testing.T) {
 	r := newIssueRenderer(new(sourceFiles), "", true)
 	prefix := strings.Repeat("界", rawWindowBytes)
 	text := prefix + "target" + prefix + "\n" + strings.Repeat("more\n", 20)
-	got := string(r.previewLines(nil, text, len(prefix)+1, '+'))
+	got := string(r.previewLines(nil, text, previewStart{1, len(prefix) + 1}, '+'))
 	if !strings.Contains(got, "target") || strings.Count(got, "\n") > 6 || !strings.HasSuffix(got, ellipsis+"\n") {
 		t.Errorf("want a short preview around the edit, got %q", got)
 	}

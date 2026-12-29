@@ -63,9 +63,9 @@ api/load.go:8:19
 Hint:
   parameter "ctx" in function "Load" has type context.Context and must be the first parameter
 
-Requires --unsafe or setting this rule's fix to "safe".
-- func Load(id int, ctx context.Context) error {
-+ func Load(ctx context.Context, id int) error {
+Fix, with --unsafe:
+- 8 │ func Load(id int, ctx context.Context) error {
++ 8 │ func Load(ctx context.Context, id int) error {
 
 ──────────────────
 Info • use-inc-dec (27) [fixable]
@@ -79,8 +79,9 @@ api/load.go:9:2
 Hint:
   use ++ or -- instead of += 1 or -= 1 for "calls" in function "Load"
 
--     calls += 1
-+     calls++
+Fix:
+- 9 │     calls += 1
++ 9 │     calls++
 
 ──────────────────
 fail  3 issues found (1 error, 1 warning, and 1 info

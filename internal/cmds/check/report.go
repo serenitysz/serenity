@@ -275,8 +275,8 @@ func fixState(issue *rules.Issue) string {
 // sourceFiles serves the lines of the file being written. The linter hands over the files that it
 // linted. Others, such as those of a package that the cache had, are read, one at a time.
 //
-// Issues come sorted, but an edit can refer to any line. Only files with fixes need the line
-// index. The texts are valid until it opens another file.
+// Issues come sorted, so it goes forward from the last line that it was asked for, and needs no index
+// of them. The texts are valid until it opens another file.
 type sourceFiles struct {
 	linted linter.Sources
 	path   string
@@ -285,7 +285,6 @@ type sourceFiles struct {
 	text   string
 	rest   string // text from line on
 	line   int
-	starts []int // byte offsets of the beginnings of lines
 	edits  []*rules.Edit
 }
 
@@ -296,12 +295,12 @@ func (s *sourceFiles) use(linted linter.Sources) {
 	}
 
 	readfile.Free(s.read)
-	*s = sourceFiles{linted: linted, opened: s.opened}
+	*s = sourceFiles{linted: linted, opened: s.opened, edits: s.edits[:0]}
 }
 
 func (s *sourceFiles) open(path string) {
 	readfile.Free(s.read)
-	*s = sourceFiles{linted: s.linted, path: path, opened: s.opened + 1}
+	*s = sourceFiles{linted: s.linted, path: path, opened: s.opened + 1, edits: s.edits[:0]}
 
 	var data []byte
 
@@ -323,14 +322,6 @@ func (s *sourceFiles) from(path string, line int) string {
 
 	if path != s.path {
 		s.open(path)
-	}
-
-	if s.starts != nil {
-		if line > len(s.starts) {
-			return ""
-		}
-
-		return s.text[s.starts[line-1]:]
 	}
 
 	if line < s.line || s.line == 0 {
