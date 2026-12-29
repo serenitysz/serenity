@@ -58,7 +58,7 @@ func Run(cmd *cobra.Command, args []string, opts *Options) error {
 }
 
 func run(cmd *cobra.Command, args []string, opts *Options, outs []*output) error {
-	if err := validateOptions(cmd, opts); err != nil {
+	if err := validateOptions(opts); err != nil {
 		return err
 	}
 
@@ -118,9 +118,7 @@ func run(cmd *cobra.Command, args []string, opts *Options, outs []*output) error
 	return rep.finish(outs)
 }
 
-func validateOptions(cmd *cobra.Command, opts *Options) error {
-	since := cmd.Flags().Changed("since")
-
+func validateOptions(opts *Options) error {
 	switch {
 	case opts.Unsafe && !opts.Write:
 		return exception.WithHint(
@@ -132,15 +130,10 @@ func validateOptions(cmd *cobra.Command, opts *Options) error {
 			exception.CommandError("--staged cannot be used with --write, which fixes the files and not what git has staged"),
 			"run serenity check --write --since HEAD, and then git add the files",
 		)
-	case opts.Staged && (opts.Changed || since):
+	case opts.Staged && (opts.Changed || opts.Since != ""):
 		return exception.WithHint(
 			exception.CommandError("--staged cannot be used with --changed or --since"),
 			"it compares what git has staged with HEAD, and they compare the files with another commit",
-		)
-	case since && opts.Since == "":
-		return exception.WithHint(
-			exception.CommandError("--since is empty"),
-			"name a branch or a commit, such as --since origin/main; a variable that is not set gives an empty one",
 		)
 	}
 
@@ -229,7 +222,7 @@ func ResolveTargets(args []string) ([]string, error) {
 
 		abs, err := filepath.Abs(p)
 		if err != nil {
-			return nil, exception.InternalError("could not resolve %q: %w", arg, err)
+			return nil, exception.CommandError("could not resolve %q: %w", arg, err)
 		}
 
 		info, err := os.Stat(abs)
@@ -241,7 +234,7 @@ func ResolveTargets(args []string) ([]string, error) {
 				)
 			}
 
-			return nil, exception.CommandError("could not access %q: %v", arg, err)
+			return nil, exception.CommandError("could not access %q: %w", arg, errors.Unwrap(err))
 		}
 
 		if !info.IsDir() && filepath.Ext(abs) != ".go" {
@@ -383,7 +376,7 @@ func openOutputs(specs []outputSpec) ([]*output, error) {
 
 			if err != nil {
 				return outs, exception.WithHint(
-					exception.CommandError("could not create output file %q: %v", spec.path, err),
+					exception.CommandError("could not create output file %q: %w", spec.path, errors.Unwrap(err)),
 					"check that the directory exists and is writable",
 				)
 			}
@@ -417,7 +410,7 @@ func closeOutputs(outs []*output) error {
 	for _, o := range outs {
 		if o.file != nil {
 			if err := o.file.Close(); err != nil && first == nil {
-				first = exception.InternalError("could not close %s: %w", o.name(), err)
+				first = exception.CommandError("could not close %s: %w", o.name(), errors.Unwrap(err))
 			}
 		}
 	}

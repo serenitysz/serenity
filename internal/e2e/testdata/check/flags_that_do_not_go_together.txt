@@ -10,9 +10,6 @@ cmp stderr write.txt
 !2 serenity check --staged --changed
 cmp stderr changed.txt
 
-!2 serenity check --since ''
-cmp stderr empty.txt
-
 -- write.txt --
 failed: --staged cannot be used with --write, which fixes the files and not what git has staged
 hint: run serenity check --write --since HEAD, and then git
@@ -21,8 +18,3 @@ hint: run serenity check --write --since HEAD, and then git
 failed: --staged cannot be used with --changed or --since
 hint: it compares what git has staged with HEAD, and they
       compare the files with another commit
--- empty.txt --
-failed: --since is empty
-hint: name a branch or a commit, such as --since
-      origin/main; a variable that is not set gives an empty
-      one

@@ -13,7 +13,8 @@ cmp stderr file.txt
 !2 serenity check -f json=out.txt,sarif=./out.txt
 stderr 'two output formats in --format write to the same file'
 !2 serenity check -f json=none/out.json
-stderr '^failed: could not create output file "none/out\.json"'
+stderr '^failed: could not create output file "none/out\.json": [^:]+$'
+stderr '^hint: check that the directory exists and is writable$'
 !2 serenity check -f json=serenity.json
 cmp stderr config.txt
 

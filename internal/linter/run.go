@@ -178,7 +178,7 @@ func foldersOf(targets []string) ([]string, error) {
 	for i, target := range targets {
 		info, err := os.Stat(target)
 		if err != nil {
-			return nil, exception.InternalError("could not access %q: %w", target, err)
+			return nil, exception.CommandError("could not access %q: %w", target, errors.Unwrap(err))
 		}
 
 		if folders[i] = target; !info.IsDir() {

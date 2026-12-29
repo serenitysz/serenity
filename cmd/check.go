@@ -22,8 +22,8 @@ func NewCheckCmd() *cobra.Command {
 all that is below it, other modules too. The rules for a file are those of the closest config to it, in
 its folder or in one above.
 
-The exit code is 1 when there are issues at or above --fail-on, 2 after an error in the command or in
-the config, and 3 after one inside Serenity.`,
+The exit code is 1 when there are issues at or above --fail-on, 2 after an error, such as a mistake in
+the config or a disk that is full, and 3 after a bug of Serenity.`,
 		Example: `  serenity check ./...
   serenity check --write ./...       # and apply safe fixes
   serenity check --changed           # what this branch adds

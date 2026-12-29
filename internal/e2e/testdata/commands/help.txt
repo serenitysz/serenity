@@ -54,8 +54,9 @@ Serenity check
   above.
 
   The exit code is 1 when there are issues at or above
-  --fail-on, 2 after an error in the command or in the
-  config, and 3 after one inside Serenity.
+  --fail-on, 2 after an error, such as a mistake in the
+  config or a disk that is full, and 3 after a bug of
+  Serenity.
 
   usage    serenity check [path...] [flags]
   docs     https://serenity-website-amber.vercel.app/docs/cli#check-flags

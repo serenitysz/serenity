@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"github.com/serenitysz/serenity/internal/cmds/cache"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/spf13/cobra"
 )
 
@@ -29,7 +30,7 @@ func newCacheDirCmd() *cobra.Command {
 		Use:   "dir",
 		Short: "Print the folder of the cache",
 		Args:  cobra.NoArgs,
-		RunE:  func(*cobra.Command, []string) error { return cache.Dir(os.Stdout) },
+		RunE:  func(*cobra.Command, []string) error { return cache.Dir(render.Stdout) },
 	}
 }
 
