@@ -1,0 +1,15 @@
+# A config that cannot be read is an error that says why, and not a run with other rules.
+
+[windows] skip 'chmod does not take the right to read away there'
+[root] skip 'root can read every file'
+
+chmod 000 serenity.json
+!2 serenity check
+cmp stderr want.txt
+
+-- serenity.json --
+{}
+-- a.go --
+package a
+-- want.txt --
+config error: could not read config file "$WORK/serenity.json": permission denied

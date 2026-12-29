@@ -66,9 +66,7 @@ func Dir(w io.Writer) error {
 		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
-	if _, err := fmt.Fprintln(w, dir); err != nil {
-		return exception.InternalError("could not write the output: %w", err)
-	}
+	fmt.Fprintln(w, dir)
 
 	return nil
 }
@@ -83,7 +81,7 @@ func Info(w io.Writer, format string) error {
 
 		info, err := linter.ReadCacheInfo(dir)
 		if err != nil {
-			return nil, exception.InternalError("could not read the cache: %w", err)
+			return nil, exception.CommandError("could not read the cache: %w", err)
 		}
 
 		return newInfoDocument(dir, info), nil
@@ -105,7 +103,7 @@ func Clean(w io.Writer, paths []string, opts CleanOptions) error {
 
 		removed, err := linter.CleanCache(dir, targets, opts.DryRun)
 		if err != nil {
-			return nil, exception.InternalError("could not clean the cache: %w", err)
+			return nil, exception.CommandError("could not clean the cache: %w", err)
 		}
 
 		doc := &cleanDocument{
@@ -141,7 +139,7 @@ func findDir() (string, error) {
 	dir, err := linter.CacheDir()
 	if err != nil {
 		return "", exception.WithHint(
-			exception.InternalError("could not find the cache directory: %w", err),
+			exception.CommandError("could not find the cache directory: %w", err),
 			"set SERENITY_CACHE_DIR to choose one",
 		)
 	}
@@ -155,11 +153,6 @@ func resolveTargets(args []string) ([]string, error) {
 	targets := make([]string, 0, len(args))
 
 	for _, arg := range args {
-		if arg == "" {
-			// Usually a shell variable that is not set. The working directory would be a guess.
-			return nil, exception.WithHint(exception.CommandError("empty path"), "pass a directory, or . for this one")
-		}
-
 		dir := arg
 		if base := filepath.Base(arg); base == "..." {
 			dir = filepath.Dir(arg)
@@ -167,7 +160,7 @@ func resolveTargets(args []string) ([]string, error) {
 
 		abs, err := filepath.Abs(dir)
 		if err != nil {
-			return nil, exception.InternalError("could not resolve %q: %w", arg, err)
+			return nil, exception.CommandError("could not resolve %q: %w", arg, err)
 		}
 
 		if info, err := os.Stat(abs); err == nil && !info.IsDir() {

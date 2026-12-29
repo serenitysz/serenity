@@ -13,11 +13,12 @@ import (
 )
 
 var (
-	// ErrCommand marks a usage error: bad flags, arguments or paths. Exit code 2.
+	// ErrCommand marks a command that could not run: bad flags, arguments or paths, or something that the
+	// system refuses, such as a file that cannot be written. Exit code 2.
 	ErrCommand = errors.New("command failed")
 	// ErrConfig marks a configuration file that cannot be found, read or parsed. Exit code 2.
 	ErrConfig = errors.New("invalid configuration")
-	// ErrInternal marks a failure inside Serenity. Exit code 3.
+	// ErrInternal marks a bug of Serenity. Exit code 3.
 	ErrInternal = errors.New("internal error")
 	// ErrIssues marks a run that found issues at or above the fail-on threshold. Exit code 1.
 	ErrIssues = errors.New("issues found")
@@ -114,6 +115,7 @@ func wrap(kind error, format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, allArgs...)
 }
 
+// Message returns what an error says to people, without its kind.
 func Message(err error) string {
 	if err == nil {
 		return ""
@@ -143,7 +145,7 @@ func Message(err error) string {
 		break
 	}
 
-	return msg
+	return render.Visible(msg)
 }
 
 func Write(w io.Writer, err error, noColor bool) {

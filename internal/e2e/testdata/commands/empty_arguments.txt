@@ -1,0 +1,66 @@
+# An empty argument or value is nearly always a variable that is not set, so nothing takes one for its default.
+
+!2 serenity check ''
+cmp stderr argument.txt
+!2 serenity check a.go ''
+cmp stderr argument.txt
+!2 serenity suppressions ''
+cmp stderr argument.txt
+!2 serenity config ''
+cmp stderr argument.txt
+!2 serenity explain ''
+cmp stderr argument.txt
+!2 serenity cache clean ''
+cmp stderr argument.txt
+!2 serenity update ''
+cmp stderr argument.txt
+!2 serenity migrate ''
+cmp stderr argument.txt
+!2 serenity completion ''
+cmp stderr argument.txt
+
+!2 serenity check --since ''
+cmp stderr since.txt
+!2 serenity check --config=
+stderr '^failed: --config is empty$'
+stderr '^hint: a variable that is not set gives an empty one$'
+!2 serenity -c '' status
+stderr '^failed: --config is empty$'
+!2 serenity check -f json -f ''
+stderr '^failed: --format is empty$'
+stdout '"kind":"usage","message":"--format is empty","hint":"a variable that is not set gives an empty one"'
+!2 serenity check --fail-on ''
+stderr '^failed: --fail-on is empty$'
+!2 serenity suppressions --rule ''
+stderr '^failed: --rule is empty$'
+!2 serenity suppressions --rule max-params,
+stderr '^failed: --rule is empty$'
+!2 serenity cache clean --project ''
+stderr '^failed: --project is empty$'
+!2 serenity init --preset ''
+stderr '^failed: --preset is empty$'
+!2 serenity init -o ''
+stderr '^failed: --output is empty$'
+! exists serenity.json
+
+# A number and a switch say what they take.
+!2 serenity check --max-issues ''
+stderr '^failed: --max-issues takes a whole number from 0 to 65535, not ""$'
+stderr '^hint: '
+!2 serenity check --write=
+stderr '^failed: --write takes true or false, not ""$'
+stderr '^hint: '
+
+# In a shell, what comes next is still empty when it asks how to go on.
+serenity __complete completion ''
+stdout '^bash$'
+stderr '^Completion ended with directive: '
+
+-- a.go --
+package a
+-- argument.txt --
+failed: an argument is empty
+hint: a variable that is not set gives an empty one
+-- since.txt --
+failed: --since is empty
+hint: a variable that is not set gives an empty one

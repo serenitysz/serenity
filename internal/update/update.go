@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"runtime"
 
 	"github.com/serenitysz/serenity/internal/config"
@@ -26,7 +25,7 @@ var stdout = render.Stdout
 func Run(ctx context.Context, wanted string, check bool) error {
 	exe, kind, err := findInstall()
 	if err != nil {
-		return exception.InternalError("could not find the running binary: %w", err)
+		return exception.CommandError("could not find the running binary: %w", err)
 	}
 
 	if kind == fromSource {
@@ -52,7 +51,7 @@ func Run(ctx context.Context, wanted string, check bool) error {
 	describe(ctx, stdout, to)
 
 	if check {
-		fmt.Printf("Run %s to install it.\n", stdout.Paint(kind.command(""), render.Bold))
+		fmt.Fprintf(stdout, "Run %s to install it.\n", stdout.Paint(kind.command(""), render.Bold))
 		return nil
 	}
 
@@ -71,7 +70,7 @@ func refuseSource(check bool) error {
 	fmt.Fprintln(s)
 
 	if check {
-		fromSourceError.WriteCLI(os.Stdout, false)
+		fromSourceError.WriteCLI(stdout, false)
 		return nil
 	}
 
@@ -99,7 +98,7 @@ func findTarget(ctx context.Context, wanted string) (string, error) {
 
 	switch {
 	case err != nil:
-		return "", exception.WithHint(exception.InternalError("could not look for a new version: %w", err), tryAgain)
+		return "", exception.WithHint(exception.CommandError("could not look for a new version: %w", err), tryAgain)
 	case latest == "":
 		stdout.Title(stdout.Paint(version.Version, render.Gray), "• no version has been released yet")
 		return "", nil
@@ -123,14 +122,14 @@ func installRelease(ctx context.Context, exe, to string) error {
 	}
 
 	if err != nil {
-		return exception.WithHint(exception.InternalError("could not download Serenity %s: %w", to, err), tryAgain)
+		return exception.WithHint(exception.CommandError("could not download Serenity %s: %w", to, err), tryAgain)
 	}
 
 	describe(ctx, stdout, to)
 	stdout.Done("the archive has the checksum of the release")
 
 	if err := replace(exe, data); err != nil {
-		err = exception.InternalError("could not replace %s: %w", exe, err)
+		err = exception.CommandError("could not replace %s: %w", exe, err)
 		if errors.Is(err, fs.ErrPermission) {
 			err = exception.WithHint(err, "run it as a user that can write there")
 		}
@@ -149,6 +148,6 @@ func installRelease(ctx context.Context, exe, to string) error {
 func tellSchema(to string) {
 	path, _ := config.SearchConfigPath()
 	if notice := config.SchemaNotice(path, to); notice != "" {
-		fmt.Print("\n" + notice)
+		fmt.Fprint(stdout, "\n"+notice)
 	}
 }

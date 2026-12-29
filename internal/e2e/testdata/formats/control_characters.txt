@@ -1,0 +1,63 @@
+# A terminal would obey the control characters of the code, of a name or of a reason. They could change its colors, clear
+# it, or show code in another order, so it gets a picture of each.
+
+[windows] skip 'files cannot have these names there'
+
+write "a\x1b[2J\n.go" "package a\n\n// \x1b[2J\x07 \u202eabc\u202c\r\x7f\nfunc F(a, b, c, d, e, f int) {} // \u009b2J\n"
+write b.go "package a\n\nfunc G(s string) bool { return s == `\x1b[2J\n\x1b[31m` || s == `\x1b[2J\n\x1b[31m` }\n"
+write c.go "package a\n\n// @serenity-ignore max-params: \x1b[2Jbecause\x07\nfunc H(a, b, c, d, e, f int) {}\n"
+write d/d.go "package d\n\n// @serenity-ignore use-const: a test\nvar a \"\x1b[2J\"\n"
+
+!1 serenity check
+cmp stderr pretty.txt
+!1 serenity check -f concise
+cmp stdout concise.txt
+serenity suppressions
+cmp stdout suppressions.txt
+stderr '^warn  .*d\.go  expected type, found "␛\[2J"; the file was skipped$'
+!1 formats
+-- pretty.txt --
+Warn • max-params (11)
+a␛[2J␊.go:4:1
+
+  3 │ // ␛[2J␇ �abc�␍␡
+> 4 │ func F(a, b, c, d, e, f int) {} // �2J
+    │ ^
+
+Hint:
+  function "F" has 6 parameters; limit is 5
+
+──────────────────
+Error • no-identical-operands (59)
+b.go:4:11
+
+  3 │ func G(s string) bool { return s == `␛[2J
+> 4 │ ␛[31m` || s == `␛[2J
+    │           ^
+  5 │ ␛[31m` }
+
+Hint:
+  || has the same operand twice; one of them should be something else
+
+──────────────────
+Error • parse-error (30)
+d/d.go:4:7
+
+  3 │ // @serenity-ignore use-const: a test
+> 4 │ var a "␛[2J"
+    │       ^
+
+Hint:
+  expected type, found "␛[2J"; the file was not linted
+
+──────────────────
+fail  3 issues found (2 errors and 1 warning; 1 suppressed)
+-- concise.txt --
+a␛[2J␊.go:4:1: warn max-params: function "F" has 6 parameters; limit is 5
+b.go:4:11: error no-identical-operands: || has the same operand twice; one of them should be something else
+d/d.go:4:7: error parse-error: expected type, found "␛[2J"; the file was not linted
+-- suppressions.txt --
+  c.go
+  3:4  max-params (block): ␛[2Jbecause␇
+
+info  1 suppression in 1 file

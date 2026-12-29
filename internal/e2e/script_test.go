@@ -59,6 +59,7 @@ var commands = map[string]func(s *script, not string, args []string){
 	"env":   func(s *script, _ string, args []string) { s.env = append(s.env, args...) },
 	"link":  func(s *script, _ string, args []string) { s.link(args[0], args[1]) },
 	"mkdir": func(s *script, _ string, args []string) { s.try(os.MkdirAll(s.path(args[0]), 0o755)) },
+	"pipe":  func(s *script, _ string, args []string) { s.try(exec.Command("mkfifo", s.path(args[0])).Run()) },
 	"mv":    func(s *script, _ string, args []string) { s.try(os.Rename(s.path(args[0]), s.path(args[1]))) },
 	"rm":    func(s *script, _ string, args []string) { s.try(os.RemoveAll(s.path(args[0]))) },
 	"skip":  func(s *script, _ string, args []string) { s.Skip(args[0]) },
@@ -567,8 +568,10 @@ func (s *script) chmod(mode, name string) {
 
 	bits, err := strconv.ParseUint(mode, 8, 32)
 	s.try(err)
-	s.try(os.Chmod(s.path(name), fs.FileMode(bits)))
-	s.Cleanup(func() { _ = os.Chmod(s.path(name), 0o755) }) // or else its folder cannot be removed
+
+	path := s.path(name) // of the folder that the script is in now
+	s.try(os.Chmod(path, fs.FileMode(bits)))
+	s.Cleanup(func() { _ = os.Chmod(path, 0o755) }) // or else its folder cannot be removed
 }
 
 func (s *script) read(name string) string {

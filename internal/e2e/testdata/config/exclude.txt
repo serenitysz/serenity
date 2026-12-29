@@ -5,9 +5,11 @@ cmp stdout want.txt
 
 # It holds for the files that the command line names, and wherever serenity runs.
 serenity check gen/a.go
+stderr '^warn  no Go files to check in gen/a\.go$'
 
 cd web
 serenity check
+stderr '^warn  no Go files to check in this folder$'
 
 -- serenity.json --
 { "files": { "exclude": ["gen", "/web/*.go", "**/zz_*.go"] } }

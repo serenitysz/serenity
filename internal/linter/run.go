@@ -108,7 +108,7 @@ type packageJob struct {
 type segment struct {
 	job   *packageJob
 	index int
-	bad   *badConfig
+	bad   *badFolder
 }
 
 type chunk struct {
@@ -122,8 +122,8 @@ type chunk struct {
 
 // Run lints targets and writes their issues in output order, by path and then by position,
 // each file as soon as it and all the files before it are done. targets are absolute paths in
-// that order, none inside another. The error is the first one a write returned or, once all is written, the
-// problems of the configs whose folders it left out, which is an exception.ErrConfig.
+// that order, none inside another. The error is the first one a write returned or, once all is written, that of the
+// folders that it left out, whose exception.Problems say why.
 func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 	folders, err := foldersOf(targets)
 	if err != nil {
@@ -133,7 +133,8 @@ func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 	l.suppressed.Store(0)
 	l.passes.Store(0)
 	l.changed.Store(0)
-	l.off, l.sent = false, false
+	l.off = false
+	l.linted.Store(false)
 
 	workers := max(l.Workers, 1)
 	r := l.newRun(workers, l.MaxIssues)
@@ -178,7 +179,7 @@ func foldersOf(targets []string) ([]string, error) {
 	for i, target := range targets {
 		info, err := os.Stat(target)
 		if err != nil {
-			return nil, exception.InternalError("could not access %q: %w", target, err)
+			return nil, exception.CommandError("could not access %q: %w", target, errors.Unwrap(err))
 		}
 
 		if folders[i] = target; !info.IsDir() {
@@ -319,6 +320,10 @@ func (w *worker) lint(job *packageJob) (cached bool) {
 	if len(files) == 0 || r.first.excludes(files[0]) {
 		w.end(job)
 		return false
+	}
+
+	if !l.linted.Load() {
+		l.linted.Store(true)
 	}
 
 	first := r.first
@@ -533,7 +538,7 @@ type writer struct {
 	run    *run
 	render Renderer
 	left   int          // issues the limit still lets through
-	bad    []*badConfig // of the folders that nothing was checked in
+	bad    []*badFolder // of the folders that nothing was checked in
 }
 
 func (w *writer) writeAll(linted *sync.WaitGroup) error {
@@ -678,8 +683,6 @@ func (r *run) send(job *packageJob, index int) {
 		return
 	}
 
-	r.l.sent = true
-
 	if index == 0 {
 		// The writer never waits for a package that is not handed out, so pending always drops.
 		r.mu.Lock()
@@ -712,9 +715,7 @@ func (r *run) walk(dir string, here place, target bool) {
 	case errors.Is(err, fs.ErrNotExist):
 		return // something removed it since its parent was read
 	case err != nil:
-		render.Warnf("%s  could not read the folder, so nothing in it was checked: %v; "+
-			"if that is fine, add it to files.exclude", dir, errors.Unwrap(err))
-
+		r.order <- segment{bad: unreadableFolder(dir, err)}
 		return
 	}
 
@@ -724,7 +725,7 @@ func (r *run) walk(dir string, here place, target bool) {
 	if !target && r.l.configs != nil && (configs != nil || r.l.changes != nil && r.l.changes.Staged) {
 		file, err := config.Among(dir, configs)
 
-		var bad *badConfig
+		var bad *badFolder
 		if here, bad = r.l.withConfig(dir, here, file, err); bad != nil {
 			r.order <- segment{bad: bad}
 			return
@@ -750,8 +751,24 @@ type dirItem struct {
 	segment int
 }
 
-// noText is the type of what has no text to read. A named pipe would even keep a run waiting for one.
-const noText = fs.ModeNamedPipe | fs.ModeSocket | fs.ModeDevice | fs.ModeCharDevice
+// HasText reports whether what has a mode is a file with a text. A named pipe would keep a run waiting for one, and
+// that of some devices has no end.
+func HasText(mode fs.FileMode) bool {
+	return mode&(fs.ModeDir|fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice|fs.ModeCharDevice) == 0
+}
+
+// isText is HasText for an entry of dir, and for what it links to. A link to nothing stays, as an error that says so.
+func isText(dir string, entry fs.DirEntry) bool {
+	mode := entry.Type()
+
+	if mode&fs.ModeSymlink != 0 {
+		if info, err := os.Stat(filepath.Join(dir, entry.Name())); err == nil {
+			mode = info.Mode()
+		}
+	}
+
+	return HasText(mode)
+}
 
 // scan splits the entries of dir into the job of its Go files, nil without any, and what to send, in output order.
 // configs are those that have a name as that of a config.
@@ -774,7 +791,7 @@ func scan(dir string, entries []os.DirEntry) (job *packageJob, items []dirItem, 
 				items = append(items, dirItem{subdir: inside + name})
 				inSegment = false
 			}
-		case strings.HasSuffix(name, ".go") && !ignoredByGo(name) && entry.Type()&noText == 0:
+		case strings.HasSuffix(name, ".go") && !ignoredByGo(name) && isText(dir, entry):
 			if job == nil {
 				job = newPackageJob(dir, make([]string, 0, len(entries)-i))
 				job.starts, job.entries = job.starts[:0], entries

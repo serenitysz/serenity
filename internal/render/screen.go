@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"unicode/utf8"
 )
 
 const (
@@ -38,11 +37,34 @@ func (s Screen) Fit(label string) Screen {
 	return s
 }
 
-// Stdout and Stderr are the screens of the standard streams.
+// Stdout and Stderr are the screens of the standard streams. Lost has the first error of Stdout.
 var (
-	Stdout = ScreenOn(os.Stdout, os.Stdout)
+	stdout = &stream{file: os.Stdout}
+	Stdout = ScreenOn(stdout, os.Stdout)
 	Stderr = ScreenOn(os.Stderr, os.Stderr)
 )
+
+// stream goes on after an error, which what prints for people does not look at.
+type stream struct {
+	file *os.File
+	err  error
+}
+
+func (s *stream) Write(text []byte) (int, error) {
+	if _, err := s.file.Write(text); s.err == nil {
+		s.err = err
+	}
+
+	return len(text), nil
+}
+
+// Lost returns the error that kept something that Stdout printed from getting where it goes, or nil.
+func Lost() error { return stdout.err }
+
+// Warnf prints a warning on stderr, which can have a text of a file.
+func Warnf(format string, args ...any) {
+	ScreenOn(os.Stderr, os.Stderr).Warn("%s", Visible(fmt.Sprintf(format, args...)))
+}
 
 func (s Screen) Paint(text, color string) string { return Paint(text, color, !s.colors) }
 
@@ -150,12 +172,18 @@ func (s Screen) Table(rows [][]Cell) {
 
 		rows[i] = row
 
-		for i := range len(row) - 1 {
+		for i := range row {
+			row[i].Text = Visible(row[i].Text)
+
+			if i+1 == len(row) {
+				break
+			}
+
 			if i == len(widths) {
 				widths = append(widths, 0)
 			}
 
-			widths[i] = max(widths[i], utf8.RuneCountInString(row[i].Text))
+			widths[i] = max(widths[i], Columns(row[i].Text))
 		}
 	}
 
@@ -170,7 +198,7 @@ func (s Screen) Table(rows [][]Cell) {
 			at += len("  ")
 
 			if i+1 < len(row) {
-				gap = widths[i] - utf8.RuneCountInString(text)
+				gap = widths[i] - Columns(text)
 				at += widths[i]
 			} else if i > 0 && at <= textWidth-leastWidth {
 				text = Wrap(text, strings.Repeat(" ", at))

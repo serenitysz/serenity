@@ -163,7 +163,7 @@ func validateOutputs(specs []outputSpec, source string) error {
 		if spec.path != "" {
 			path, err := filepath.Abs(spec.path)
 			if err != nil {
-				return exception.InternalError("could not resolve %q: %w", spec.path, err)
+				return exception.CommandError("could not resolve %q: %w", spec.path, err)
 			}
 
 			if _, dup := files[path]; dup {

@@ -1,29 +1,107 @@
-# A folder that cannot be read says so, and the rest is checked. files.exclude leaves it out for good.
+# Nothing in a folder is checked when it cannot be read. The rest is, and the error comes last: what nobody looked at
+# is not clean. files.exclude leaves it out for good.
 
 [windows] skip 'chmod does not take the right to read away there'
 [root] skip 'root can read every folder'
 
 chmod 000 secret
-!1 serenity check -f concise
-stdout '\Aa\.go:3:1: .*\n\z'
-cmp stderr warning.txt
-!1 serenity check -f concise --config exclude.json
-stdout '\Aa\.go:3:1: .*\n\z'
+!2 serenity check -f concise
+cmp stdout rest.txt
+cmp stderr error.txt
+!2 serenity check -f json
+cmp stdout report.json
+cmp stderr error.txt
+!2 serenity check
+cmp stderr pretty.txt
+!2 serenity suppressions
+stdout '^info  no suppressions$'
+cmp stderr error.txt
 
+!1 serenity check -f concise --config exclude.json
+cmp stdout rest.txt
 !2 serenity check secret
 cmp stderr named.txt
+!2 serenity check secret/b.go
+cmp stderr inside.txt
+
+# With others that cannot be checked, there is one error for all.
+chmod 000 deep/below/secret
+!2 serenity check -f concise
+cmp stdout rest.txt
+cmp stderr both.txt
+cp mistake.json web/serenity.json
+!2 serenity check -f concise
+cmp stdout rest.txt
+cmp stderr all.txt
+
+# Nor is there another message when there is nothing else to check.
+cd deep
+!2 serenity check -f concise
+cmp stderr alone.txt
 
 -- a.go --
 package a
 
 func F(a, b, c, d, e, f int) {}
+-- deep/below/secret/c.go --
+package c
 -- secret/b.go --
 package a
 
 func F(a, b, c, d, e, f int) {}
+-- web/w.go --
+package web
 -- exclude.json --
 { "files": { "exclude": ["secret"] } }
--- warning.txt --
-warn  $WORK/secret  could not read the folder, so nothing in it was checked: permission denied; if that is fine, add it to files.exclude
+-- mistake.json --
+{ "linterr": {} }
+-- rest.txt --
+a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+-- error.txt --
+failed: secret was not checked
+  secret: could not read the folder: permission denied
+hint: to leave a folder out for good, add it to
+      files.exclude
+-- report.json --
+{"version":1,"serenity":"1.2.3","diagnostics":[
+{"rule":"max-params","id":11,"severity":"warn","path":"a.go","line":3,"column":1,"message":"function \"F\" has 6 parameters; limit is 5","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/rules/max-params","source":"func F(a, b, c, d, e, f int) {}"}
+],"summary":{"total":1,"errors":0,"warnings":1,"infos":0,"fixable":0,"unsafeFixable":0,"fixed":0,"failOn":"warn","failed":true,"limitReached":false},"error":{"kind":"usage","message":"secret was not checked","hint":"to leave a folder out for good, add it to files.exclude","problems":[{"path":"secret","message":"could not read the folder: permission denied"}]}}
+-- pretty.txt --
+Warn • max-params (11)
+a.go:3:1
+
+  2 │ 
+> 3 │ func F(a, b, c, d, e, f int) {}
+    │ ^
+
+Hint:
+  function "F" has 6 parameters; limit is 5
+
+──────────────────
+fail  1 issue found (1 warning)
+failed: secret was not checked
+  secret: could not read the folder: permission denied
+hint: to leave a folder out for good, add it to
+      files.exclude
 -- named.txt --
 failed: could not read the folder "secret": permission denied
+-- inside.txt --
+failed: could not access "secret/b.go": permission denied
+-- both.txt --
+failed: deep/below/secret and secret were not checked
+  deep/below/secret: could not read the folder: permission denied
+  secret: could not read the folder: permission denied
+hint: to leave a folder out for good, add it to
+      files.exclude
+-- alone.txt --
+failed: below/secret was not checked
+  below/secret: could not read the folder: permission denied
+hint: to leave a folder out for good, add it to
+      files.exclude
+-- all.txt --
+config error: deep/below/secret, secret and web were not checked
+  deep/below/secret: could not read the folder: permission denied
+  secret: could not read the folder: permission denied
+  web/serenity.json:1:3: unknown key "linterr"; did you mean "linter"?
+hint: to leave a folder out for good, add it to
+      files.exclude

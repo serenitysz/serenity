@@ -77,7 +77,11 @@ func probeOtherFiles(
 
 	for _, entry := range in.entries {
 		name := entry.Name()
-		if entry.IsDir() || ignoredByGo(name) || !strings.HasSuffix(name, ".go") && !isAssembly(name) || linted(name) {
+		if ignoredByGo(name) || !strings.HasSuffix(name, ".go") && !isAssembly(name) || linted(name) {
+			continue
+		}
+
+		if !isText(in.path, entry) {
 			continue
 		}
 

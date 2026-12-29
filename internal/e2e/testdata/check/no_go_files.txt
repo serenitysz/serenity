@@ -1,6 +1,43 @@
-# A folder without Go files has no issues.
+# Nothing to check is no issue, but it can be a mistake in the path or in files.exclude, so every format says it.
 
+cd none
 serenity check
+cmp stderr here.txt
+serenity check -f concise ./...
+stderr '\Awarn  no Go files to check in \./\.\.\.\n\z'
+cd ..
+serenity check -f json 'with space' none
+stdout '"summary":\{"total":0,'
+stderr '\Awarn  no Go files to check in these paths\n\z'
+serenity check -f github 'with space'
+stderr '\Awarn  no Go files to check in "with space"\n\z'
 
--- README --
+# So it is when the config leaves out all of them, one by one or by their folder.
+serenity check gen/a.go
+stderr '^warn  no Go files to check in gen/a\.go$'
+serenity check gen
+stderr '^warn  no Go files to check in gen$'
+serenity check one
+stderr '^warn  no Go files to check in one$'
+serenity check --max-file-size 1 two
+stderr '^warn  no Go files to check in two$'
+
+# One is enough.
+serenity check gen two
+
+-- none/README --
 Nothing to see.
+-- with space/_a.go --
+package a
+-- one/serenity.json --
+{ "files": { "exclude": ["*.go"] } }
+-- one/a.go --
+package a
+-- gen/serenity.json --
+{ "files": { "exclude": ["**"] } }
+-- gen/a.go --
+package a
+-- two/a.go --
+package a
+-- here.txt --
+warn  no Go files to check in this folder

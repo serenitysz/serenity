@@ -71,6 +71,8 @@ func TestReadReportsProblems(t *testing.T) {
 		"list":               {`{"files":{"exclude":"gen"}}`, `files.exclude must be a list of strings, not "gen"`, ""},
 		"list item":          {`{"files":{"exclude":["gen",7]}}`, `files.exclude[1] must be a string, not 7`, ""},
 		"glob":               {`{"files":{"exclude":["../gen"]}}`, `files.exclude[0]: glob "../gen" can match no file`, ""},
+		"glob with braces":   {`{"files":{"exclude":["{x,y}.go"]}}`, `files.exclude[0]: glob "{x,y}.go" can match no file: write "x.go", "y.go" instead`, ""},
+		"negated glob":       {override(`"files":["!x.go"],"rules":{"use-const":"off"}`), `linter.overrides[0].files[0]: glob "!x.go" can match no file: ! does not bring files back`, ""},
 		"malformed glob":     {override(`"files":["gen/[a-"],"rules":{"use-const":"off"}`), `linter.overrides[0].files[0]: glob "gen/[a-" is malformed`, ""},
 		"regexp":             {inRules(`"use-exported-name-pattern":{"pattern":"^[A"}`), `pattern is not a valid regular expression`, ""},
 		"empty pattern":      {inRules(`"use-exported-name-pattern":{"pattern":""}`), `pattern is empty, which every name matches`, ""},

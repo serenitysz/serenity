@@ -189,7 +189,7 @@ func (d *document) writeBytes(buf []byte) error {
 	}
 
 	if _, err := d.out.w.Write(buf); err != nil {
-		return exception.InternalError("could not write %s output to %s: %w", d.out.spec.format, d.out.name(), err)
+		return exception.CommandError("could not write %s output to %s: %w", d.out.spec.format, d.out.name(), err)
 	}
 
 	return nil

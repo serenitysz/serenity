@@ -1,9 +1,6 @@
 package render
 
-import (
-	"fmt"
-	"os"
-)
+import "os"
 
 // colorEnabled follows FORCE_COLOR, then NO_COLOR, then whether stderr is a terminal that has colors.
 var colorEnabled = detectColor(os.Getenv("FORCE_COLOR"), os.Getenv("NO_COLOR"),
@@ -64,8 +61,4 @@ func Paint(content, code string, noColor bool) string {
 	}
 
 	return code + content + Reset
-}
-
-func Tag(label, code string, noColor bool) string {
-	return Paint(fmt.Sprintf("%-5s", label), code, noColor)
 }

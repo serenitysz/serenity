@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/serenitysz/serenity/internal/render"
 )
 
 // part is a piece of a message: a text to copy, and the mark that comes after it.
@@ -114,16 +116,16 @@ func parseMessage(message string) []part {
 	}
 }
 
-// appendLine appends a text as one line. Code can take several, as a chain of calls does.
+// appendLine appends a text as one line, for a terminal. Code can take several, as a chain of calls does.
 func appendLine(dst []byte, s string) []byte {
 	for {
 		line, rest, found := strings.Cut(s, "\n")
 		if !found {
-			return append(dst, s...)
+			return append(dst, render.Visible(s)...)
 		}
 
 		line = strings.TrimRight(line, " \t\r")
-		dst = append(dst, line...)
+		dst = append(dst, render.Visible(line)...)
 
 		if s = strings.TrimLeft(rest, " \t\r\n"); s != "" && !strings.HasSuffix(line, ".") {
 			dst = append(dst, ' ')

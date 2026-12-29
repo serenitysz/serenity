@@ -13,6 +13,7 @@ import (
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/linter"
 	"github.com/serenitysz/serenity/internal/parallel"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
@@ -121,7 +122,7 @@ func (r *report) replaceComments(cfg *rules.Config) (*comments, error) {
 
 	dir, err := os.Getwd()
 	if err != nil {
-		return nil, exception.InternalError("could not determine the current working directory: %w", err)
+		return nil, exception.CommandError("could not determine the current working directory: %w", err)
 	}
 
 	cfg.Cache.Off = true // few files are checked, and then they change
@@ -178,10 +179,14 @@ func (r *report) replaceComments(cfg *rules.Config) (*comments, error) {
 func (r *report) filesWithComments(l *linter.Linter, dir string) (linter.Sources, error) {
 	root, err := filepath.Abs(r.root)
 	if err != nil {
-		return nil, exception.InternalError("could not resolve %q: %w", r.root, err)
+		return nil, exception.CommandError("could not resolve %q: %w", r.root, err)
 	}
 
 	files, err := l.FilesWith([]string{dir}, "nolint", "revive:")
+	if exception.Problems(err) != nil { // the other folders still have theirs
+		render.Warnf("%s", exception.Message(err))
+		err = nil
+	}
 
 	var (
 		last  string // the folder of the file before

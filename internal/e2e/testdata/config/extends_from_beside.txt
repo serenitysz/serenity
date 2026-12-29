@@ -10,6 +10,7 @@ stdout '^\t\t\t"/gen",\n\t\t\t"ci/tools"\n'
 
 cd gen
 serenity check -f concise -c ../ci/strict.json
+stderr '^warn  no Go files to check in this folder$'
 
 -- serenity.json --
 {

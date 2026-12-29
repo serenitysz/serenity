@@ -5,6 +5,9 @@ cmp stdout want.txt
 serenity -v
 cmp stdout want.txt
 !2 serenity version
-stderr '^failed: unknown command "version" for serenity$'
+cmp stderr command.txt
 -- want.txt --
 serenity version 1.2.3
+-- command.txt --
+failed: unknown command "version" for serenity
+hint: did you mean serenity --version?
