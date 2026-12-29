@@ -59,7 +59,7 @@ func (l *Linter) openPackage(job *packageJob, files []string, first *firstIssues
 
 	for i, issues := range issuesByFile(files, cached.issues) {
 		f := p.files[i]
-		f.issues, f.suppressed, f.depends = slices.Clone(issues), inputs[i].Suppressed, inputs[i].Depends
+		f.issues, f.outcome = slices.Clone(issues), inputs[i].outcome
 	}
 
 	return p
@@ -117,8 +117,7 @@ func (l *Linter) closePackage(p *pkg) error {
 		perFile := make([][]rules.Issue, len(p.files))
 
 		for i, f := range p.files {
-			perFile[i] = f.issues
-			p.inputs[i].Suppressed, p.inputs[i].Depends = f.suppressed, f.depends
+			perFile[i], p.inputs[i].outcome = f.issues, f.outcome
 		}
 
 		p.job.cache.save(p.job.path, sources{p.inputs, p.others, int(p.goMinor.Load())}, perFile)
@@ -172,7 +171,7 @@ func issuesByFile(paths []string, issues []rules.Issue) [][]rules.Issue {
 // suppressedIn is how many issues comments suppress in the files.
 func suppressedIn(inputs []packageInput) (n int) {
 	for i := range inputs {
-		n += inputs[i].Suppressed
+		n += inputs[i].suppressed
 	}
 
 	return n

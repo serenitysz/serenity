@@ -24,11 +24,15 @@ func countIssues(t *testing.T, cfg *rules.Config, opts Options, target string) i
 	return len(issues)
 }
 
-// cacheHit reports whether the cache on disk answers for the file at path.
-func cacheHit(t *testing.T, l *Linter, path string) bool {
+// cacheHit reports whether the cache on disk answers for the file at path, or for a folder with these files.
+func cacheHit(t *testing.T, l *Linter, path string, files ...string) bool {
 	t.Helper()
 
-	inputs, err := probePackageInputs(nil, []string{path})
+	if files == nil {
+		files = []string{path}
+	}
+
+	inputs, err := probePackageInputs(nil, files)
 	if err != nil {
 		t.Fatal(err)
 	}

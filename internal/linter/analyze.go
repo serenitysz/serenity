@@ -103,7 +103,7 @@ func (l *Linter) lintTree(p *pkg, i int, parsed parsedFile) {
 		f.depends = true
 		f.found = slices.Clone(mem.issues)
 	} else {
-		f.settle(mem.issues, long)
+		f.settle(mem.issues, l.today, long)
 		p.first.add(f.path, len(f.issues))
 	}
 
@@ -118,14 +118,14 @@ func (l *Linter) lintTree(p *pkg, i int, parsed parsedFile) {
 
 // settle sets the issues of the file from those that the rules found. The file has a copy, unless nobody
 // else needs found: then it is for the file to keep.
-func (f *file) settle(found []rules.Issue, keep bool) {
+func (f *file) settle(found []rules.Issue, today rules.Day, keep bool) {
 	rules.SortByPosition(found)
 
-	f.suppressed = 0
+	f.suppressed, f.days = 0, rules.Days{}
 
 	if f.suppressions != nil {
-		found = f.suppressions.Apply(f.path, found)
-		f.suppressed = f.suppressions.Hidden
+		found = f.suppressions.Apply(f.path, found, today)
+		f.suppressed, f.days = f.suppressions.Hidden, f.suppressions.Days
 		rules.SortByPosition(found)
 	}
 

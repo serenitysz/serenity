@@ -2,11 +2,13 @@
 package suppressions
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/serenitysz/serenity/internal/cmds/check"
 	"github.com/serenitysz/serenity/internal/cmds/document"
@@ -42,12 +44,15 @@ type suppression struct {
 	StartLine int    `json:"startLine"`
 	EndLine   int    `json:"endLine"`
 	Reason    string `json:"reason"`
+	Until     string `json:"until"` // the last day that it is for, or ""
+	Expired   bool   `json:"expired"`
 }
 
 type summary struct {
 	Total         int `json:"total"`
 	Files         int `json:"files"`
 	WithoutReason int `json:"withoutReason"`
+	Expired       int `json:"expired"`
 }
 
 // Run writes the suppressions in the files that args name to w.
@@ -91,6 +96,7 @@ func list(args []string, opts Options) (*answer, error) {
 func newAnswer(files []linter.FileSuppressions, only []string) *answer {
 	doc := &answer{Version: schemaVersion, Serenity: version.Version, Suppressions: []suppression{}}
 	cwd, _ := os.Getwd()
+	today := rules.Today()
 
 	for _, file := range files {
 		path, before := rules.RelPath(cwd, file.Path), len(doc.Suppressions)
@@ -101,13 +107,23 @@ func newAnswer(files []linter.FileSuppressions, only []string) *answer {
 				continue
 			}
 
-			doc.Suppressions = append(doc.Suppressions, suppression{
+			found := suppression{
 				Path: path, Line: sup.Line, Column: sup.Column, Rule: sup.Rule, Scope: sup.Scope.String(),
 				StartLine: sup.From, EndLine: sup.To, Reason: sup.Reason,
-			})
+			}
 
-			if sup.Reason == "" {
+			if sup.Until != 0 {
+				found.Until, found.Expired = sup.Until.String(), sup.Until < today
+			}
+
+			doc.Suppressions = append(doc.Suppressions, found)
+
+			if found.Reason == "" {
 				doc.Summary.WithoutReason++
+			}
+
+			if found.Expired {
+				doc.Summary.Expired++
 			}
 		}
 
@@ -157,30 +173,59 @@ func (d *answer) Print(s render.Screen) {
 	fmt.Fprintln(s)
 
 	total := count(d.Summary.Total, "suppression") + " in " + count(d.Summary.Files, "file")
-	if n := d.Summary.WithoutReason; n > 0 {
-		s.Warn("%s, %d without a reason", total, n)
-	} else {
-		s.Info("%s", total)
+	say := s.Info
+
+	for _, wrong := range []struct {
+		n    int
+		what string
+	}{{d.Summary.Expired, "expired"}, {d.Summary.WithoutReason, "without a reason"}} {
+		if wrong.n > 0 {
+			total, say = total+", "+strconv.Itoa(wrong.n)+" "+wrong.what, s.Warn
+		}
 	}
+
+	say("%s", total)
 }
 
 // commentCell has what the comment of a suppression says: the rule, what it covers when that is more than
-// a line, and the reason.
+// a line, its last day and the reason.
 func commentCell(s render.Screen, sup *suppression) render.Cell {
-	scope, reason, color := ": ", sup.Reason, ""
+	const expired = "expired"
+
+	var about []string
+
 	if sup.Scope != rules.ScopeLine.String() {
-		scope = " (" + sup.Scope + "): "
+		about = append(about, sup.Scope)
 	}
 
-	if reason == "" {
-		reason, color = "no reason", render.Yellow
+	if sup.Until != "" {
+		about = append(about, "until "+sup.Until)
 	}
 
-	return render.Cell{Text: sup.Rule + scope + reason, Style: func(text string) string {
-		rest := text[len(sup.Rule):]
-		rule := s.Link(sup.Rule, version.RuleDocsURL(sup.Rule))
+	if sup.Expired {
+		about = append(about, expired)
+	}
 
-		return s.Paint(rule, render.Blue) + s.Paint(rest[:len(scope)], render.Gray) + s.Paint(rest[len(scope):], color)
+	text := sup.Rule
+	if about != nil {
+		text += " (" + strings.Join(about, ", ") + ")"
+	}
+
+	return render.Cell{Text: text + ": " + cmp.Or(sup.Reason, "no reason"), Style: func(text string) string {
+		// Some of the blanks are line breaks by now. The first colon is the one before the reason.
+		about, reason, _ := strings.Cut(text[len(sup.Rule):], ":")
+		about, end, _ := strings.Cut(about, expired)
+		text = s.Paint(s.Link(sup.Rule, version.RuleDocsURL(sup.Rule)), render.Blue) + s.Paint(about, render.Gray)
+
+		if sup.Expired {
+			text += s.Paint(expired, render.Yellow)
+		}
+
+		if text += s.Paint(end+":", render.Gray); sup.Reason == "" {
+			reason = s.Paint(reason, render.Yellow)
+		}
+
+		return text + reason
 	}}
 }
 

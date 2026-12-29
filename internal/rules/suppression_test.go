@@ -1,9 +1,11 @@
 package rules
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -106,6 +108,24 @@ func TestParseDirective(t *testing.T) {
 		"// `@serenity-ignore max-params: d`":                nil,
 		`// "@serenity-ignore max-params: d"`:                nil,
 		"// @serenity-ignore max-params: é // @serenity-end": {rules: []string{"max-params"}, reason: "é // @serenity-end"},
+
+		"// @serenity-ignore a until 2027-03-01: d":        {rules: []string{"a"}, hasDay: true, day: "2027-03-01", reason: "d"},
+		"// @serenity-ignore a, b  until\t2027-03-01 : d":  {rules: []string{"a", "b"}, hasDay: true, day: "2027-03-01", reason: "d"},
+		"// @serenity-ignore a, until 2027-03-01: d":       {rules: []string{"a"}, hasDay: true, day: "2027-03-01", reason: "d"},
+		"/* @serenity-ignore a until 2027-03-01*/":         {rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
+		"// @serenity-ignore a until 2027-03-01\r":         {rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
+		"// @serenity-ignore a until 2027-03-01 d":         {rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
+		"// @serenity-ignore a until the next one: d":      {rules: []string{"a"}, hasDay: true, day: "the next one", reason: "d"},
+		"// @serenity-ignore a until 2027-03-01, b: d":     {rules: []string{"a"}, hasDay: true, day: "2027-03-01, b", reason: "d"},
+		"// @serenity-ignore a until":                      {rules: []string{"a"}, hasDay: true},
+		"// @serenity-ignore a until: d":                   {rules: []string{"a"}, hasDay: true, reason: "d"},
+		"// @serenity-ignore until 2027-03-01: d":          {hasDay: true, day: "2027-03-01", reason: "d"},
+		"// @serenity-ignore-end a until 2027-03-01":       {suffix: "-end", rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
+		"// @serenity-ignore a untilever 2027-03-01: d":    {rules: []string{"a"}},
+		"// @serenity-ignore a: until 2027-03-01":          {rules: []string{"a"}, reason: "until 2027-03-01"},
+		"// use @serenity-ignore until 2027-03-01: d":      nil,
+		"// x @serenity-ignore max-params until 2027: d":   {rules: []string{"max-params"}, hasDay: true, day: "2027", reason: "d"},
+		"/*\n@serenity-ignore a until 2027-03-01\n: d\n*/": {rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
 	} {
 		got, ok := parseDirective(text)
 		got.offset = 0
@@ -138,6 +158,7 @@ func FuzzParseSuppressions(f *testing.F) {
 		"package a\n/* @serenity-ignore-start a, max-params */ // @serenity-ignore-end max-params\r\n",
 		"// @serenity-ignore-file no-empty-blocks:\npackage a /* @serenity-ignore a",
 		"package a\nfunc f() { /*\r\n@serenity-ignore max-params:\r\n*/ x() }",
+		"package a\n// @serenity-ignore-start max-params until 2027-03-01: x\n// @serenity-ignore-end until 1-1-1",
 	} {
 		f.Add(src)
 	}
@@ -161,10 +182,23 @@ func FuzzParseSuppressions(f *testing.F) {
 			}
 		}
 
-		for _, issue := range sups.Apply("a.go", nil) {
+		var issues []Issue
+		for _, s := range sups.List {
+			issues = append(issues, Issue{ID: s.id, Line: uint32(s.From)})
+		}
+
+		SortByPosition(issues)
+
+		today := ParseDay("2027-03-02")
+
+		for _, issue := range sups.Apply("a.go", issues, today) {
 			if issue.Line < 1 || issue.Column < 1 {
 				t.Fatalf("bad issue %+v in %q", issue, src)
 			}
+		}
+
+		if !sups.Days.Has(today) {
+			t.Fatalf("today is not in %+v for %q", sups.Days, src)
 		}
 	})
 }
@@ -279,12 +313,142 @@ func TestApplyAboveComments(t *testing.T) {
 		sups := parseSuppressed(t, "package a\n// @serenity-ignore "+tt.names+": why\n// a long comment\n\nvar x = 1\n")
 
 		var got []string
-		for _, issue := range sups.Apply("a.go", tt.issues) {
+		for _, issue := range sups.Apply("a.go", tt.issues, 0) {
 			got = append(got, issue.ArgStr1)
 		}
 
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%s, with %d issues: got %q, want %q", tt.names, len(tt.issues), got, tt.want)
+		}
+	}
+}
+
+// The day after the last one of a comment, there is an issue for it, as severe as the worst that it hides.
+func TestApplyAfterTheLastDay(t *testing.T) {
+	t.Parallel()
+
+	const line = 3 // of the code
+
+	params, numbers := lintRules()["max-params"], lintRules()["no-magic-numbers"]
+
+	for _, tt := range []struct {
+		comment    string
+		severities map[uint16]Severity // of the issues below it
+		want       string              // after 2027-03-01
+	}{
+		{"max-params until 2027-03-01: why", map[uint16]Severity{params: SeverityInfo}, "expired-suppression 0"},
+		{"max-params until 2027-03-01: why", map[uint16]Severity{params: SeverityError}, "expired-suppression 2"},
+		{"max-params until 2027-03-01: why", map[uint16]Severity{numbers: SeverityError}, "unused-suppression 1"},
+		{"max-params: why", map[uint16]Severity{params: SeverityError}, ""},
+		{
+			"max-params, no-magic-numbers until 2027-03-01: why",
+			map[uint16]Severity{params: SeverityWarn, numbers: SeverityError}, "expired-suppression 2",
+		},
+		{
+			"no-magic-numbers, max-params until 2027-03-01: why",
+			map[uint16]Severity{params: SeverityWarn, numbers: SeverityError}, "expired-suppression 2",
+		},
+		{
+			"no-magic-numbers, max-params until 2027-03-01: why",
+			map[uint16]Severity{params: SeverityWarn}, "expired-suppression 1, unused-suppression 1",
+		},
+		{
+			"max-params until 2027-03-01",
+			map[uint16]Severity{params: SeverityError}, "expired-suppression 2, invalid-suppression 1",
+		},
+	} {
+		for _, today := range []string{"2027-02-28", "2027-03-01", "2027-03-02", "2030-01-01"} {
+			sups := parseSuppressed(t, "package a\n// @serenity-ignore "+tt.comment+"\nfunc f() {}\n")
+
+			// Nothing of a call is left for the next one.
+			sups.Apply("a.go", []Issue{
+				{ID: params, Line: line, Severity: SeverityError}, {ID: numbers, Line: line, Severity: SeverityError},
+			}, 1)
+
+			var issues []Issue
+			for _, id := range slices.Sorted(maps.Keys(tt.severities)) {
+				issues = append(issues, Issue{ID: id, Line: line, Severity: tt.severities[id]})
+			}
+
+			covered := 0
+
+			for _, issue := range issues {
+				if sups.Covers(issue.ID, line) {
+					covered++
+				}
+			}
+
+			var got []string
+
+			for _, issue := range sups.Apply("a.go", issues, ParseDay(today)) {
+				if name := GetRuleName(issue.ID); strings.HasSuffix(name, "-suppression") {
+					got = append(got, fmt.Sprintf("%s %d", name, issue.Severity))
+				}
+			}
+
+			slices.Sort(got)
+
+			want := strings.Split(tt.want, ", ")
+			if today <= "2027-03-01" {
+				want = slices.DeleteFunc(want, func(issue string) bool { return strings.HasPrefix(issue, "expired") })
+			}
+
+			if strings.Join(got, ", ") != strings.Join(want, ", ") || sups.Hidden != covered {
+				t.Errorf("%s on %s: got %q and %d hidden, want %q and %d", tt.comment, today, got, sups.Hidden, want, covered)
+			}
+		}
+	}
+}
+
+// Days has the days with the same issues as today, and no other one.
+func TestApplyTellsTheDays(t *testing.T) {
+	t.Parallel()
+
+	const days = 12
+
+	first := ParseDay("2027-02-23")
+	comment := func(rng *rand.Rand) string {
+		text := "// @serenity-ignore" + []string{"", "-start"}[rng.IntN(2)] + " " +
+			[]string{"max-params", "no-magic-numbers", "max-params, no-magic-numbers", "no-empty-blocks"}[rng.IntN(4)]
+		if rng.IntN(4) > 0 {
+			text += " until " + (first + Day(rng.IntN(days))).String()
+		}
+
+		return text + ": why\nvar x = 1\n"
+	}
+
+	rng := rand.New(rand.NewPCG(3, 4))
+
+	for range 500 {
+		src := "package a\n"
+		for range rng.IntN(5) {
+			src += comment(rng)
+		}
+
+		sups := parseSuppressed(t, src)
+		if sups == nil {
+			continue
+		}
+
+		var issues []Issue
+
+		for line := range strings.Count(src, "\n") {
+			for _, name := range []string{"max-params", "no-magic-numbers"} {
+				if rng.IntN(3) > 0 {
+					issues = append(issues, Issue{ID: lintRules()[name], Line: uint32(line + 1), Severity: Severity(rng.IntN(3))})
+				}
+			}
+		}
+
+		on := func(day Day) []Issue { return sups.Apply("a.go", slices.Clone(issues), day) }
+		today := first + Day(rng.IntN(days))
+		want := on(today)
+		same := sups.Days
+
+		for day := first - 2; day < first+days+2; day++ {
+			if got := slices.Equal(on(day), want); got != same.Has(day) {
+				t.Fatalf("the issues of %s are those of %s: %v, but the days are %s to %s, in\n%s", day, today, got, same.From, same.To, src)
+			}
 		}
 	}
 }
@@ -303,7 +467,7 @@ func BenchmarkApply(b *testing.B) {
 	}
 
 	for b.Loop() {
-		if left := sups.Apply("a.go", issues); len(left) != 0 {
+		if left := sups.Apply("a.go", issues, 0); len(left) != 0 {
 			b.Fatalf("%d issues left", len(left))
 		}
 	}

@@ -209,7 +209,7 @@ func TestRunListsEveryRule(t *testing.T) {
 		}
 	}
 
-	if want := len(rules.LintRules()) + 3; len(names) != want { // the ones always on
+	if want := len(rules.LintRules()) + 4; len(names) != want { // the ones always on
 		t.Errorf("got %d rules, want %d", len(names), want)
 	}
 }

@@ -392,7 +392,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 		{Path: path, Line: 301, Column: 1, ID: 4, Flags: rules.IssueFixableFlag, Fix: &rules.Edit{Start: 1, End: 3, Next: shared}},
 		{Path: path, Line: 302, Column: 1, ID: 4, Flags: rules.IssueUnsafeFixableFlag, Fix: &rules.Edit{Text: "y", End: 1, Next: shared}},
 	}
-	inputs[0].Suppressed = 3
+	inputs[0].suppressed = 3
 	store := &cacheStore{
 		path: filepath.Join(t.TempDir(), "index"), cacheOrigin: cacheOrigin{build: "build", goVersion: new(goVersions).of},
 	}
@@ -407,7 +407,7 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 	load := func() ([]rules.Issue, bool) {
 		store.open()
 		probed := slices.Clone(inputs)
-		probed[0].Issues, probed[0].Suppressed = 0, 0
+		probed[0].Issues, probed[0].suppressed = 0, 0
 		got, others, ok := store.load("key", nil, probed, nil)
 
 		return got, ok && suppressedIn(probed) == 3 && others != nil

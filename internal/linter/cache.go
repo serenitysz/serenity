@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	// v16: packages tell the version of Go that their issues depend on, and if they are the root of a module.
-	cacheSchemaVersion = "v16"
+	// v17: files with suppressions tell the days on which they have their issues.
+	cacheSchemaVersion = "v17"
 	cacheHashSize      = sha256.Size
 	// racyWindow is how long before a run a file must have last changed for the run to store
 	// its stamps, like git's racy index entries: another change within the same clock tick
@@ -43,6 +43,7 @@ type cacheOrigin struct {
 	build string
 	// settledBefore: the stamps of files changed since, in Unix nanoseconds, are not stored.
 	settledBefore int64
+	today         rules.Day
 	// goVersion returns the version of Go for the code of a folder, as goVersions has it.
 	goVersion func(dir string) int
 }
@@ -74,11 +75,10 @@ type cacheEntry struct {
 type packageInput struct {
 	Path string
 	readfile.Stamp
-	Src        []byte
-	Hash       [cacheHashSize]byte
-	Issues     int  // how many the cache holds for the file
-	Suppressed int  // how many more its comments suppress
-	Depends    bool // on the rest of the package, for its issues
+	Src    []byte
+	Hash   [cacheHashSize]byte
+	Issues int // how many the cache holds for the file
+	outcome
 }
 
 // errCacheDamaged is what reading an entry that is not whole gives.
@@ -98,13 +98,14 @@ type cacheDecoder struct {
 	size  uint64
 }
 
-func newCacheOrigin(goVersion func(dir string) int) cacheOrigin {
+func newCacheOrigin(today rules.Day, goVersion func(dir string) int) cacheOrigin {
 	dir, _ := resolveCacheDir() // without a folder there is no cache
 
 	return cacheOrigin{
 		dir:           dir,
 		build:         version.Version + ":" + binaryIdentity(),
 		settledBefore: time.Now().Add(-racyWindow).UnixNano(),
+		today:         today,
 		goVersion:     goVersion,
 	}
 }
@@ -283,7 +284,7 @@ func (c *cacheStore) load(
 
 	for i := range inputs {
 		cached := dec.takeInput()
-		if dec.err != nil || !checkCachedInput(&inputs[i], &cached) {
+		if dec.err != nil || !cached.days.Has(c.today) || !checkCachedInput(&inputs[i], &cached) {
 			return dst, nil, false
 		}
 	}
@@ -486,8 +487,12 @@ func (c *cacheStore) appendInputs(buf []byte, inputs []packageInput) []byte {
 		buf = binary.AppendUvarint(buf, input.Inode)
 		buf = append(buf, input.Hash[:]...)
 		buf = binary.AppendUvarint(buf, uint64(input.Issues))
-		buf = binary.AppendUvarint(buf, uint64(input.Suppressed))
-		buf = appendBool(buf, input.Depends)
+		buf = appendBool(buf, input.depends)
+
+		if buf = binary.AppendUvarint(buf, uint64(input.suppressed)); input.suppressed > 0 {
+			buf = binary.AppendUvarint(buf, uint64(input.days.From))
+			buf = binary.AppendUvarint(buf, uint64(input.days.To))
+		}
 	}
 
 	return buf
@@ -535,8 +540,11 @@ func (d *cacheDecoder) takeInput() (input packageInput) {
 		Inode:      d.takeUvarint(),
 	}
 	copy(input.Hash[:], d.take(cacheHashSize))
-	input.Issues, input.Suppressed = int(d.takeUvarint()), int(d.takeUvarint())
-	input.Depends = d.takeByte() != 0
+	input.Issues, input.depends = int(d.takeUvarint()), d.takeByte() != 0
+
+	if input.suppressed = int(d.takeUvarint()); input.suppressed > 0 {
+		input.days = rules.Days{From: rules.Day(d.takeUvarint()), To: rules.Day(d.takeUvarint())}
+	}
 
 	return input
 }
@@ -549,7 +557,7 @@ func checkCachedInput(input, cached *packageInput) bool {
 		return false
 	}
 
-	input.Issues, input.Suppressed, input.Depends = cached.Issues, cached.Suppressed, cached.Depends
+	input.Issues, input.outcome = cached.Issues, cached.outcome
 
 	if readfile.HasChangeTime && input.Stamp == cached.Stamp {
 		input.Hash = cached.Hash

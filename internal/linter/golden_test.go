@@ -96,7 +96,7 @@ func TestGoldenCoversEveryRule(t *testing.T) {
 	// Registered names that no config turns on.
 	notRules := []string{
 		// Reported by the engine itself: see testdata/engine and edge_test.go.
-		"unused-suppression", "invalid-suppression", "parse-error",
+		"unused-suppression", "expired-suppression", "invalid-suppression", "parse-error",
 	}
 
 	for id := range rules.RuleIDLimit() {

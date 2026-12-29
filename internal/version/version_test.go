@@ -7,6 +7,7 @@ func TestRuleDocsURL(t *testing.T) {
 		"no-magic-numbers":    DocsURL + "docs/rules/no-magic-numbers",
 		"no-unwrapped-errors": DocsURL + "docs/rules/no-unwrapped-errors",
 		"unused-suppression":  DocsURL + "docs/output#special",
+		"expired-suppression": DocsURL + "docs/output#special",
 		"invalid-suppression": DocsURL + "docs/output#special",
 		"parse-error":         DocsURL + "docs/output#special",
 	}

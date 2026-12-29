@@ -1,4 +1,4 @@
-# serenity suppressions lists the comments that hide issues, and those without a reason.
+# serenity suppressions lists the comments that hide issues, those whose last day is over and those without a reason.
 
 serenity suppressions
 cmp stdout want.txt
@@ -7,7 +7,11 @@ cmp stdout rule.txt
 serenity suppressions b
 cmp stdout none.txt
 serenity suppressions -f json a.go
-stdout '"path":"a\.go","line":3,"column":4,"rule":"max-params","scope":"block","startLine":3,"endLine":4,"reason":"the API of a library"'
+stdout '"path":"a\.go","line":3,"column":4,"rule":"max-params","scope":"block","startLine":3,"endLine":4,"reason":"the API of a library","until":"","expired":false}'
+serenity suppressions c
+cmp stdout dates.txt
+serenity suppressions -f json c
+stdout '"until":"2020-02-29","expired":true}(?s:.*)"until":"9999-12-31","expired":false}\],"summary":\{"total":2,"files":1,"withoutReason":0,"expired":1\}\}'
 
 !2 serenity suppressions missing
 stderr '^failed: path "missing" does not exist$'
@@ -21,16 +25,38 @@ func F(a, b, c, d, e, f int) {}
 var x = 1 // @serenity-ignore use-const
 -- b/b.go --
 package b
+-- c/c.go --
+package c
+
+// @serenity-ignore max-params until 2020-02-29: the next version of the API has a struct
+func F(a, b, c, d, e, f int) {}
+
+var x = 1 // @serenity-ignore use-const until 9999-12-31: a test sets it
+-- dates.txt --
+  c/c.go
+  3:4   max-params (block, until 2020-02-29, expired): the
+        next version of the API has a struct
+  6:14  use-const (until 9999-12-31): a test sets it
+
+warn  2 suppressions in 1 file, 1 expired
 -- want.txt --
   a.go
   3:4   max-params (block): the API of a library
   6:14  use-const: no reason
 
-warn  2 suppressions in 1 file, 1 without a reason
+  c/c.go
+  3:4   max-params (block, until 2020-02-29, expired): the
+        next version of the API has a struct
+  6:14  use-const (until 9999-12-31): a test sets it
+
+warn  4 suppressions in 2 files, 1 expired, 1 without a reason
 -- rule.txt --
   a.go
   6:14  use-const: no reason
 
-warn  1 suppression in 1 file, 1 without a reason
+  c/c.go
+  6:14  use-const (until 9999-12-31): a test sets it
+
+warn  2 suppressions in 2 files, 1 without a reason
 -- none.txt --
 info  no suppressions

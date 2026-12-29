@@ -1097,7 +1097,8 @@ config error: 3 problems in the config file
 
 <p>
   A comment turns a rule off where it does not fit. It has the name of the rule,
-  a colon and the reason. Separate several rules with commas.
+  a colon and the reason. Separate several rules with commas. What is only for a
+  while can have a last day: write <code>until</code> and the date before the colon.
 </p>
 
 </div>
@@ -1106,7 +1107,10 @@ config error: 3 problems in the config file
 // @serenity-ignore-file no-dot-imports: the test DSL reads better without a prefix
 package fixture
 
-const port = 8080 // @serenity-ignore no-magic-numbers: part of the protocol
+var port = 8080 // @serenity-ignore no-magic-numbers: part of the protocol
+
+// @serenity-ignore no-magic-numbers until 2027-03-01: legacy pricing table
+var prices = map[string]float64{"basic": 9.9, "pro": 29.9}
 
 // @serenity-ignore max-func-lines, max-params: one case per opcode
 func decode(op byte, a, b, c, d, e int) int {
@@ -1148,8 +1152,10 @@ var extra = []int{0, 0, 0, 0, 1, 1, 2, 2}
   Comments are checked too. <code>invalid-suppression</code> warns about an unknown
   rule, a missing reason, a range without its end or a comment in the wrong place,
   and says how to fix it. <code>unused-suppression</code> warns about a comment that
-  hides nothing. <code>serenity suppressions</code> lists them all, and the summary of
-  <code>serenity check</code> counts the issues they hide.
+  hides nothing. The day after the last one of a comment, in UTC,
+  <code>expired-suppression</code> is an issue at it, as severe as what it hides.
+  <code>serenity suppressions</code> lists them all, with their dates and reasons, and
+  the summary of <code>serenity check</code> counts the issues they hide.
 </p>
 
 <h2 id="ci">CI</h2>

@@ -1,0 +1,49 @@
+# A suppression can have a last day. The next one, there is an issue at the comment, as severe as what it hides.
+
+!1 serenity check -f concise
+cmp stdout issues.txt
+!1 serenity check
+stderr '^fail  4 issues found \(1 error and 3 warnings; 5 suppressed\)$'
+
+!1 serenity check -f json hides
+stdout '"rule":"expired-suppression","id":126,"severity":"error","path":"hides/a\.go","line":4,"column":4,"endColumn":20,"message":"suppression was only until 2020-02-29; fix what it hides, or write a later date","fix":"none","docs":"https://serenity-website-amber\.vercel\.app/docs/output#special","source":"// @serenity-ignore max-params, no-magic-numbers until 2020-02-29: the next version has a struct"'
+stdout '"suppressed":2,'
+
+# It is not more than what it hides, so it does not fail what would not fail.
+serenity check -f concise --fail-on error below
+stdout '^below/b\.go:4:15: warn expired-suppression: '
+
+# The cache knows about the days, and gives the same again.
+!1 serenity check -f concise
+cmp stdout issues.txt
+
+serenity explain expired-suppression
+stdout '^  group    Always on$'
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "max-params": { "severity": "error", "max": 1 }, "no-magic-numbers": "warn" } } }
+-- hides/a.go --
+package hides
+
+// F has too many.
+// @serenity-ignore max-params, no-magic-numbers until 2020-02-29: the next version has a struct
+func F(a, b int) int { return 42 }
+-- below/b.go --
+package below
+
+func B() int { // @serenity-ignore no-magic-numbers until 2020-02-29: nothing on this line
+	return 42 // @serenity-ignore no-magic-numbers until 2020-03-01: a table
+}
+-- counts/c.go --
+package counts
+
+func C() int { return 42 } // @serenity-ignore no-magic-numbers until 9999-12-31: it is not over
+-- wrong/d.go --
+package wrong
+
+func D() int { return 42 } // @serenity-ignore no-magic-numbers until 29/02/2020: another order
+-- issues.txt --
+below/b.go:3:19: warn unused-suppression: suppression for rule "no-magic-numbers" does not match any issue
+below/b.go:4:15: warn expired-suppression: suppression was only until 2020-03-01; fix what it hides, or write a later date
+hides/a.go:4:4: error expired-suppression: suppression was only until 2020-02-29; fix what it hides, or write a later date
+wrong/d.go:3:31: warn invalid-suppression: "29/02/2020" is not a day; "until" takes one as YYYY-MM-DD

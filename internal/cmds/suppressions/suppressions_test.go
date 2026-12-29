@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/render"
+	"github.com/serenitysz/serenity/internal/rules"
 )
 
 // project makes a project the working directory.
@@ -98,6 +100,66 @@ func TestRunJSON(t *testing.T) {
 
 	if err := Run(&out, []string{"c"}, Options{Format: "json"}); err != nil || !strings.Contains(out.String(), `"suppressions":[]`) {
 		t.Errorf("got %v and %s, want an empty list", err, out.String())
+	}
+}
+
+// The day that a comment gives is the last one that it is for.
+func TestRunDates(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	today := rules.Today()
+	src := fmt.Sprintf("package a\n\n// @serenity-ignore max-params, use-const until %s: old\nfunc f() {}\n\n"+
+		"var x = 1 // @serenity-ignore use-const until %s: last day\nvar y = 1 // @serenity-ignore use-const until 2027-02-30: no day\n",
+		today-1, today)
+
+	if err := os.WriteFile("a.go", []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	want := fmt.Sprintf("  a.go\n"+
+		"  3:4   max-params (block, until %[1]s, expired): old\n"+
+		"  3:4   use-const (block, until %[1]s, expired): old\n"+
+		"  6:14  use-const (until %[2]s): last day\n"+
+		"  7:14  use-const: no day\n\nwarn  4 suppressions in 1 file, 2 expired\n", today-1, today)
+
+	var out strings.Builder
+	if err := Run(&out, nil, Options{Format: "pretty"}); err != nil || out.String() != want {
+		t.Errorf("got %v and\n%s\nwant\n%s", err, out.String(), want)
+	}
+
+	out.Reset()
+
+	if err := Run(&out, nil, Options{Format: "json"}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, part := range []string{
+		fmt.Sprintf(`"rule":"use-const","scope":"block","startLine":3,"endLine":4,"reason":"old","until":%q,"expired":true}`, (today - 1).String()),
+		fmt.Sprintf(`"reason":"last day","until":%q,"expired":false}`, today.String()),
+		`"reason":"no day","until":"","expired":false}`,
+		`"summary":{"total":4,"files":1,"withoutReason":0,"expired":2}`,
+	} {
+		if !strings.Contains(out.String(), part) {
+			t.Errorf("got\n%s\nwithout\n%s", out.String(), part)
+		}
+	}
+}
+
+// Whatever the width breaks, the colors are where they were.
+func TestCommentCell(t *testing.T) {
+	sup := suppression{Rule: "no-redundant-var-declarations", Scope: "block", Until: "2020-01-01", Expired: true, Reason: "a: expired b"}
+	cell := commentCell(render.Screen{}, &sup)
+
+	const want = "no-redundant-var-declarations (block, until 2020-01-01, expired): a: expired b"
+	if cell.Text != want {
+		t.Errorf("got %q, want %q", cell.Text, want)
+	}
+
+	for _, text := range []string{want, strings.ReplaceAll(want, " ", "\n    ")} {
+		if got := cell.Style(text); got != text {
+			t.Errorf("got %q, want %q", got, text)
+		}
 	}
 }
 

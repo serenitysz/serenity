@@ -21,6 +21,9 @@ var related = []string{
 	"type box struct{ sync.Mutex }\n", "type box int\n", "func take(b box) { b.use() }\n", "func ask() any { return nil }\n",
 	"func ask() bool { return true }\n", "func answer() bool { return ask() == true }\n", "func max(a int) int { return a }\n",
 	"func count() { total := 0; total += 1; println(total) }\n",
+	"// @serenity-ignore no-magic-numbers until 2027-03-02: a while\nfunc wait() int { return 42 }\n",
+	"func add(n int) int {\n\tn += 1 // @serenity-ignore use-inc-dec, no-param-reassign until 2027-03-04: a bit longer\n\n\treturn n\n}\n",
+	"func sub(n int) int { return n - 7 } // @serenity-ignore no-magic-numbers until 2027-03-03: soon\n",
 }
 
 const packageComment = "// Package sample has samples.\n"
@@ -35,6 +38,7 @@ type module struct {
 	dir    string
 	cfg    *rules.Config
 	target string // of the last run
+	today  rules.Day
 	steps  []string
 }
 
@@ -53,7 +57,7 @@ func TestCacheAgainstRunsWithoutIt(t *testing.T) {
 
 			mod := &module{
 				t: t, Rand: rand.New(rand.NewPCG(seed, 1)), mixer: m, golden: folders[int(seed)%len(folders)],
-				dir: filepath.Join(t.TempDir(), moduleName), cfg: everyRule(t),
+				dir: filepath.Join(t.TempDir(), moduleName), cfg: everyRule(t), today: rules.ParseDay("2027-03-01"),
 			}
 			mod.write("go.mod", "module example.com/sample\n\ngo 1.26\n")
 
@@ -74,7 +78,7 @@ func (m *module) change() {
 	files := slices.DeleteFunc(slices.Sorted(maps.Keys(m.files())), func(name string) bool { return name == "go.mod" })
 	name := m.someName()
 
-	switch n := m.IntN(20); {
+	switch n := m.IntN(23); {
 	case len(files) < 3 || n < 3:
 		m.write(name, m.mixer.file(m.Rand))
 	case n < 6:
@@ -110,6 +114,9 @@ func (m *module) change() {
 			m.steps = append(m.steps, "config without "+off+" in a/")
 			m.cfg.Linter.Overrides = []rules.Override{{Files: []string{"a/**"}, Rules: rules.RuleSet{off: {Off: true}}}}
 		}
+	case n < 21: // mostly forward
+		m.today = m.today + rules.Day(m.IntN(4)) - 1
+		m.steps = append(m.steps, "it is "+m.today.String())
 	default:
 		m.steps = append(m.steps, "nothing")
 	}
@@ -220,9 +227,10 @@ func (m *module) run(dir, target string, opts Options, cached bool) string {
 	cfg.Root, cfg.Cache.Off = dir, rules.Off(!cached)
 
 	l := New(&cfg, opts)
-	l.Workers = 1 + m.IntN(4)
+	l.Workers, l.today = 1+m.IntN(4), m.today
 
 	if cached {
+		l.main.cache.today = m.today
 		// A file is old enough here when its clock has ticked since, as the test cannot wait for seconds.
 		l.main.cache.settledBefore = time.Now().Add(-20 * time.Millisecond).UnixNano()
 	}
