@@ -78,7 +78,7 @@ func (o *oracle) checkPackage(library *typetest.Library, name string, src map[st
 	o.own = library.Check(o.fset, files, o.info, func(types.Error) {})
 
 	l := New(&rules.Config{}, Options{})
-	p := inMemory(src)
+	p := inMemory(l, src)
 
 	for i := range p.files {
 		p.files[i].parsing.Do(func() { p.files[i].tree = files[i] })

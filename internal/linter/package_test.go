@@ -82,8 +82,8 @@ func TestDeclaringFindsADeclarationHoweverItIsWritten(t *testing.T) {
 		"func Name() { if a { b() } }\nfunc other() {}": true,
 	} {
 		src = "package p\n\n" + src + "\n"
-		p := packageOf([]string{"a.go", "b.go"}, [][]byte{[]byte("package p\n"), []byte(src)})
 		l := New(magicNumbersConfig(false), Options{})
+		p := packageOf(l, []string{"a.go", "b.go"}, [][]byte{[]byte("package p\n"), []byte(src)})
 		got := false
 
 		for file := range l.declaring(p, 0, &ast.File{})("Name") {
@@ -104,8 +104,8 @@ func TestDeclaringAgreesWithTheParser(t *testing.T) {
 
 	for _, dir := range []string{"bufio", "errors", "go/ast", "net/url", "os/exec", "sort", "strconv", "text/template"} {
 		paths, srcs := standardLibrary(t, dir)
-		p := packageOf(paths, srcs)
 		l := New(magicNumbersConfig(false), Options{})
+		p := packageOf(l, paths, srcs)
 		words := map[string]bool{}
 
 		var trees []*ast.File

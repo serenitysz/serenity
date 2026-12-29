@@ -334,9 +334,10 @@ func TestCacheKeyChangesWithTheExecutable(t *testing.T) {
 	t.Cleanup(func() { executablePath = saved })
 
 	cfg := magicNumbersConfig(true)
-	before := newCacheStore(cfg)
+	store := func() *cacheStore { return New(cfg, Options{}).main.cache }
+	before := store()
 
-	if again := newCacheStore(cfg); again.build != before.build || again.path != before.path {
+	if again := store(); again.build != before.build || again.path != before.path {
 		t.Fatal("the key must be stable for the same executable")
 	}
 
@@ -344,7 +345,7 @@ func TestCacheKeyChangesWithTheExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if newCacheStore(cfg).build == before.build {
+	if store().build == before.build {
 		t.Fatal("a rebuilt executable must not reuse the old cache entries")
 	}
 }
@@ -393,9 +394,10 @@ func TestCacheDecodingRejectsDamagedEntries(t *testing.T) {
 	}
 	inputs[0].Suppressed = 3
 	store := &cacheStore{
-		enabled: true, path: filepath.Join(t.TempDir(), "index"), build: "build", goVersion: new(goVersions).of,
+		path: filepath.Join(t.TempDir(), "index"), cacheOrigin: cacheOrigin{build: "build", goVersion: new(goVersions).of},
 	}
-	others := new(Linter).readOtherFiles(packageOf([]string{path}, [][]byte{nil}))
+	l := New(magicNumbersConfig(false), Options{})
+	others := l.readOtherFiles(packageOf(l, []string{path}, [][]byte{nil}))
 	store.save("key", sources{inputs: inputs, others: others}, [][]rules.Issue{issues})
 
 	if err := store.close(); err != nil {

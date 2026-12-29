@@ -19,8 +19,9 @@ import (
 // decoder reads the text of a config file along the types of a config, which say what is valid: see
 // internal/rules/config.go. pos is the next byte to read.
 type decoder struct {
-	path     string // as the problems have it
-	file     string // the absolute one
+	wd       string // the current folder
+	file     string // the absolute path
+	dir      string // the folder of the file
 	data     []byte
 	pos      int
 	key      []string // of the value being read, from the root
@@ -32,18 +33,16 @@ type decoder struct {
 	idle   map[string]exception.Problem
 	chosen map[string]bool
 
-	// anchored has a problem for each pattern that starts from the folder of the file. It is one when another
-	// file, which is not in or below that folder, extends this one.
-	extended bool
-	anchored []exception.Problem
+	// apart is set when the code is not in the folder of the file, which no pattern can start from then.
+	apart bool
 }
 
-// valid gets the text ready to be read. It reports text that is not JSON.
-func (d *decoder) valid() bool {
+// prepare gets the text ready to be read. It reports text that is not JSON, and leaves an empty object of it.
+func (d *decoder) prepare() {
 	blankComments(d.data)
 
 	if json.Valid(d.data) {
-		return true
+		return
 	}
 
 	var (
@@ -58,8 +57,13 @@ func (d *decoder) valid() bool {
 	}
 
 	d.report(d.pos, "", "invalid JSON: %v", err)
+	d.data, d.pos = []byte("{}"), 0
+}
 
-	return false
+// read reads the whole text into a config.
+func (d *decoder) read(cfg *rules.Config) {
+	d.space()
+	d.value(reflect.ValueOf(cfg).Elem(), "")
 }
 
 // base is a file that a config extends.
@@ -69,9 +73,9 @@ type base struct {
 	start int    // the offset of the name
 }
 
-// bases returns the files that a config with the text data extends, which have to be read before it. It leaves
-// out what is not a string, for value to report.
-func bases(data []byte) (all []base) {
+// bases returns the files that a config with the text data extends, which have to be read before it, and whether it
+// says nothing else. It leaves out what is not a string, for value to report.
+func bases(data []byte) (all []base, alone bool) {
 	d := decoder{data: data}
 	read := func() {
 		if start := d.pos; data[start] == '"' {
@@ -82,14 +86,16 @@ func bases(data []byte) (all []base) {
 	}
 
 	if d.space(); data[d.pos] != '{' {
-		return nil
+		return nil, false
 	}
+
+	alone = true
 
 	for _, key := range d.keys {
 		switch {
 		case key != "extends":
+			alone = alone && key == "$schema"
 			d.skip()
-			continue
 		case data[d.pos] == '[':
 			for range d.items {
 				read()
@@ -97,18 +103,16 @@ func bases(data []byte) (all []base) {
 		default:
 			read()
 		}
-
-		break
 	}
 
-	return all
+	return all, alone && len(all) == 1
 }
 
 // problem returns one at an offset, about the value being read. suggestion is what to write
 // instead, or "".
 func (d *decoder) problem(offset int, suggestion, format string, args ...any) exception.Problem {
 	return exception.Problem{
-		Path:       d.path,
+		Path:       Relative(d.wd, d.file),
 		Line:       d.line(offset),
 		Column:     offset - bytes.LastIndexByte(d.data[:offset], '\n'),
 		Key:        strings.Join(d.key, "."),
@@ -454,11 +458,10 @@ func (d *decoder) check(start int, s string, tag reflect.StructTag) {
 	case "glob":
 		if err := rules.ValidateGlob(s); err != nil {
 			d.report(start, "", "%s: %v", d.name(), err)
-		} else if glob, anchored := rules.CompileGlob(s).Anywhere(); d.extended && anchored {
+		} else if glob, anchored := rules.CompileGlob(s).Anywhere(); d.apart && anchored {
 			const why = "it is relative to the folder of this config, and the code is in another"
 
-			d.anchored = append(d.anchored, d.problem(start, glob.String(),
-				"%s: glob %q can match no file: %s; did you mean %q?", d.name(), s, why, glob))
+			d.report(start, glob.String(), "%s: glob %q can match no file: %s; did you mean %q?", d.name(), s, why, glob)
 		}
 
 		if d.lines != nil {

@@ -140,7 +140,7 @@ func checkComments(t *testing.T, meta *rules.RuleMetadata, f fixture) {
 	}
 
 	without := New(f.cfg, Options{})
-	without.active().comments = false
+	without.main.active().comments = false
 
 	if slices.Equal(issueLines(lint(t, without, f.src)), issueLines(lint(t, New(f.cfg, Options{}), f.src))) {
 		t.Error("the rule finds the same without the comments, and parsing them takes time")

@@ -68,7 +68,7 @@ func everyRule(tb testing.TB) *rules.Config {
 }
 
 // inMemory returns a package with files that are not on the disk.
-func inMemory(src map[string]string) *pkg {
+func inMemory(l *Linter, src map[string]string) *pkg {
 	names := slices.Sorted(maps.Keys(src))
 	paths, texts := make([]string, len(names)), make([][]byte, len(names))
 
@@ -77,7 +77,7 @@ func inMemory(src map[string]string) *pkg {
 		texts[i] = []byte(src[name])
 	}
 
-	return packageOf(paths, texts)
+	return packageOf(l, paths, texts)
 }
 
 // sampled returns the items, or a few of them with the race detector: that takes ten times as long, and most of
@@ -100,7 +100,7 @@ func sampled[T any](items []T) (some []T) {
 func lint(tb testing.TB, l *Linter, src map[string]string) []rules.Issue {
 	tb.Helper()
 
-	return lintAll(tb, l, inMemory(src))
+	return lintAll(tb, l, inMemory(l, src))
 }
 
 // sources returns the files of a package, by name.

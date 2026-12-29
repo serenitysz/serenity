@@ -1,11 +1,20 @@
-# A folder with a go.mod is another module, so the outer one leaves it out. It is checked by its name.
+# A folder with a go.mod is another module, and ./... has it too, whether or not a go.work names it.
 
 !1 serenity check -f concise ./...
-stdout '\Aa\.go:3:1: .*\n\z'
-!1 serenity check -f concise ./tools/...
-stdout '\Atools/a\.go:3:1: .*\n\z'
+cmp stdout all.txt
+
+cp one.work go.work
+!1 serenity check -f concise ./...
+cmp stdout all.txt
+
 cd tools
 !1 serenity check -f concise
+stdout '\Aa\.go:3:1: .*\n\z'
+
+# files.exclude is for what is not to be checked.
+cd $WORK
+cp exclude.json serenity.json
+!1 serenity check -f concise ./...
 stdout '\Aa\.go:3:1: .*\n\z'
 
 -- go.mod --
@@ -20,3 +29,12 @@ module example.com/a/tools
 package a
 
 func F(a, b, c, d, e, f int) {}
+-- one.work --
+go 1.26
+
+use .
+-- exclude.json --
+{ "files": { "exclude": ["/tools"] } }
+-- all.txt --
+a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
+tools/a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5

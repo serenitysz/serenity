@@ -1,0 +1,56 @@
+# Each folder gets the fixes of its own config.
+
+serenity check --write
+stderr '^done  1 issue found \(1 warning\), 1 fixed$'
+cmp a.go plus.txt
+cmp api/a.go api.txt
+
+# A config with a mistake keeps only its own folder from being fixed.
+cp mistake.json b/serenity.json
+cp plus.txt api/a.go
+!2 serenity check --write
+stderr '(?s)done  1 issue found \(1 warning\), 1 fixed\nconfig error: b was not checked: a problem in its config\n  b/serenity\.json:1:15: '
+cmp b/a.go plus.txt
+cmp api/a.go api.txt
+
+-- serenity.json --
+{ "linter": { "preset": "none" } }
+-- a.go --
+package a
+
+func F(n int) int {
+	n += 1
+	return n
+}
+-- api/serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-inc-dec": "warn" } } }
+-- api/a.go --
+package a
+
+func F(n int) int {
+	n += 1
+	return n
+}
+-- b/a.go --
+package a
+
+func F(n int) int {
+	n += 1
+	return n
+}
+-- mistake.json --
+{ "linter": { "presett": "none", "rules": { "use-inc-dec": "warn" } } }
+-- plus.txt --
+package a
+
+func F(n int) int {
+	n += 1
+	return n
+}
+-- api.txt --
+package a
+
+func F(n int) int {
+	n++
+	return n
+}

@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,7 +14,8 @@ import (
 
 // problemsOf returns what is wrong with the text of a config.
 func problemsOf(src string) []exception.Problem {
-	_, problems := layers("a.json", []byte(src), false).config(nil)
+	_, err := Parse("a.json", []byte(src))
+	problems := exception.Problems(err)
 	return problems
 }
 
@@ -277,6 +279,35 @@ func BenchmarkRead(b *testing.B) {
 			for b.Loop() {
 				if _, err := Read(filepath.Join(root, name+".json")); err != nil {
 					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// A run reads the config of each folder that has one, and most of them say little more than what they extend.
+func BenchmarkReadNested(b *testing.B) {
+	const count = 50
+
+	for name, own := range map[string]string{
+		"alone": ``, "own": `, "linter": { "rules": { "max-params": 3 } }, "files": { "exclude": ["/mocks"] }`,
+	} {
+		b.Run(name, func(b *testing.B) {
+			files := map[string]string{"serenity.json": `{ "linter": { "preset": "strict", "rules": { "max-params": 6 } } }`}
+			for i := range count {
+				files[fmt.Sprintf("services/%d/serenity.json", i)] = `{ "extends": "../../serenity.json"` + own + ` }`
+			}
+
+			root := project(b, files)
+			b.ReportAllocs()
+
+			for b.Loop() {
+				r := NewReader()
+
+				for name := range files {
+					if _, err := r.Read(filepath.Join(root, name)); err != nil {
+						b.Fatal(err)
+					}
 				}
 			}
 		})

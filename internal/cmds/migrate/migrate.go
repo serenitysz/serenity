@@ -59,7 +59,7 @@ func Run(w, stderr io.Writer, opts Options) error {
 			return nil, err
 		}
 
-		r.Comments, err = replaceComments(cfg, r.matches(), r.Linter, opts.Comments && !opts.DryRun)
+		r.Comments, err = r.replaceComments(cfg)
 
 		return r, err
 	})

@@ -33,13 +33,22 @@ type report struct {
 	// many files it linted because of them.
 	changes      *changes.Set
 	changedFiles int
+	// unchecked says which folders nothing was checked in, as their configs have problems.
+	unchecked error
 	counts
 }
 
 // suppressedTotal returns how many issues comments suppress. ok is false in a run that did not look
-// at every file: one that reached its limit, or that is about changes.
+// at every file: one that reached its limit, that is about changes, or that left folders out.
 func (r *report) suppressedTotal() (n int, ok bool) {
-	return r.suppressed, !r.limitReached && r.changes == nil
+	return r.suppressed, !r.limitReached && r.changes == nil && r.unchecked == nil
+}
+
+// complete adds what the linter knows about the run, now that it is over. unchecked is its error.
+func (r *report) complete(l *linter.Linter, unchecked error) {
+	r.suppressed, r.fixPasses, r.changedFiles = l.Suppressed(), l.FixPasses(), l.ChangedFiles()
+	r.limitReached = l.MaxIssues > 0 && r.total >= l.MaxIssues // it has no limit when it writes
+	r.unchecked = unchecked
 }
 
 // counts sums up issues.

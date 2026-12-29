@@ -8,19 +8,28 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// LoadConfig returns the config at path, or else the one that a search finds. Without a file it is
-// the default one.
-func LoadConfig(path string) (*rules.Config, error) {
-	path, err := FindConfig(path)
+// LoadConfig returns the config at path, or else the one that a search finds. Without a file it is the default
+// one. The reader is for the configs of other folders. It is nil when path, or the environment, has the one for
+// all the code.
+func LoadConfig(path string) (*rules.Config, *config.Reader, error) {
+	file, err := FindConfig(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	if path == "" {
-		return config.Default(), nil
+	cfg, configs := config.Default(), config.NewReader()
+
+	if file != "" {
+		if cfg, err = configs.Read(file); err != nil {
+			return nil, nil, err
+		}
 	}
 
-	return config.Read(path)
+	if path != "" || config.IsInEnv() {
+		configs = nil
+	}
+
+	return cfg, configs, nil
 }
 
 // FindConfig returns path when there is a file, and an error when there is none. With "" it returns

@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"unsafe"
 
+	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
@@ -43,6 +45,8 @@ func markdownFormat(r *report, o *output) format {
 				}
 			}
 
+			buf = appendUnchecked(buf, r.unchecked)
+
 			if len(rows) == 0 {
 				return buf
 			}
@@ -62,6 +66,22 @@ func markdownFormat(r *report, o *output) format {
 			return buf
 		},
 	}
+}
+
+// appendUnchecked appends which folders were not checked, if any, and a list of the problems in their configs.
+func appendUnchecked(buf []byte, err error) []byte {
+	if err == nil {
+		return buf
+	}
+
+	title, problems, _ := strings.Cut(exception.Message(err), "\n")
+	buf = append(appendMarkdown(buf, title), "\n\n"...)
+
+	for problem := range strings.SplitSeq(problems, "\n") {
+		buf = append(appendMarkdown(append(buf, "- "...), strings.TrimSpace(problem)), '\n')
+	}
+
+	return append(buf, '\n')
 }
 
 // room returns how many bytes fit in the output. Only the summary of a step has a limit.

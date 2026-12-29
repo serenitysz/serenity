@@ -351,7 +351,7 @@ func BenchmarkWalkPackagesMatrix(b *testing.B) {
 						go func() {
 							defer close(r.order)
 							defer close(r.jobs)
-							r.walk(corpus.root, place{}, true)
+							r.walk(corpus.root, l.main.top, true)
 						}()
 
 						for job := range r.jobs {
@@ -451,7 +451,7 @@ func runAnalyzeBenchmark(b *testing.B, fixture analyzeFixture, maxIssues int) {
 
 	expectedIssues := -1
 	for range b.N {
-		p := packageOf(fixture.paths, fixture.srcs)
+		p := packageOf(fixture.linter, fixture.paths, fixture.srcs)
 		if maxIssues > 0 {
 			p.first = newFirstIssues(maxIssues)
 		}
@@ -497,19 +497,19 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 		srcs[i] = loadedInputs[i].Src
 	}
 
-	issues := lintAll(b, l, packageOf(corpus.packageFiles[0], srcs))
+	issues := lintAll(b, l, packageOf(l, corpus.packageFiles[0], srcs))
 	if len(issues) == 0 {
 		b.Fatal("expected cache fixture to produce issues")
 	}
 
 	key := filepath.Dir(loadedInputs[0].Path)
-	l.Cache.save(key, sources{inputs: loadedInputs}, issuesByFile(corpus.packageFiles[0], issues))
+	l.main.cache.save(key, sources{inputs: loadedInputs}, issuesByFile(corpus.packageFiles[0], issues))
 
-	if err := l.Cache.close(); err != nil {
+	if err := l.main.cache.close(); err != nil {
 		b.Fatal(err)
 	}
 
-	l.Cache.open()
+	l.main.cache.open()
 
 	probedInputs, err := probePackageInputs(nil, corpus.packageFiles[0])
 	if err != nil {
@@ -522,7 +522,7 @@ func prepareCacheFixture(b *testing.B, spec benchmarkCorpusSpec) cacheFixture {
 	}
 
 	return cacheFixture{
-		store:        l.Cache,
+		store:        l.main.cache,
 		probedInputs: probedInputs,
 		loadedInputs: loadedInputs,
 		issues:       issues,

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/render"
@@ -71,6 +72,8 @@ type run struct {
 	files  chan *pkg
 	chunks chan func(Renderer)
 	first  *firstIssues
+	// reads is set when the run checks nothing, so that a config with the linter off changes nothing.
+	reads bool
 
 	// open is how many packages are not finished, plus one while the walker looks for more.
 	open     atomic.Int64
@@ -100,10 +103,12 @@ type packageJob struct {
 	sources Sources
 }
 
-// segment is a stretch of a package's files that no file of another package comes between.
+// segment is a stretch of a package's files that no file of another package comes between, or a folder that
+// cannot be checked.
 type segment struct {
 	job   *packageJob
 	index int
+	bad   *badConfig
 }
 
 type chunk struct {
@@ -117,37 +122,36 @@ type chunk struct {
 
 // Run lints targets and writes their issues in output order, by path and then by position,
 // each file as soon as it and all the files before it are done. targets are absolute paths in
-// that order, none inside another. The error is the first one a write returned.
+// that order, none inside another. The error is the first one a write returned or, once all is written, the
+// problems of the configs whose folders it left out, which is an exception.ErrConfig.
 func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
-	dirs, err := areDirs(targets)
+	folders, err := foldersOf(targets)
 	if err != nil {
 		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
-	}
-
-	if l.changes.Any() { // without work nothing needs the cache, and a large one takes milliseconds to read
-		l.Cache.open()
 	}
 
 	l.suppressed.Store(0)
 	l.passes.Store(0)
 	l.changed.Store(0)
+	l.off, l.sent = false, false
 
 	workers := max(l.Workers, 1)
 	r := l.newRun(workers, l.MaxIssues)
 
 	var wg sync.WaitGroup
-	r.startWorkers(&wg, workers, newRenderer)
+	r.startWorkers(&wg, workers, l.isCached(folders), newRenderer)
 
-	go r.sendTargets(targets, dirs)
+	go r.sendTargets(targets, folders)
 
 	out := writer{run: r, render: newRenderer(), left: l.MaxIssues}
 	err = out.writeAll(&wg)
 	wg.Wait()
 
-	// The next run is slower without the cache, and nothing else.
-	_ = l.Cache.close()
+	for _, p := range l.projects {
+		_ = p.cache.close() // the next run is slower without the cache, and nothing else
+	}
 
-	return err // @serenity-ignore no-unwrapped-errors: the caller's own error, passed back
+	return cmp.Or(err, unchecked(out.bad))
 }
 
 func (l *Linter) newRun(workers, limit int) *run {
@@ -167,9 +171,9 @@ func (l *Linter) newRun(workers, limit int) *run {
 	return r
 }
 
-// areDirs reports which targets are directories.
-func areDirs(targets []string) ([]bool, error) {
-	dirs := make([]bool, len(targets))
+// foldersOf returns the folder of each target, which is the target itself unless it is a file.
+func foldersOf(targets []string) ([]string, error) {
+	folders := make([]string, len(targets))
 
 	for i, target := range targets {
 		info, err := os.Stat(target)
@@ -177,24 +181,47 @@ func areDirs(targets []string) ([]bool, error) {
 			return nil, exception.InternalError("could not access %q: %w", target, err)
 		}
 
-		dirs[i] = info.IsDir()
+		if folders[i] = target; !info.IsDir() {
+			folders[i] = filepath.Dir(target)
+		}
 	}
 
-	return dirs, nil
+	return folders, nil
+}
+
+// isCached reports whether the cache has packages for the config of the first folder, which most of the others
+// share. Without work nothing needs the cache, and a large one takes milliseconds to read.
+func (l *Linter) isCached(folders []string) bool {
+	if len(folders) == 0 || !l.changes.Any() {
+		return false
+	}
+
+	here, bad := l.placeOf(folders[0])
+
+	return bad == nil && here.cache.ready()
 }
 
 // sendTargets sends the packages of the targets in output order, and closes the channels.
-func (r *run) sendTargets(targets []string, dirs []bool) {
+func (r *run) sendTargets(targets, folders []string) {
 	defer close(r.order)
 	defer close(r.jobs)
 	defer r.finishOne()
 
 	for i, target := range targets {
-		if dirs[i] {
-			r.walk(target, r.l.placeOf(target), true)
-		} else if dir := filepath.Dir(target); !r.first.excludes(target) && r.l.changes.In(dir) {
+		if !r.l.changes.Below(folders[i]) {
+			continue
+		}
+
+		here, bad := r.l.placeOf(folders[i])
+
+		switch {
+		case bad != nil:
+			r.order <- segment{bad: bad}
+		case folders[i] == target:
+			r.walk(target, here, true)
+		case !r.first.excludes(target) && r.l.changes.In(folders[i]):
 			job := newPackageJob(target, []string{target})
-			job.place = r.l.placeOf(dir)
+			job.place = here
 			r.send(job, 0)
 		}
 	}
@@ -206,7 +233,7 @@ func (r *run) sendTargets(targets []string, dirs []bool) {
 // falls in the first packages, and the packages other workers would have started by then are
 // wasted CPU. With a filled cache it starts maxCachedWorkers, and only packages that changed add
 // more. The workers can double with every round, so a run that needs all of them soon has them.
-func (r *run) startWorkers(wg *sync.WaitGroup, workers int, newRenderer func() Renderer) {
+func (r *run) startWorkers(wg *sync.WaitGroup, workers int, isCached bool, newRenderer func() Renderer) {
 	var started atomic.Int64
 	var work func()
 
@@ -230,7 +257,7 @@ func (r *run) startWorkers(wg *sync.WaitGroup, workers int, newRenderer func() R
 	switch {
 	case r.l.MaxIssues > 0:
 		initial = 1
-	case r.l.Cache.filled():
+	case isCached:
 		initial = min(workers, maxCachedWorkers)
 	}
 
@@ -282,7 +309,7 @@ func (r *run) finishOne() {
 func (w *worker) lint(job *packageJob) (cached bool) {
 	r, l := w.run, w.run.l
 
-	files, skips := job.files, func(path string) bool { return l.skips(job.place, path) }
+	files, skips := job.files, job.skips
 	if i := slices.IndexFunc(files, skips); i >= 0 {
 		files = slices.Clone(files)
 		files = append(files[:i], slices.DeleteFunc(files[i+1:], skips)...)
@@ -403,7 +430,7 @@ func (w *worker) free(p *pkg) {
 
 // needsWhole reports whether only a whole package tells which issues to show: fixes change them, and
 // the old ones of a run about changes come out.
-func (l *Linter) needsWhole() bool { return l.mutating || l.changes != nil }
+func (l *Linter) needsWhole() bool { return l.Write || l.changes != nil }
 
 // end marks a job as done.
 func (w *worker) end(job *packageJob) {
@@ -422,7 +449,7 @@ func (w *worker) renderFile(job *packageJob, f *file) {
 // sources returns the files of p that were read, unless fixes changed them.
 func (l *Linter) sources(p *pkg) (sources Sources) {
 	for _, f := range p.files {
-		if f.src != nil && !l.mutating {
+		if f.src != nil && !l.Write {
 			sources = append(sources, Source{Path: f.path, Data: f.src})
 		}
 	}
@@ -505,7 +532,8 @@ func (r *run) renderChunks(renderer Renderer, issues []rules.Issue, sources Sour
 type writer struct {
 	run    *run
 	render Renderer
-	left   int // issues the limit still lets through
+	left   int          // issues the limit still lets through
+	bad    []*badConfig // of the folders that nothing was checked in
 }
 
 func (w *writer) writeAll(linted *sync.WaitGroup) error {
@@ -514,7 +542,7 @@ func (w *writer) writeAll(linted *sync.WaitGroup) error {
 	// Writing can end the process, when the reader closes a pipe. A run that fixes files
 	// finishes them all first.
 	var held []segment
-	if r.l.mutating {
+	if r.l.Write {
 		for s := range r.order {
 			held = append(held, s)
 		}
@@ -547,6 +575,11 @@ func (w *writer) writeAll(linted *sync.WaitGroup) error {
 
 // write writes one segment when its package is done.
 func (w *writer) write(s segment) error {
+	if s.bad != nil {
+		w.bad = append(w.bad, s.bad)
+		return nil
+	}
+
 	<-s.job.done
 
 	if s.index == 0 {
@@ -637,12 +670,20 @@ func (r *run) addPending(issues int) {
 	r.settled.Broadcast()
 }
 
-// send queues a segment in output order, and its package for the workers with the first one.
+// send queues a segment in output order, and its package for the workers with the first one, unless the config
+// turns the linter off.
 func (r *run) send(job *packageJob, index int) {
+	if bool(job.config.Linter.Off) && !r.reads {
+		r.l.off = true
+		return
+	}
+
+	r.l.sent = true
+
 	if index == 0 {
 		// The writer never waits for a package that is not handed out, so pending always drops.
 		r.mu.Lock()
-		for r.pending > maxPendingIssues && !r.l.mutating && !r.first.stopped() {
+		for r.pending > maxPendingIssues && !r.l.Write && !r.first.stopped() {
 			r.settled.Wait()
 		}
 		r.mu.Unlock()
@@ -658,8 +699,8 @@ func newPackageJob(path string, files []string) *packageJob {
 	return &packageJob{path: path, files: files, starts: []int{0}, done: make(chan struct{})}
 }
 
-// walk sends the packages under dir in output order. It skips a directory that the issue limit,
-// files.exclude or a run about changes rules out, and, below the target, other modules.
+// walk sends the packages under dir in output order, other modules too. It skips a directory that the issue
+// limit, files.exclude or a run about changes rules out. A target is a folder whose own config here has already.
 func (r *run) walk(dir string, here place, target bool) {
 	if r.first.excludesDir(dir) || here.exclude.Cover() || !r.l.changes.Below(dir) {
 		return
@@ -675,21 +716,28 @@ func (r *run) walk(dir string, here place, target bool) {
 			"if that is fine, add it to files.exclude", dir, errors.Unwrap(err))
 
 		return
-	case !target && isNestedModule(entries):
-		return
 	}
 
-	job, items := scan(dir, entries)
-	job.place = here
+	job, items, configs := scan(dir, entries)
+
+	// What is staged is only Go code: a config counts as the disk has it.
+	if !target && r.l.configs != nil && (configs != nil || r.l.changes != nil && r.l.changes.Staged) {
+		file, err := config.Among(dir, configs)
+
+		var bad *badConfig
+		if here, bad = r.l.withConfig(dir, here, file, err); bad != nil {
+			r.order <- segment{bad: bad}
+			return
+		}
+	}
+
+	if job != nil {
+		job.place = here
+	}
 
 	for _, item := range items {
 		if item.subdir != "" {
-			below, root := here.enter(filepath.Base(item.subdir)), r.l.Config.Root
-			if len(item.subdir) == len(root) && rules.RelPath(root, item.subdir) == "." { // the walk comes from above
-				below = r.l.root
-			}
-
-			r.walk(item.subdir, below, false)
+			r.walk(item.subdir, here.below(item.subdir), false)
 		} else if r.l.changes.In(dir) {
 			r.send(job, item.segment)
 		}
@@ -705,23 +753,19 @@ type dirItem struct {
 // noText is the type of what has no text to read. A named pipe would even keep a run waiting for one.
 const noText = fs.ModeNamedPipe | fs.ModeSocket | fs.ModeDevice | fs.ModeCharDevice
 
-// scan splits the entries of dir into the job of its Go files and what to send, in output order.
-func scan(dir string, entries []os.DirEntry) (*packageJob, []dirItem) {
+// scan splits the entries of dir into the job of its Go files, nil without any, and what to send, in output order.
+// configs are those that have a name as that of a config.
+func scan(dir string, entries []os.DirEntry) (job *packageJob, items []dirItem, configs []os.DirEntry) {
 	// Paths order a directory as if its name ended in a separator: a-b/x.go, a.go, a/x.go.
 	inOrder := slices.IsSortedFunc(entries, compareEntries)
 	if !inOrder {
 		slices.SortFunc(entries, compareEntries)
 	}
 
-	job := newPackageJob(dir, make([]string, 0, len(entries)))
-	job.starts, job.entries = job.starts[:0], entries
-
 	inside := strings.TrimSuffix(dir, string(os.PathSeparator)) + string(os.PathSeparator)
-
-	var items []dirItem
 	inSegment := false
 
-	for _, entry := range entries {
+	for i, entry := range entries {
 		name := entry.Name()
 
 		switch {
@@ -731,6 +775,11 @@ func scan(dir string, entries []os.DirEntry) (*packageJob, []dirItem) {
 				inSegment = false
 			}
 		case strings.HasSuffix(name, ".go") && !ignoredByGo(name) && entry.Type()&noText == 0:
+			if job == nil {
+				job = newPackageJob(dir, make([]string, 0, len(entries)-i))
+				job.starts, job.entries = job.starts[:0], entries
+			}
+
 			if !inSegment {
 				items = append(items, dirItem{segment: len(job.starts)})
 				job.starts = append(job.starts, len(job.files))
@@ -738,10 +787,12 @@ func scan(dir string, entries []os.DirEntry) (*packageJob, []dirItem) {
 			}
 
 			job.files = append(job.files, inside+name)
+		case config.MayBeNamed(name):
+			configs = append(configs, entry)
 		}
 	}
 
-	return job, items
+	return job, items, configs
 }
 
 func compareEntries(a, b os.DirEntry) int {
@@ -765,27 +816,6 @@ func byteAfter(entry os.DirEntry, n int) int {
 	default:
 		return -1
 	}
-}
-
-// skips reports whether the config leaves out a file of a folder.
-func (l *Linter) skips(in place, path string) bool {
-	if len(in.exclude) > 0 {
-		for range in.exclude.Matching(filepath.Base(path)) {
-			return true
-		}
-	}
-
-	return l.tooLarge(path)
-}
-
-func (l *Linter) tooLarge(path string) bool {
-	if l.MaxFileSize == 0 {
-		return false
-	}
-
-	info, err := os.Stat(path)
-
-	return err == nil && info.Size() > l.MaxFileSize
 }
 
 // GoFiles returns the Go files below dir, those of other modules too, but the ones that no run reads.
@@ -817,16 +847,4 @@ func skipDir(name string) bool {
 // ignoredByGo reports whether the go command ignores a file or directory by its name.
 func ignoredByGo(name string) bool {
 	return name[0] == '.' || name[0] == '_'
-}
-
-// isNestedModule reports whether a directory below the walked root holds its own go.mod: it is
-// another module, which ./... does not enter.
-func isNestedModule(entries []os.DirEntry) bool {
-	for _, entry := range entries {
-		if entry.Name() == "go.mod" && !entry.IsDir() {
-			return true
-		}
-	}
-
-	return false
 }

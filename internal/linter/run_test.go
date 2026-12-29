@@ -90,7 +90,7 @@ func TestScan_LeavesOutWhatIsNoFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	job, _ := scan("dir", entries)
+	job, _, _ := scan("dir", entries)
 	if want := []string{filepath.Join("dir", "a.go"), filepath.Join("dir", "link.go")}; !slices.Equal(job.files, want) {
 		t.Errorf("got %q, want %q", job.files, want)
 	}
@@ -148,10 +148,10 @@ func TestCache_OneIndexForTheProject(t *testing.T) {
 
 	keys := func() []string {
 		l := New(magicNumbersConfig(true), Options{})
-		l.Cache.open()
+		l.main.cache.open()
 
 		var keys []string
-		for _, entry := range l.Cache.entries {
+		for _, entry := range l.main.cache.entries {
 			keys = append(keys, filepath.Base(entry.key))
 		}
 
@@ -183,9 +183,9 @@ func TestCache_OneIndexForTheProject(t *testing.T) {
 	}
 
 	l := New(magicNumbersConfig(true), Options{})
-	l.Cache.build = "another"
+	l.main.cache.build = "another"
 
-	if l.Cache.open(); len(l.Cache.entries) != 0 {
+	if l.main.cache.open(); len(l.main.cache.entries) != 0 {
 		t.Fatal("took the entries of another build")
 	}
 }

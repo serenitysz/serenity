@@ -1,9 +1,12 @@
-# The config is the one of the folder where serenity runs, also for paths outside of it, which are whole.
+# A path outside of the current folder has the closest config to it. Without any, it has the one from here. The
+# issues have the whole path.
 
 cd project
-!1 serenity check -f concise ../other .
-stdout '^\$WORK/other/a\.go:3:1: error max-params: function "Other" has 2 parameters; limit is 1$'
-stdout '^a\.go:3:1: error max-params: function "Own" has 3 parameters; limit is 1$'
+!1 serenity check -f concise ../bare ../other .
+cmp stdout want.txt
+
+!1 serenity check -f concise -c serenity.json ../bare ../other .
+cmp stdout one.txt
 
 -- project/serenity.json --
 { "linter": { "rules": { "max-params": { "max": 1, "severity": "error" } } } }
@@ -12,8 +15,23 @@ package a
 
 func Own(a, b, c int) {}
 -- other/serenity.json --
-{ "linter": { "preset": "none" } }
+{ "linter": { "preset": "none", "rules": { "max-params": 2 } } }
 -- other/a.go --
 package other
 
 func Other(a, b int) {}
+
+func More(a, b, c int) {}
+-- bare/a.go --
+package bare
+
+func Bare(a, b int) {}
+-- want.txt --
+$WORK/bare/a.go:3:1: error max-params: function "Bare" has 2 parameters; limit is 1
+$WORK/other/a.go:5:1: warn max-params: function "More" has 3 parameters; limit is 2
+a.go:3:1: error max-params: function "Own" has 3 parameters; limit is 1
+-- one.txt --
+$WORK/bare/a.go:3:1: error max-params: function "Bare" has 2 parameters; limit is 1
+$WORK/other/a.go:3:1: error max-params: function "Other" has 2 parameters; limit is 1
+$WORK/other/a.go:5:1: error max-params: function "More" has 3 parameters; limit is 1
+a.go:3:1: error max-params: function "Own" has 3 parameters; limit is 1

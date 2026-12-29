@@ -122,7 +122,7 @@ func FindStaged(targets []string) (*Set, error) {
 		showHeads,
 		append(rawDiff, "--cached", "--", goFiles),
 		append(rawDiff, "--no-renames", "--", goFiles),
-		[]string{"ls-files", "-z", "-t", "--", "*.go", "*.s", "*go.mod"},
+		[]string{"ls-files", "-z", "-t", "--", "*.go", "*.s"},
 	)
 
 	var prefix string

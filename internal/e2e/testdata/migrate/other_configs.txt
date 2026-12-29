@@ -1,0 +1,30 @@
+# The comments in a folder with a config of its own stay as they are: the new one is not for it.
+
+serenity migrate --comments
+stdout '^done  changed 1 comment in 1 file$'
+grep '@serenity-ignore max-params' a.go
+grep 'revive:disable' own/a.go
+grep 'revive:disable' own/below/a.go
+
+-- revive.toml --
+severity = "error"
+
+[rule.argument-limit]
+  arguments = [3]
+-- a.go --
+package a
+
+//revive:disable-next-line:argument-limit the API of a library
+func F(a, b, c, d int) {}
+-- own/serenity.json --
+{}
+-- own/a.go --
+package own
+
+//revive:disable-next-line:argument-limit the API of a library
+func F(a, b, c, d int) {}
+-- own/below/a.go --
+package below
+
+//revive:disable-next-line:argument-limit the API of a library
+func F(a, b, c, d int) {}

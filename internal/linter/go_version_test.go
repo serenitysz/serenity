@@ -45,7 +45,7 @@ func TestGoVersion(t *testing.T) {
 		}
 	}
 
-	for folder, want := range map[string]int{".": 1, "b": 0, "b/c": 1} {
+	for folder, want := range map[string]int{".": 2, "b": 1, "b/c": 1} {
 		target := filepath.Join(dir, filepath.FromSlash(folder))
 		if got := countIssues(t, newConfig(warn("no-builtin-shadowing"), true), Options{}, target); got != want {
 			t.Errorf("%s: got %d issues, want %d", folder, got, want)

@@ -74,12 +74,12 @@ func list(args []string, opts Options) (*answer, error) {
 		return nil, err
 	}
 
-	cfg, err := check.LoadConfig(opts.ConfigPath)
+	cfg, configs, err := check.LoadConfig(opts.ConfigPath)
 	if err != nil {
 		return nil, err
 	}
 
-	files, err := linter.New(cfg, linter.Options{MaxFileSize: cfg.Files.MaxSize}).Suppressions(targets)
+	files, err := linter.New(cfg, linter.Options{Configs: configs}).Suppressions(targets)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,139 @@
+# Each folder with a config of its own goes by it, and by those that it extends. What is about the whole run comes
+# from the config of where it is: the limit of issues, and which of them fail it.
+
+serenity check -f concise
+cmp stdout all.txt
+serenity check -f concise --max-issues 2
+cmp stdout two.txt
+stderr '^warn  stopped at the limit of 2, see all with --max-issues 0$'
+
+# serenity config tells which one a file has, or what leaves it out.
+serenity config services/api/api.go
+cmp stdout api.txt
+serenity config services/api/gen/gen.go
+cmp stdout gen.txt
+serenity config third_party/lib/lib.go
+cmp stdout lib.txt
+serenity config -f json services/api/api.go
+cmp stdout api.json
+
+# From inside of a folder it is the same, but for the limits of its own config.
+cd services/api
+!1 serenity check -f concise
+cmp stdout inside.txt
+serenity config api.go
+cmp stdout inside_config.txt
+
+-- serenity.json --
+{
+  "files": { "exclude": ["third_party", "/services/api/gen"] },
+  "linter": {
+    "preset": "none",
+    "rules": { "max-params": 2 },
+    "overrides": [{ "files": ["services/*/cmd/**"], "rules": { "max-params": "off" } }]
+  },
+  "issues": { "failOn": "error" }
+}
+-- root.go --
+package root
+
+func Three(a, b, c int) {}
+-- services/api/go.mod --
+module example.com/api
+-- services/api/serenity.json --
+{
+  "extends": "../../serenity.json",
+  "linter": { "rules": { "max-results": 1 } },
+  "issues": { "failOn": "warn" }
+}
+-- services/api/api.go --
+package api
+
+func Three(a, b, c int) (int, error) { return 0, nil }
+-- services/api/cmd/main.go --
+package main
+
+func Three(a, b, c int) (int, error) { return 0, nil }
+-- services/api/gen/gen.go --
+package gen
+
+func Three(a, b, c int) {}
+-- services/web/serenity.jsonc --
+{
+  // Nothing of the one above: this is all there is.
+  "linter": { "preset": "none", "rules": { "max-params": 3 } }
+}
+-- services/web/web.go --
+package web
+
+func Three(a, b, c int) {}
+
+func Four(a, b, c, d int) {}
+-- third_party/lib/serenity.json --
+{ "linter": { "preset": "none", "rules": { "max-params": 0 } } }
+-- third_party/lib/lib.go --
+package lib
+
+func One(a int) {}
+-- all.txt --
+root.go:3:1: warn max-params: function "Three" has 3 parameters; limit is 2
+services/api/api.go:3:1: warn max-params: function "Three" has 3 parameters; limit is 2
+services/api/api.go:3:1: warn max-results: function "Three" has 2 results; limit is 1
+services/api/cmd/main.go:3:1: warn max-results: function "Three" has 2 results; limit is 1
+services/web/web.go:5:1: warn max-params: function "Four" has 4 parameters; limit is 3
+-- two.txt --
+root.go:3:1: warn max-params: function "Three" has 3 parameters; limit is 2
+services/api/api.go:3:1: warn max-params: function "Three" has 3 parameters; limit is 2
+-- api.txt --
+Serenity services/api/api.go • services/api/serenity.json
+
+  max-params   serenity.json:5               warn  max 2
+  max-results  services/api/serenity.json:3  warn  max 1
+-- gen.txt --
+Serenity services/api/gen/gen.go • services/api/serenity.json
+
+This file is not checked:
+
+  files.exclude[1]  serenity.json:2  /services/api/gen
+-- lib.txt --
+Serenity third_party/lib/lib.go • serenity.json
+
+This file is not checked:
+
+  files.exclude[0]  serenity.json:2  third_party
+-- api.json --
+{
+	"linter": {
+		"preset": "none",
+		"rules": {
+			"max-params": {
+				"severity": "warn",
+				"max": 2
+			},
+			"max-results": {
+				"severity": "warn",
+				"max": 1
+			}
+		}
+	},
+	"files": {
+		"exclude": [
+			"third_party",
+			"/gen"
+		],
+		"generated": "skip"
+	},
+	"issues": {
+		"max": 20,
+		"failOn": "warn"
+	}
+}
+-- inside.txt --
+api.go:3:1: warn max-params: function "Three" has 3 parameters; limit is 2
+api.go:3:1: warn max-results: function "Three" has 2 results; limit is 1
+cmd/main.go:3:1: warn max-results: function "Three" has 2 results; limit is 1
+-- inside_config.txt --
+Serenity api.go • serenity.json
+
+  max-params   ../../serenity.json:5  warn  max 2
+  max-results  serenity.json:3        warn  max 1

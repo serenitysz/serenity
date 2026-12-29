@@ -148,7 +148,7 @@ func (l *Linter) read(p *pkg, i int) bool {
 			f.src, f.err = readfile.File(f.path)
 		}
 
-		f.generated = f.err == nil && !l.lintGenerated && isGenerated(f.src)
+		f.generated = f.err == nil && !p.job.lintGenerated && isGenerated(f.src)
 	})
 
 	return f.err == nil && !f.generated

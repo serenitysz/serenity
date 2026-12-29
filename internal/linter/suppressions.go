@@ -50,15 +50,16 @@ func (l *Linter) fileSuppressions(src Source) FileSuppressions {
 }
 
 // FilesWith returns the files that Run would lint for the same targets, in the order of its output, if
-// they have one of the texts.
+// they have one of the texts. The error can be about the configs of folders that it left out.
 func (l *Linter) FilesWith(targets []string, texts ...string) (Sources, error) {
-	dirs, err := areDirs(targets)
+	folders, err := foldersOf(targets)
 	if err != nil {
 		return nil, err
 	}
 
 	workers := max(l.Workers, 1)
 	r := l.newRun(workers, 0)
+	r.reads = true
 
 	words := make([][]byte, len(texts))
 	for i, text := range texts {
@@ -71,7 +72,7 @@ func (l *Linter) FilesWith(targets []string, texts ...string) (Sources, error) {
 				job.sources = make(Sources, len(job.files))
 
 				for i, path := range job.files {
-					job.sources[i] = Source{Path: path, Data: l.readWith(words, job, path)}
+					job.sources[i] = Source{Path: path, Data: readWith(words, job, path)}
 				}
 
 				close(job.done)
@@ -79,11 +80,19 @@ func (l *Linter) FilesWith(targets []string, texts ...string) (Sources, error) {
 		}()
 	}
 
-	go r.sendTargets(targets, dirs)
+	go r.sendTargets(targets, folders)
 
-	var all Sources
+	var (
+		all Sources
+		bad []*badConfig
+	)
 
 	for s := range r.order {
+		if s.bad != nil {
+			bad = append(bad, s.bad)
+			continue
+		}
+
 		<-s.job.done
 
 		files := s.job.sources
@@ -98,12 +107,12 @@ func (l *Linter) FilesWith(targets []string, texts ...string) (Sources, error) {
 		}
 	}
 
-	return all, nil
+	return all, unchecked(bad)
 }
 
 // readWith returns the text of a file of a job that Run would lint, or nil when it has none of texts.
-func (l *Linter) readWith(texts [][]byte, job *packageJob, path string) []byte {
-	if l.skips(job.place, path) {
+func readWith(texts [][]byte, job *packageJob, path string) []byte {
+	if job.skips(path) {
 		return nil
 	}
 
@@ -114,7 +123,7 @@ func (l *Linter) readWith(texts [][]byte, job *packageJob, path string) []byte {
 	}
 
 	found := slices.ContainsFunc(texts, func(text []byte) bool { return bytes.Contains(src, text) })
-	if !found || !l.lintGenerated && isGenerated(src) {
+	if !found || !job.lintGenerated && isGenerated(src) {
 		readfile.Free(src)
 		return nil
 	}

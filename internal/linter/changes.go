@@ -146,7 +146,7 @@ func (l *Linter) spotsBefore(p *pkg, set *changes.Set) []spot {
 	for path, text := range texts {
 		// A file that is checked alone still is when the go command ignores it.
 		checked := path == p.job.path || dir == p.job.path && !ignoredByGo(filepath.Base(path))
-		if checked && text != nil && !l.skips(p.job.place, path) {
+		if checked && text != nil && !p.job.skips(path) {
 			paths = append(paths, path)
 		}
 	}

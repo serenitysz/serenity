@@ -458,8 +458,8 @@ func staged(t *testing.T, targets ...string) *Set {
 func TestFindStaged(t *testing.T) {
 	r := gittest.New(t)
 	r.Commit(map[string]string{
-		".gitignore": "ignored.go\n", "go.mod": "module m", "same.go": "same", "whole.go": "1", "part.go": "1", "dirty.go": "1",
-		"gone.go": "gone", "gone-from-disk.go": long("1"), "old.go": long("old"), "in/x.go": "1", "untouched/y.go": "1", "sub/go.mod": "module s",
+		".gitignore": "ignored.go\n", "same.go": "same", "whole.go": "1", "part.go": "1", "dirty.go": "1",
+		"gone.go": "gone", "gone-from-disk.go": long("1"), "old.go": long("old"), "in/x.go": "1", "untouched/y.go": "1",
 		"sub/er/z.go": "1", "in/asm.s": "asm", "in/notes.txt": "notes", "empty.go": "1",
 	})
 	head := r.Git("rev-parse", "HEAD")
@@ -496,8 +496,8 @@ func TestFindStaged(t *testing.T) {
 		}
 
 		want = map[string]string{
-			"go.mod": "module m", "same.go": "same", "whole.go": "2", "part.go": "2", "dirty.go": "1", "gone-from-disk.go": long("2"),
-			"renamed.go": long("old"), "added.go": "added", "in/x.go": "2", "sub/go.mod": "module s", "sub/er/z.go": "2",
+			"same.go": "same", "whole.go": "2", "part.go": "2", "dirty.go": "1", "gone-from-disk.go": long("2"),
+			"renamed.go": long("old"), "added.go": "added", "in/x.go": "2", "sub/er/z.go": "2",
 			"in/asm.s": "asm", "empty.go": "",
 		}
 		if got := contents(t, s, r.Dir); !maps.Equal(got, want) {

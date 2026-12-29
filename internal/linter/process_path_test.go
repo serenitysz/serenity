@@ -29,9 +29,10 @@ func (l *Linter) collect(targets ...string) ([]rules.Issue, error) {
 	return all, err
 }
 
-// packageOf returns a package whose files have the given text, whatever is on the disk.
-func packageOf(paths []string, srcs [][]byte) *pkg {
+// packageOf returns a package of l whose files have the given text, whatever is on the disk.
+func packageOf(l *Linter, paths []string, srcs [][]byte) *pkg {
 	p := newPackage(newPackageJob(filepath.Dir(paths[0]), paths), paths)
+	p.job.place = l.main.top
 
 	for i, f := range p.files {
 		f.reading.Do(func() { f.src = srcs[i] })

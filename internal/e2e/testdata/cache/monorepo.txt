@@ -1,0 +1,37 @@
+# The packages of each config are in an index of their own, the same one as when serenity runs in its folder.
+
+!1 serenity check -f concise
+cmp stdout want.txt
+serenity cache info
+stdout ' • 3 packages in 2 index files$'
+!1 serenity check -f concise
+cmp stdout want.txt
+
+cd api
+!1 serenity check -f concise
+stdout '\Aa\.go:3:1: .*\n\z'
+serenity cache info
+stdout ' • 3 packages in 2 index files$'
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "max-params": 1 } } }
+-- a.go --
+package a
+
+func F(a, b int) {}
+-- api/serenity.json --
+{ "extends": "../serenity.json", "linter": { "rules": { "max-params": 2 } } }
+-- api/a.go --
+package api
+
+func F(a, b, c int) {}
+-- web/serenity.json --
+{ "extends": "../serenity.json", "issues": { "max": 1 } }
+-- web/a.go --
+package web
+
+func F(a, b int) {}
+-- want.txt --
+a.go:3:1: warn max-params: function "F" has 2 parameters; limit is 1
+api/a.go:3:1: warn max-params: function "F" has 3 parameters; limit is 2
+web/a.go:3:1: warn max-params: function "F" has 2 parameters; limit is 1

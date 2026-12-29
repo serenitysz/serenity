@@ -248,9 +248,9 @@ func TestCheckAfterCleaningAPath(t *testing.T) {
 	}
 	cached := func() (keys []string) {
 		l := New(magicNumbersConfig(true), Options{})
-		l.Cache.open()
+		l.main.cache.open()
 
-		for _, entry := range l.Cache.entries {
+		for _, entry := range l.main.cache.entries {
 			keys = append(keys, filepath.Base(entry.key))
 		}
 

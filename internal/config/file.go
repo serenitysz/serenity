@@ -111,14 +111,22 @@ func Above(folder string) (string, error) {
 	}
 }
 
+// MayBeNamed reports whether InDir looks for a file with a name like this one. Some systems do not tell capital
+// letters.
+func MayBeNamed(name string) bool {
+	const start = "serenity."
+	return len(name) > len(start) && strings.EqualFold(name[:len(start)], start)
+}
+
 // InDir returns the config file of dir, or "". Two config files in one folder are an error, and
-// so is one in a format that is no longer read: using or skipping either would be a guess.
+// so is one in a format that is no longer read: using or skipping either would be a guess. The path is
+// then the one of the file that is wrong.
 func InDir(dir string) (string, error) {
 	path := existing(dir, jsonName)
 
 	if jsonc := existing(dir, jsoncName); jsonc != "" {
 		if path != "" {
-			return "", exception.WithHint(
+			return jsonc, exception.WithHint(
 				exception.ConfigError("found both %q and %q", path, jsonc),
 				"keep one of them: both can have comments and trailing commas",
 			)
@@ -129,11 +137,23 @@ func InDir(dir string) (string, error) {
 
 	for _, name := range removedNames {
 		if removed := existing(dir, name); removed != "" {
-			return "", removedFormatError(removed)
+			return removed, removedFormatError(removed)
 		}
 	}
 
 	return path, nil
+}
+
+// Among is InDir for a folder whose files that MayBeNamed reports are known. One with the right name is the config
+// without another look at the disk.
+func Among(dir string, files []os.DirEntry) (string, error) {
+	if len(files) == 1 && files[0].Type().IsRegular() {
+		if name := files[0].Name(); name == jsonName || name == jsoncName {
+			return filepath.Join(dir, name), nil
+		}
+	}
+
+	return InDir(dir)
 }
 
 // otherInDir returns the config file in the folder of path that a second one, at path, would leave
@@ -259,8 +279,14 @@ func SchemaNotice(path, wanted string) string {
 		filepath.Base(path), found[1], bytes.Count(before, []byte("\n"))+1, version.SchemaURL(wanted))
 }
 
+// pathEnv is the variable with the path of a config, which is then the one for all the code.
+const pathEnv = "SERENITY_CONFIG_PATH"
+
+// IsInEnv reports whether the environment has the path of the config to use.
+func IsInEnv() bool { return os.Getenv(pathEnv) != "" }
+
 func getFromEnv() (string, error) {
-	env := os.Getenv("SERENITY_CONFIG_PATH")
+	env := os.Getenv(pathEnv)
 
 	if env == "" {
 		return "", nil
@@ -275,7 +301,7 @@ func getFromEnv() (string, error) {
 		}
 
 		return "", exception.WithHint(
-			exception.ConfigError("SERENITY_CONFIG_PATH points to %q, but %s", env, problem),
+			exception.ConfigError(pathEnv+" points to %q, but %s", env, problem),
 			"set it to a config file, or unset it to use the closest "+jsonName,
 		)
 	}

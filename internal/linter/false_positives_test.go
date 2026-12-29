@@ -3,6 +3,7 @@ package linter
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/rules"
@@ -32,8 +33,9 @@ func cacheHit(t *testing.T, l *Linter, path string) bool {
 		t.Fatal(err)
 	}
 
-	l.Cache.open()
-	_, _, hit := l.Cache.load(path, nil, inputs, nil)
+	cache := l.main.cache
+	_, _, hit := cache.load(path, nil, inputs, nil)
+	cache.opening = sync.Once{} // the run reads what is on the disk
 
 	return hit
 }
@@ -108,7 +110,7 @@ func TestUseConst_ReadsFilesOverTheSizeLimit(t *testing.T) {
 		"b.go": "package p\n\n// A comment that makes this file too large.\nfunc bump() { level++ }\n",
 	})
 
-	if n := countIssues(t, preferConst(false), Options{MaxFileSize: 40}, dir); n != 0 {
+	if n := countIssues(t, preferConst(false), Options{MaxFileSize: new(int64(40))}, dir); n != 0 {
 		t.Fatalf("%d issues for a variable that a skipped file changes", n)
 	}
 }
