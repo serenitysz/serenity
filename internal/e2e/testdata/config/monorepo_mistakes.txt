@@ -21,6 +21,10 @@ cmp stderr pretty.txt
 
 # The other commands say it too.
 !2 serenity suppressions
+cmp stdout list.txt
+cmp stderr error.txt
+!2 serenity suppressions -f json
+stdout '"reason":"a test","until":"","expired":false\}\],"summary":\{"total":1,"files":1,"withoutReason":0,"expired":0\},"error":\{"kind":"config","message":"both, shared/a and shared/b were not checked: 3 problems in their configs","hint":'
 cmp stderr error.txt
 !2 serenity config shared/a/a.go
 stderr '^config error: shared/a was not checked: a problem in its config\n  shared/base\.json:1:15: '
@@ -60,6 +64,8 @@ func F(a, b int) {}
 package last
 
 func F(a, b int) {}
+
+func G(a, b int) {} // @serenity-ignore max-params: a test
 -- shared/base.json --
 { "linter": { "presett": "strict" } }
 -- shared/a/serenity.json --
@@ -77,6 +83,11 @@ func F(a, b int) {}
 -- rest.txt --
 a.go:3:1: warn max-params: function "F" has 2 parameters; limit is 1
 last/a.go:3:1: warn max-params: function "F" has 2 parameters; limit is 1
+-- list.txt --
+  last/a.go
+  5:24  max-params: a test
+
+info  1 suppression in 1 file
 -- error.txt --
 config error: both, shared/a and shared/b were not checked: 3 problems in their configs
   both/serenity.jsonc:1:1: found both "serenity.json" and "serenity.jsonc"; keep one of them: both can have comments and trailing commas
@@ -121,6 +132,7 @@ last/a.go:3:1
   2 │ 
 > 3 │ func F(a, b int) {}
     │ ^
+  4 │ 
 
 Hint:
   function "F" has 2 parameters; limit is 1

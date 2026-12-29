@@ -89,15 +89,13 @@ type file struct {
 	// The rest is what linting it leaves.
 
 	issues []rules.Issue // sorted by position
-	// suppressed is how many more its comments suppress.
-	suppressed int
+	outcome
 	// broken is set when it could not be read or does not parse, and skipped when the limit of the
 	// run leaves it out.
 	broken  bool
 	skipped bool
 	linted  bool
-	// depends is set when a rule looked at the rest of the package for its issues.
-	depends      bool
+
 	suppressions *rules.Suppressions
 	fixesNothing bool // no fix is offered: it is a generated file
 
@@ -109,6 +107,13 @@ type file struct {
 	found   []rules.Issue
 
 	fix *fixedFile // nil for a file without a fix
+}
+
+// outcome is what linting a file comes to, besides its issues.
+type outcome struct {
+	suppressed int        // how many more issues its comments suppress
+	days       rules.Days // on which it has these issues
+	depends    bool       // whether a rule looked at the rest of the package for them
 }
 
 // span32 is a stretch of a file.

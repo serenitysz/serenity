@@ -8,6 +8,12 @@ var alwaysOn = []RuleMetadata{
 		Message: "suppression for rule %1 does not match any issue",
 	},
 	{
+		ID:      ExpiredSuppressionID,
+		Name:    "expired-suppression",
+		Summary: "Fix what a comment ignores once the last day that it gives is over, or write a later one.",
+		Message: "suppression was only until %a; fix what it hides, or write a later date",
+	},
+	{
 		ID:      InvalidSuppressionID,
 		Name:    "invalid-suppression",
 		Summary: "Fix a comment that Serenity cannot follow: it ignores nothing, or has no reason.",

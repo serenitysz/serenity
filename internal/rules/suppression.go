@@ -24,6 +24,12 @@ const (
 	suffixRenamed = "-all" // the old name of -file
 )
 
+// untilWord comes before the last day of a suppression, after the names of the rules.
+const untilWord = "until"
+
+// blanks are those that a line can have.
+const blanks = " \t\r"
+
 // SuppressionScope is what a suppression covers.
 type SuppressionScope uint8
 
@@ -47,7 +53,9 @@ func (s SuppressionScope) String() string {
 type Suppression struct {
 	Rule   string
 	Reason string
-	Scope  SuppressionScope
+	// Until is the last day that it is for, or 0 when it has none.
+	Until Day
+	Scope SuppressionScope
 	// Line and Column are where the comment names the marker.
 	Line, Column int
 	// From and To are the first and the last line it covers.
@@ -55,18 +63,20 @@ type Suppression struct {
 
 	suffix string // of the marker
 	id     uint16
-	open   bool   // a range that no end has closed yet
-	used   bool   // it covered an issue
-	idle   string // what is wrong when it covers none, or "" for the usual message
-	repeat bool   // not the first of its comment
+	open   bool     // a range that no end has closed yet
+	used   bool     // it covered an issue
+	hides  Severity // that of the issues that it covered, when there is one
+	idle   string   // what is wrong when it covers none, or "" for the usual message
+	repeat bool     // not the first of its comment
 }
 
 // Suppressions are those of one file, and what is wrong with their comments. Nil is a file
 // without any.
 type Suppressions struct {
 	List []Suppression
-	// Hidden is how many issues Apply dropped.
+	// Hidden is how many issues Apply dropped, and Days are those on which it gives the same.
 	Hidden int
+	Days   Days
 
 	problems []Issue
 }
@@ -90,17 +100,17 @@ func (s *Suppression) covers(id uint16, line int) bool {
 	return s.id == id && s.From <= line && line <= s.To
 }
 
-// Apply drops the issues that a suppression covers, and adds one for each comment with a mistake,
-// each suppression without a reason and each one that covers nothing. issues are in the order of
-// their lines.
-func (s *Suppressions) Apply(path string, issues []Issue) []Issue {
+// Apply drops the issues that a suppression covers, and adds one for each comment with a mistake or
+// whose last day was before today, each suppression without a reason and each one that covers nothing.
+// issues are in the order of their lines.
+func (s *Suppressions) Apply(path string, issues []Issue, today Day) []Issue {
 	if s == nil {
 		return issues
 	}
 
 	kept := s.dropCovered(issues)
 
-	s.Hidden = len(issues) - len(kept)
+	s.Hidden, s.Days = len(issues)-len(kept), Days{}
 	added := len(kept)
 	kept = append(kept, s.problems...)
 
@@ -110,6 +120,10 @@ func (s *Suppressions) Apply(path string, issues []Issue) []Issue {
 		sup := &s.List[i]
 		if !sup.repeat {
 			asked, covers = false, s.commentCovers(i)
+
+			if covers && sup.Until != 0 {
+				kept = s.addExpired(kept, i, today)
+			}
 		}
 
 		switch {
@@ -122,7 +136,7 @@ func (s *Suppressions) Apply(path string, issues []Issue) []Issue {
 		case sup.Reason == "" && !asked:
 			asked = true
 			kept = append(kept, sup.issue(InvalidSuppressionID,
-				`suppression has no reason; write one after a colon: "`+SuppressionMarker+sup.suffix+" "+sup.Rule+`: <reason>"`))
+				`suppression has no reason; write one after a colon: "`+sup.String()+`: <reason>"`))
 		}
 	}
 
@@ -142,6 +156,44 @@ func (s *Suppressions) commentCovers(first int) bool {
 	}
 
 	return false
+}
+
+// addExpired adds an issue, as severe as the worst that a comment covers, if its last day was before today. It
+// leaves in Days only those with the same answer.
+func (s *Suppressions) addExpired(kept []Issue, first int, today Day) []Issue {
+	until := s.List[first].Until
+	if until >= today {
+		if s.Days.To == 0 || until < s.Days.To {
+			s.Days.To = until
+		}
+
+		return kept
+	}
+
+	s.Days.From = max(s.Days.From, until+1)
+
+	var worst Severity
+
+	for i := first; i < len(s.List) && (i == first || s.List[i].repeat); i++ {
+		if s.List[i].used {
+			worst = max(worst, s.List[i].hides)
+		}
+	}
+
+	issue := s.List[first].issue(ExpiredSuppressionID, until.String())
+	issue.Severity = worst
+
+	return append(kept, issue)
+}
+
+// String returns the comment for the suppression alone, without a reason.
+func (s *Suppression) String() string {
+	text := SuppressionMarker + s.suffix + " " + s.Rule
+	if s.Until != 0 {
+		text += " " + untilWord + " " + s.Until.String()
+	}
+
+	return text
 }
 
 // usualAround is how many suppressions cover a line in most files, at most.
@@ -178,7 +230,7 @@ func (s *Suppressions) dropCovered(issues []Issue) []Issue {
 
 		for _, sup := range around {
 			if sup.covers(issues[i].ID, line) {
-				sup.used = true
+				sup.used, sup.hides = true, issues[i].Severity
 				covered = true
 			}
 		}
@@ -311,7 +363,12 @@ func (p *suppressionParser) comment(group *ast.CommentGroup, comment *ast.Commen
 	switch d.suffix {
 	case "", suffixFile, suffixStart, suffixRenamed:
 	case suffixEnd:
+		if d.hasDay {
+			p.report(at, `"@serenity-ignore-end" takes no date; write it in the "@serenity-ignore-start"`)
+		}
+
 		p.end(at, d.rules)
+
 		return
 	default:
 		suffix := suggest.Closest(d.suffix, []string{suffixFile, suffixStart, suffixEnd})
@@ -320,7 +377,7 @@ func (p *suppressionParser) comment(group *ast.CommentGroup, comment *ast.Commen
 		return
 	}
 
-	sup := Suppression{Reason: d.reason, Line: at.line, Column: at.column, suffix: d.suffix}
+	sup := Suppression{Reason: d.reason, Until: p.until(at, d), Line: at.line, Column: at.column, suffix: d.suffix}
 
 	switch d.suffix {
 	case suffixStart:
@@ -347,6 +404,20 @@ func (p *suppressionParser) comment(group *ast.CommentGroup, comment *ast.Commen
 	}
 }
 
+// until returns the last day that a comment gives, or 0 without one, and reports what is not a day.
+func (p *suppressionParser) until(at place, d directive) Day {
+	if !d.hasDay {
+		return 0
+	}
+
+	day := ParseDay(d.day)
+	if day == 0 {
+		p.report(at, `%q is not a day; "until" takes one as YYYY-MM-DD`, d.day)
+	}
+
+	return day
+}
+
 // add adds sup for each rule of a comment, and reports the names that are not rules.
 func (p *suppressionParser) add(at place, sup Suppression, d directive) {
 	if len(d.rules) == 0 {
@@ -366,8 +437,7 @@ func (p *suppressionParser) add(at place, sup Suppression, d directive) {
 		switch closest := ClosestRule(name); {
 		case name == "all":
 			p.report(at, `"all" is not a rule; name the rules, or skip the file with files.exclude in the config`)
-		case name == registry[UnusedSuppressionID].Name, name == registry[InvalidSuppressionID].Name,
-			name == registry[ParseErrorID].Name:
+		case slices.ContainsFunc(alwaysOn, func(rule RuleMetadata) bool { return rule.Name == name }):
 			p.report(at, "%q cannot be suppressed", name)
 		case closest != "":
 			p.report(at, "unknown rule %q; did you mean %q?", name, closest)
@@ -383,7 +453,7 @@ func (p *suppressionParser) scope(sup *Suppression, group *ast.CommentGroup, sta
 	lineStart := bytes.LastIndexByte(p.src[:start], '\n') + 1
 	sup.From, sup.To = p.line(start), p.line(end)
 
-	if len(bytes.Trim(p.src[lineStart:start], " \t\r\ufeff")) > 0 || !p.endsLine(end) {
+	if len(bytes.Trim(p.src[lineStart:start], blanks+"\ufeff")) > 0 || !p.endsLine(end) {
 		sup.Scope = ScopeLine
 		return
 	}
@@ -542,6 +612,8 @@ type directive struct {
 	offset int    // of the marker in the comment
 	suffix string // such as -file, with whatever else is joined to the marker
 	rules  []string
+	hasDay bool   // whether it has the word until
+	day    string // what comes after it, right or wrong
 	reason string
 }
 
@@ -586,20 +658,27 @@ func parseDirective(text string) (directive, bool) {
 		rest = strings.TrimSuffix(rest, "*/")
 	}
 
-	for {
+	for more := true; more; {
 		var name string
 
-		name, rest = cutName(strings.TrimLeft(rest, " \t"))
+		name, rest = cutName(strings.TrimLeft(rest, blanks))
+		rest = strings.TrimLeft(rest, blanks)
+
+		if name == untilWord {
+			d.hasDay = true
+			d.day, rest = cutDay(rest)
+
+			break
+		}
+
 		if name != "" {
 			d.rules = append(d.rules, name)
 		}
 
-		rest = strings.TrimLeft(rest, " \t")
-		if !strings.HasPrefix(rest, ",") {
-			break
+		if rest, more = strings.CutPrefix(rest, ","); !more {
+			word, _ := cutName(rest)
+			more = word == untilWord
 		}
-
-		rest = rest[1:]
 	}
 
 	if reason, ok := strings.CutPrefix(rest, ":"); ok {
@@ -628,6 +707,20 @@ func cutName(s string) (name, rest string) {
 	}
 
 	return s, ""
+}
+
+// cutDay splits s at the colon that comes after a day, or without one after its first word.
+func cutDay(s string) (day, rest string) {
+	end := strings.IndexByte(s, ':')
+	if end < 0 {
+		end = strings.IndexAny(s, blanks)
+	}
+
+	if end < 0 {
+		return s, ""
+	}
+
+	return strings.TrimRight(s[:end], blanks), s[end:]
 }
 
 func GetRuleName(id uint16) string {

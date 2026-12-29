@@ -109,7 +109,7 @@ func (l *Linter) settle(p *pkg) {
 			}
 		}
 
-		f.settle(found, true)
+		f.settle(found, l.today, true)
 		p.first.add(f.path, len(f.issues))
 	}
 }

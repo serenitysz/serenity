@@ -20,17 +20,14 @@ type FileSuppressions struct {
 }
 
 // Suppressions returns the suppressions in the files that Run would lint for the same targets, in
-// the order of its output. It does not run any rule, and only parses the files that have some.
+// the order of its output, and the error of FilesWith. It does not run any rule, and only parses the
+// files that have some.
 func (l *Linter) Suppressions(targets []string) ([]FileSuppressions, error) {
 	files, err := l.FilesWith(targets, rules.SuppressionMarker)
-	if err != nil {
-		return nil, err
-	}
-
 	found := make([]FileSuppressions, len(files))
 	parallel.For(l.Workers, len(files), func(i int) { found[i] = l.fileSuppressions(files[i]) })
 
-	return slices.DeleteFunc(found, func(file FileSuppressions) bool { return len(file.List) == 0 }), nil
+	return slices.DeleteFunc(found, func(file FileSuppressions) bool { return len(file.List) == 0 }), err
 }
 
 func (l *Linter) fileSuppressions(src Source) FileSuppressions {

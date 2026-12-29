@@ -17,7 +17,7 @@ const DocsURL = "https://serenity-website-amber.vercel.app/"
 // not come from lint rules share one section of the output guide.
 func RuleDocsURL(rule string) string {
 	switch rule {
-	case "unused-suppression", "invalid-suppression", "parse-error":
+	case "unused-suppression", "expired-suppression", "invalid-suppression", "parse-error":
 		return DocsURL + "docs/output#special"
 	}
 

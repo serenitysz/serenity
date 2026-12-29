@@ -515,5 +515,9 @@ const (
 	NoRestrictedCharactersID
 	UseStringPatternsID
 
+	// The other one about suppressions.
+
+	ExpiredSuppressionID
+
 	ruleIDLimit
 )

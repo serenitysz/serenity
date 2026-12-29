@@ -39,6 +39,8 @@ type Linter struct {
 	// had other code to lint.
 	off, sent  bool
 	goVersions goVersions
+	// today tells which suppressions are over.
+	today rules.Day
 	// changes are those that the run is about, nil when it is about all the code.
 	changes *changes.Set
 	// changed counts the files with changes that the last Run linted.
@@ -94,6 +96,7 @@ func New(cfg *rules.Config, opts Options) *Linter {
 		configs:     opts.Configs,
 		maxFileSize: opts.MaxFileSize,
 		changes:     opts.Changes,
+		today:       rules.Today(),
 	}
 
 	if l.Write {
@@ -104,7 +107,7 @@ func New(cfg *rules.Config, opts Options) *Linter {
 		l.folder, _ = os.Getwd()
 	}
 
-	l.origin = sync.OnceValue(func() cacheOrigin { return newCacheOrigin(l.goVersions.of) })
+	l.origin = sync.OnceValue(func() cacheOrigin { return newCacheOrigin(l.today, l.goVersions.of) })
 	l.main = l.projectOf(cfg)
 
 	return l
