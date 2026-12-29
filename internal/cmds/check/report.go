@@ -11,6 +11,7 @@ import (
 	"github.com/serenitysz/serenity/internal/changes"
 	"github.com/serenitysz/serenity/internal/linter"
 	"github.com/serenitysz/serenity/internal/readfile"
+	"github.com/serenitysz/serenity/internal/render"
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/version"
 )
@@ -183,6 +184,8 @@ type relPaths struct {
 	raw  string
 	rel  string
 	set  bool
+	// visible is set for a terminal, which gets no control characters and one line.
+	visible bool
 }
 
 func (c *relPaths) of(path string) string {
@@ -191,6 +194,9 @@ func (c *relPaths) of(path string) string {
 	}
 
 	c.raw, c.rel, c.set = path, relPath(c.base, path), true
+	if c.visible {
+		c.rel = strings.ReplaceAll(render.Visible(c.rel), "\n", "␊")
+	}
 
 	return c.rel
 }

@@ -41,7 +41,7 @@ type issueRenderer struct {
 }
 
 func newIssueRenderer(src *sourceFiles, cwd string, noColor bool) issueRenderer {
-	return issueRenderer{sources: src, paths: relPaths{base: cwd}, color: !render.NoColor(noColor)}
+	return issueRenderer{sources: src, paths: relPaths{base: cwd, visible: true}, color: !render.NoColor(noColor)}
 }
 
 // prettyFormat is the format for people. noColor: the output is a file.
@@ -363,59 +363,55 @@ func cropWindow(target cutPiece, startColumn, highlightWidth int) frameWindowSta
 	}
 }
 
-// plainEnd returns the index of the first tab or non-ASCII byte of s at or after i, or
-// len(s). Those are the only bytes whose display width is not one column; it skips 8 bytes
-// per step (SWAR).
+// plainEnd returns the index of the first byte of s at or after i that is not printable ASCII, or len(s). Any other
+// can have more columns than bytes, or fewer; it skips 8 bytes per step (SWAR).
 func plainEnd(s string, i int) int {
-	const tabs = swarLo * '\t'
-
 	for ; i+swarWidth <= len(s); i += swarWidth {
 		x := *(*uint64)(unsafe.Pointer(unsafe.StringData(s[i:])))
-		t := x ^ tabs
 
-		if (x|((t-swarLo)&^t))&swarHi != 0 {
+		// A byte below a space borrows, and DEL carries: both get the high bit, which no printable ASCII has.
+		if (x|(x-swarLo*' ')|(x+swarLo))&swarHi != 0 {
 			break
 		}
 	}
 
-	for i < len(s) && s[i] != '\t' && s[i] < utf8.RuneSelf {
+	for i < len(s) && isPlain(s[i]) {
 		i++
 	}
 
 	return i
 }
 
-// expandedWidth is the number of display columns of raw once tabs are expanded. An invalid
-// UTF-8 byte counts as one column, as it prints as U+FFFD.
-func expandedWidth(raw string) int {
-	width := 0
+func isPlain(c byte) bool { return c >= ' ' && c <= '~' }
 
+// nextPiece returns where the piece of s that starts at i ends, and how many display columns it takes after col of
+// them: a tab, a run of printable ASCII or another character.
+func nextPiece(s string, i, col int) (end, width int) {
+	if s[i] == '\t' {
+		return i + 1, tabWidth - col%tabWidth
+	}
+
+	if end = plainEnd(s, i); end > i {
+		return end, end - i
+	}
+
+	r, size := utf8.DecodeRuneInString(s[i:])
+
+	return i + size, render.Width(r)
+}
+
+// expandedWidth is the number of display columns of raw once tabs are expanded.
+func expandedWidth(raw string) (width int) {
 	for i := 0; i < len(raw); {
-		j := plainEnd(raw, i)
-		width += j - i
-		i = j
-
-		if i >= len(raw) {
-			break
-		}
-
-		if raw[i] == '\t' {
-			width += tabWidth - width%tabWidth
-			i++
-
-			continue
-		}
-
-		_, size := utf8.DecodeRuneInString(raw[i:])
-		width++
-		i += size
+		end, columns := nextPiece(raw, i, width)
+		i, width = end, width+columns
 	}
 
 	return width
 }
 
 // appendCroppedLine appends display columns window.startColumn..window.endColumn of raw with
-// tabs expanded and an ellipsis where text is left out. Invalid UTF-8 prints as U+FFFD.
+// tabs expanded and an ellipsis where text is left out.
 func appendCroppedLine(buf []byte, piece cutPiece, window frameWindowState) []byte {
 	raw, cutLeft, cutRight := piece.text, piece.left, piece.right
 	width := expandedWidth(raw)
@@ -452,88 +448,40 @@ func appendCroppedLine(buf []byte, piece cutPiece, window frameWindowState) []by
 	return buf
 }
 
-// appendExpanded appends display columns from..to (1-based, inclusive) of raw, expanding tabs.
+// appendExpanded appends display columns from..to (1-based, inclusive) of raw, with a picture for each control
+// character. A tab is blank, and so is half of a wide character.
 func appendExpanded(buf []byte, raw string, from, to int) []byte {
-	col := 0 // display columns before the current byte
+	for i, col := 0, 0; i < len(raw) && col <= to; {
+		end, width := nextPiece(raw, i, col)
 
-	for i := 0; i < len(raw) && col < to; {
-		c := raw[i]
+		// What has no width goes on the column before it, so that is where it shows.
+		first := max(from, col+min(width, 1))
+		shown := min(col+width, to) - first + 1
 
 		switch {
-		case c == '\t':
-			n := tabWidth - col%tabWidth
-			lo, hi := max(col+1, from), min(col+n, to)
-			buf = appendSpaces(buf, hi-lo+1)
-			col += n
-			i++
-		case c < utf8.RuneSelf:
-			// Copy the whole run of plain ASCII bytes in the window at once.
-			j := plainEnd(raw, i)
-
-			lo := max(i, i+from-1-col)
-			hi := min(j, i+to-col)
-			if hi > lo {
-				buf = append(buf, raw[lo:hi]...)
+		case isPlain(raw[i]):
+			if shown > 0 {
+				buf = append(buf, raw[i+first-col-1:][:shown]...)
 			}
-
-			col += j - i
-			i = j
+		case raw[i] == '\t' || shown < max(width, 1):
+			buf = appendSpaces(buf, shown)
 		default:
-			r, size := utf8.DecodeRuneInString(raw[i:])
-			col++
-
-			if col >= from {
-				if r == utf8.RuneError && size == 1 {
-					buf = append(buf, "\uFFFD"...)
-				} else {
-					buf = append(buf, raw[i:i+size]...)
-				}
-			}
-
-			i += size
+			r, _ := utf8.DecodeRuneInString(raw[i:])
+			buf = utf8.AppendRune(buf, render.Picture(r))
 		}
+
+		i, col = end, col+width
 	}
 
 	return buf
 }
 
-// displayColumn converts a 1-based byte column to a 1-based display column, expanding tabs.
-func displayColumn(rawLine string, rawColumn int) int {
-	if rawColumn <= 1 {
-		return 1
-	}
+// displayColumn converts a 1-based byte column to a 1-based display column. Those past the end of the line keep their
+// distance from it.
+func displayColumn(line string, column int) int {
+	before := max(column-1, 0)
 
-	display := 1
-	offset := 0
-	limit := min(len(rawLine), rawColumn-1)
-
-	for offset < limit {
-		j := min(plainEnd(rawLine, offset), limit)
-		display += j - offset
-		offset = j
-
-		if offset >= limit {
-			break
-		}
-
-		if rawLine[offset] == '\t' {
-			display += tabWidth - ((display - 1) % tabWidth)
-			offset++
-
-			continue
-		}
-
-		_, size := utf8.DecodeRuneInString(rawLine[offset:])
-		display++
-		offset += size
-	}
-
-	// Columns past the end of the line keep their distance from it.
-	if rest := rawColumn - 1 - offset; rest > 0 {
-		display += rest
-	}
-
-	return display
+	return 1 + expandedWidth(line[:min(before, len(line))]) + max(before-len(line), 0)
 }
 
 func clamp(value, low, high int) int {

@@ -18,7 +18,7 @@ stdout '"uri":"\./a:b\.go"'
 !1 formats
 -- concise.txt --
 a b/it's "100%", a|b: `c` #1 [x](y) <b>é😀.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
-a b/one two.go:3:1: warn max-params: function "G" has 6 parameters; limit is 5
+a b/one␊two.go:3:1: warn max-params: function "G" has 6 parameters; limit is 5
 a:b.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
 -- github.txt --
 ::warning file=a b/it's "100%25"%2C a|b%3A `c` #1 [x](y) <b>é😀.go,line=3,col=1,title=serenity%3A max-params::function "F" has 6 parameters; limit is 5

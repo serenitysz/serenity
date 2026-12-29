@@ -2,50 +2,51 @@ package check
 
 import (
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
-	"unicode/utf8"
+
+	"github.com/serenitysz/serenity/internal/render"
 )
 
-// The rune-slice frame code the byte-appending renderer replaced. The tests below check that
-// both draw the same frame. The only intended differences: invalid UTF-8 always prints as
-// U+FFFD, and a line that ends before the window has the width of the frame at most, where the old
-// code passed it through as it was.
+// The frame code in the simplest way: a list of the columns of a line. The tests below check that the renderer, which
+// appends bytes, draws the same.
 
-func refExpandTabs(rawLine string) string {
-	if strings.IndexByte(rawLine, '\t') < 0 {
-		return rawLine
-	}
-
-	var b strings.Builder
-	column := 1
-
-	for len(rawLine) > 0 {
-		r, size := utf8.DecodeRuneInString(rawLine)
-		rawLine = rawLine[size:]
-
-		if r == '\t' {
-			n := tabWidth - ((column - 1) % tabWidth)
-			b.WriteString(strings.Repeat(" ", n))
-			column += n
-
-			continue
-		}
-
-		b.WriteRune(r)
-		column++
-	}
-
-	return b.String()
+// refColumn is one column of a terminal: a character, or the first or the second half of one that takes two. A mark
+// is in the column before it.
+type refColumn struct {
+	text string
+	half int
 }
 
-func refCropExpandedLine(line string, window frameWindowState, cutLeft, cutRight bool) string {
-	runes := []rune(line)
-	if len(runes) == 0 {
+func refColumns(line string) (columns []refColumn) {
+	for _, r := range line {
+		text, last := string(render.Picture(r)), len(columns)-1
+
+		switch width := render.Width(r); {
+		case r == '\t':
+			for blank := true; blank; blank = len(columns)%tabWidth != 0 {
+				columns = append(columns, refColumn{" ", 0})
+			}
+		case width == 1:
+			columns = append(columns, refColumn{text, 0})
+		case width == 2:
+			columns = append(columns, refColumn{text, 1}, refColumn{"", 2})
+		case last >= 0:
+			columns[last].text += text
+		}
+	}
+
+	return columns
+}
+
+func refCroppedLine(line string, window frameWindowState, cutLeft, cutRight bool) string {
+	columns := refColumns(line)
+	if len(columns) == 0 {
 		return ""
 	}
 
-	if len(runes) < window.startColumn {
+	if len(columns) < window.startColumn {
 		if cutLeft {
 			return ellipsis
 		}
@@ -53,11 +54,8 @@ func refCropExpandedLine(line string, window frameWindowState, cutLeft, cutRight
 		window.startColumn, window.endColumn = 1, frameMaxWidth
 	}
 
-	start := clamp(window.startColumn, 1, len(runes)+1)
-	end := clamp(window.endColumn, 0, len(runes))
-	if end < start {
-		end = start - 1
-	}
+	start := clamp(window.startColumn, 1, len(columns)+1)
+	end := max(start-1, clamp(window.endColumn, 0, len(columns)))
 
 	var b strings.Builder
 
@@ -65,44 +63,30 @@ func refCropExpandedLine(line string, window frameWindowState, cutLeft, cutRight
 		b.WriteString(ellipsis)
 	}
 
-	if end >= start {
-		b.WriteString(string(runes[start-1 : end]))
+	shown := slices.Clone(columns[start-1 : end])
+	if len(shown) > 0 && shown[0].half == 2 {
+		shown[0].text = " " + shown[0].text
 	}
 
-	if end < len(runes) || cutRight {
+	if last := len(shown) - 1; last >= 0 && shown[last].half == 1 {
+		shown[last].text = " "
+	}
+
+	for _, column := range shown {
+		b.WriteString(column.text)
+	}
+
+	if end < len(columns) || cutRight {
 		b.WriteString(ellipsis)
 	}
 
 	return b.String()
 }
 
-func refDisplayColumn(rawLine string, rawColumn int) int {
-	if rawColumn <= 1 {
-		return 1
-	}
-
-	display, offset := 1, 0
-
-	for offset < len(rawLine) && offset < rawColumn-1 {
-		r, size := utf8.DecodeRuneInString(rawLine[offset:])
-		offset += size
-
-		if r == '\t' {
-			display += tabWidth - ((display - 1) % tabWidth)
-			continue
-		}
-
-		display++
-	}
-
-	if rest := rawColumn - 1 - offset; rest > 0 {
-		display += rest
-	}
-
-	return display
+var linePieces = []string{
+	"a", "x := 1", "\t", "\t\t", " ", "ç", "😀", "\xff", "\xe2\x82", "界", "//", strings.Repeat("z", 40),
+	"\x1b[31m", "\r", "\x7f", "\x00", "\u009b2J", "\u202e", "\u0301", "\u200d", "я", "~!", "日本語",
 }
-
-var linePieces = []string{"a", "x := 1", "\t", "\t\t", " ", "ç", "😀", "\xff", "\xe2\x82", "界", "//", strings.Repeat("z", 40)}
 
 func randomLine(rng *rand.Rand) string {
 	var b strings.Builder
@@ -121,30 +105,57 @@ func TestFrameHelpersMatchReference(t *testing.T) {
 
 	for range 20000 {
 		line := randomLine(rng)
-		col := rng.IntN(len(line)+20) - 2
+		width := len(refColumns(line))
 
-		if got, want := displayColumn(line, col), refDisplayColumn(line, col); got != want {
-			t.Fatalf("displayColumn(%q, %d) = %d, want %d", line, col, got, want)
+		if got := expandedWidth(line); got != width {
+			t.Fatalf("expandedWidth(%q) = %d, want %d", line, got, width)
 		}
 
-		expanded := refExpandTabs(line)
-		if got, want := expandedWidth(line), utf8.RuneCountInString(expanded); got != want {
-			t.Fatalf("expandedWidth(%q) = %d, want %d", line, got, want)
+		// Columns past the end of the line keep their distance from it.
+		column, want := rng.IntN(len(line)+20)-2, 1
+		if column > len(line) {
+			want = width + column - len(line)
+		} else if column > 1 {
+			want = 1 + len(refColumns(line[:column-1]))
+		}
+
+		if got := displayColumn(line, column); got != want {
+			t.Fatalf("displayColumn(%q, %d) = %d, want %d", line, column, got, want)
 		}
 
 		window := frameWindowState{startColumn: rng.IntN(120), endColumn: rng.IntN(200)}
 		cutLeft, cutRight := rng.IntN(2) == 0, rng.IntN(2) == 0
 
 		got := string(appendCroppedLine(nil, cutPiece{text: line, left: cutLeft, right: cutRight}, window))
-		want := perByteValid(refCropExpandedLine(expanded, window, cutLeft, cutRight))
-
-		if got != want {
+		if want := refCroppedLine(line, window, cutLeft, cutRight); got != want {
 			t.Fatalf("appendCroppedLine(%q, %+v, %v, %v)\n got  %q\n want %q", line, window, cutLeft, cutRight, got, want)
+		}
+
+		if strings.ContainsFunc(got, func(r rune) bool { return r != render.Picture(r) }) {
+			t.Fatalf("the frame of %q has a control character: %q", line, got)
 		}
 	}
 }
 
-// perByteValid replaces every invalid UTF-8 byte with U+FFFD, as a []rune conversion does.
-func perByteValid(s string) string {
-	return string([]rune(s))
+// Every byte that is not printable ASCII ends a run of plain text, wherever it is in the eight that are read at once.
+func TestPlainEnd(t *testing.T) {
+	t.Parallel()
+
+	for c := range 256 {
+		for at := range 20 {
+			line := []byte(strings.Repeat(" ~", 12))
+			line[at] = byte(c)
+
+			want := len(line)
+			if c < ' ' || c > '~' {
+				want = at
+			}
+
+			for from := range at + 1 {
+				if got := plainEnd(string(line), from); got != want {
+					t.Fatalf("plainEnd(%q, %d) = %d, want %d", line, from, got, want)
+				}
+			}
+		}
+	}
 }

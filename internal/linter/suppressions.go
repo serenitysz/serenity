@@ -115,7 +115,7 @@ func readWith(texts [][]byte, job *packageJob, path string) []byte {
 
 	src, err := readfile.File(path)
 	if err != nil {
-		render.Warnf("%s  %s", path, exception.Message(err))
+		render.Warnf("%s", exception.Message(err))
 		return nil
 	}
 
