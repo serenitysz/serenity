@@ -1,7 +1,10 @@
 package config
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/version"
@@ -66,6 +69,55 @@ func TestReadLines(t *testing.T) {
 	} {
 		if got := lines[key]; got.Line != want || want > 0 && got.File != path {
 			t.Errorf("%s: got %+v, want line %d", key, got, want)
+		}
+	}
+}
+
+// A walk knows the names in a folder, and finds the same config, or the same error, as a look for each name.
+func TestAmongIsInDir(t *testing.T) {
+	t.Parallel()
+
+	names := []string{
+		"serenity.json", "serenity.jsonc", "serenity.yaml", "serenity.toml", "serenity.txt", "Serenity.json", "a.json",
+	}
+
+	for _, kind := range []string{"files", "folders", "links", "links to nothing"} {
+		for set := range 1 << len(names) {
+			dir, elsewhere := t.TempDir(), filepath.Join(t.TempDir(), "file")
+			writeConfig(t, elsewhere, "{}")
+
+			for i, name := range names {
+				path, err := filepath.Join(dir, name), error(nil)
+
+				switch {
+				case set&(1<<i) == 0:
+				case kind == "files":
+					writeConfig(t, path, "{}")
+				case kind == "folders":
+					err = os.MkdirAll(path, 0o755) // where Serenity.json is serenity.json too
+				case kind == "links":
+					err = os.Symlink(elsewhere, path)
+				default:
+					err = os.Symlink(elsewhere+"s", path)
+				}
+
+				if err != nil && !os.IsExist(err) {
+					t.Skip(err) // Windows does not let everyone make links
+				}
+			}
+
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			entries = slices.DeleteFunc(entries, func(entry os.DirEntry) bool { return !MayBeNamed(entry.Name()) })
+			got, gotErr := Among(dir, entries)
+			want, wantErr := InDir(dir)
+
+			if got != want || fmt.Sprint(gotErr) != fmt.Sprint(wantErr) {
+				t.Errorf("%s %v: got %q, %v, want %q, %v", kind, entries, got, gotErr, want, wantErr)
+			}
 		}
 	}
 }

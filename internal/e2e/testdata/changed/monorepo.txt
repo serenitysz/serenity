@@ -1,0 +1,44 @@
+# A run about changes goes by the config of each folder, as the disk has it: it does not have to be staged too.
+
+git init -q -b main
+git add -A
+git commit -q -m before
+cp new.txt api/a.go
+cp new.txt a.go
+cp own.json api/serenity.json
+
+!1 serenity check -f concise --since HEAD
+cmp stdout want.txt
+
+git add a.go api/a.go
+!1 serenity check -f concise --staged
+cmp stdout want.txt
+!1 serenity check -f concise --staged api/a.go
+stdout '\Aapi/a\.go:5:1: .*\n\z'
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "max-params": 1 } } }
+-- own.json --
+{ "linter": { "preset": "none", "rules": { "max-params": 2 } } }
+-- go.mod --
+module example.com/a
+-- api/go.mod --
+module example.com/a/api
+-- a.go --
+package a
+-- api/a.go --
+package a
+-- same/serenity.jsonc --
+{ "an error": "that nobody asks about" }
+-- same/a.go --
+package same
+-- new.txt --
+package a
+
+func Two(a, b int) {}
+
+func Three(a, b, c int) {}
+-- want.txt --
+a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
+a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 1
+api/a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 2

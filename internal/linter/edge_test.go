@@ -179,8 +179,8 @@ func filterByID(issues []rules.Issue, id uint16) []rules.Issue {
 	return out
 }
 
-// A directory is walked as the go command walks ./...: it leaves out vendor, testdata, names
-// starting with "." or "_", and nested modules, which are separate projects.
+// A directory is walked as the go command walks ./...: it leaves out vendor, testdata and names
+// starting with "." or "_". But it has the modules inside too.
 func TestProcessPath_WalksLikeGoPackagePatterns(t *testing.T) {
 	const source = "package sample\n\nfunc F() int { return 42 }\n"
 
@@ -213,14 +213,14 @@ func TestProcessPath_WalksLikeGoPackagePatterns(t *testing.T) {
 		}
 
 		slices.Sort(got)
-		if strings.Join(got, " ") != "ok.go sub/ok.go" {
-			t.Fatalf("caching=%v: linted %v, want only ok.go and sub/ok.go", caching, got)
+		if strings.Join(got, " ") != "nested/a.go ok.go sub/ok.go" {
+			t.Fatalf("caching=%v: linted %v, want only nested/a.go, ok.go and sub/ok.go", caching, got)
 		}
 
 		// A directory named on the command line is linted even when the walk would skip it.
-		issues, err = New(magicNumbersConfig(caching), Options{}).ProcessPath(filepath.Join(dir, "nested"))
+		issues, err = New(magicNumbersConfig(caching), Options{}).ProcessPath(filepath.Join(dir, "testdata"))
 		if err != nil || len(issues) != 1 {
-			t.Fatalf("caching=%v: linting nested directly: %v, %+v", caching, err, issues)
+			t.Fatalf("caching=%v: linting testdata directly: %v, %+v", caching, err, issues)
 		}
 	}
 }

@@ -117,7 +117,7 @@ func ruleFixtures(tb testing.TB, path, src string) []*ruleFixture {
 
 	fset := token.NewFileSet()
 
-	file, err := l.parseFile(fset, path, []byte(src), l.active().comments)
+	file, err := l.parseFile(fset, path, []byte(src), l.main.active().comments)
 	if err != nil {
 		tb.Fatalf("the source does not parse: %v", err)
 	}
@@ -130,7 +130,7 @@ func ruleFixtures(tb testing.TB, path, src string) []*ruleFixture {
 
 	byRule := map[uint16]*ruleFixture{}
 
-	for field, value := range reflect.ValueOf(l.active()).Elem().Fields() {
+	for field, value := range reflect.ValueOf(l.main.active()).Elem().Fields() {
 		if !field.IsExported() {
 			continue
 		}

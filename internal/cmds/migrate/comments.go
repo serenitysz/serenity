@@ -3,11 +3,13 @@ package migrate
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/serenitysz/serenity/internal/config"
 	"github.com/serenitysz/serenity/internal/exception"
 	"github.com/serenitysz/serenity/internal/linter"
 	"github.com/serenitysz/serenity/internal/parallel"
@@ -109,10 +111,10 @@ func namesOf(cfg *rules.LinterConfig, matches []match, linterName string) names 
 	return n
 }
 
-// replaceComments looks for the comments that hide issues from another linter in the files that a run
-// with cfg checks. With write, those that hide what Serenity finds too become comments of Serenity.
-func replaceComments(cfg *rules.Config, matches []match, linterName string, write bool) (*comments, error) {
-	out := &comments{Written: write, Left: []left{}}
+// replaceComments looks for the comments that hide issues from the other linter in the files that cfg, the config
+// here, is for. When it writes, those that hide what Serenity finds too become comments of Serenity.
+func (r *report) replaceComments(cfg *rules.Config) (*comments, error) {
+	out := &comments{Written: r.opts.Comments && !r.opts.DryRun, Left: []left{}}
 	if cfg.Linter.Off {
 		return out, nil
 	}
@@ -123,9 +125,9 @@ func replaceComments(cfg *rules.Config, matches []match, linterName string, writ
 	}
 
 	cfg.Cache.Off = true // few files are checked, and then they change
-	l := linter.New(cfg, linter.Options{MaxFileSize: cfg.Files.MaxSize})
+	l := linter.New(cfg, linter.Options{})
 
-	files, err := l.FilesWith([]string{dir}, "nolint", "revive:")
+	files, err := r.filesWithComments(l, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +141,7 @@ func replaceComments(cfg *rules.Config, matches []match, linterName string, writ
 		sources       = make([]*source, len(files))
 		errs          = make([]error, len(files))
 		longest, wide = lineLimit(&cfg.Linter)
-		n             = namesOf(&cfg.Linter, matches, linterName)
+		n             = namesOf(&cfg.Linter, r.matches(), r.Linter)
 	)
 
 	parallel.For(runtime.GOMAXPROCS(0), len(files), func(i int) {
@@ -147,7 +149,7 @@ func replaceComments(cfg *rules.Config, matches []match, linterName string, writ
 		s.find(n)
 		s.replace()
 
-		if sources[i] = s; write && s.changed > 0 {
+		if sources[i] = s; out.Written && s.changed > 0 {
 			errs[i] = s.write(l, files[i].Path)
 		}
 	})
@@ -159,7 +161,7 @@ func replaceComments(cfg *rules.Config, matches []match, linterName string, writ
 		for _, c := range s.comments {
 			if found, is := c.left(n); is {
 				line, text := c.line, c.text
-				if write {
+				if out.Written {
 					line, text = s.lineAfter(c), c.rest()
 				}
 
@@ -169,6 +171,31 @@ func replaceComments(cfg *rules.Config, matches []match, linterName string, writ
 	}
 
 	return out, errors.Join(errs...)
+}
+
+// filesWithComments returns the files below dir that can have comments of the other linter. Those in a folder with a
+// config of its own, or below one, are not for the one here.
+func (r *report) filesWithComments(l *linter.Linter, dir string) (linter.Sources, error) {
+	root, err := filepath.Abs(r.root)
+	if err != nil {
+		return nil, exception.InternalError("could not resolve %q: %w", r.root, err)
+	}
+
+	files, err := l.FilesWith([]string{dir}, "nolint", "revive:")
+
+	var (
+		last  string // the folder of the file before
+		isOwn bool
+	)
+
+	return slices.DeleteFunc(files, func(file linter.Source) bool {
+		if folder := filepath.Dir(file.Path); folder != last {
+			closest, _ := config.Scan(folder) // the path of one that is wrong comes too
+			last, isOwn = folder, len(filepath.Dir(closest)) > len(root)
+		}
+
+		return isOwn
+	}), err
 }
 
 // issuesOf returns the issues in some files, by their paths.

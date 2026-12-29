@@ -184,8 +184,12 @@ func TestChanges_OnlyNewIssues(t *testing.T) {
 			[]string{"a.go:4 no-magic-numbers"},
 		},
 		"a folder that is left out": {
-			map[string]string{"vendor/a.go": "package p\n", "in/go.mod": "module in\n", "in/a.go": "package p\n"},
-			map[string]string{"vendor/a.go": magic, "in/a.go": magic, "testdata/a.go": magic}, nil,
+			map[string]string{"vendor/a.go": "package p\n"},
+			map[string]string{"vendor/a.go": magic, "testdata/a.go": magic}, nil,
+		},
+		"another module": {
+			map[string]string{"in/go.mod": "module in\n", "in/a.go": "package p\n"}, map[string]string{"in/a.go": magic},
+			[]string{"in/a.go:4 no-magic-numbers"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

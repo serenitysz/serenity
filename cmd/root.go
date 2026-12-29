@@ -59,6 +59,6 @@ func init() {
 	rootCmd.PersistentFlags().Bool("no-color", false, "Remove color from the output")
 	rootCmd.PersistentFlags().Bool("verbose", false, "Print long lists of migrate in full")
 	rootCmd.PersistentFlags().StringP("config", "c", "",
-		"Config `file` (default the closest serenity.json from this folder up)")
+		"Config `file` for all the code (default the closest one to each file)")
 	rootCmd.Flags().BoolP("version", "v", false, "Print the version")
 }

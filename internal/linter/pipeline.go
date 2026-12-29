@@ -23,7 +23,7 @@ type cachedPackage struct {
 // none is to be fixed. files are those of the job that the run does not leave out.
 func (l *Linter) openPackage(job *packageJob, files []string, first *firstIssues, cached *cachedPackage) *pkg {
 	inputs, others, known := l.lookUp(job, files, cached)
-	fixes := known && l.mutating && slices.ContainsFunc(cached.issues, l.fixes)
+	fixes := known && l.Write && slices.ContainsFunc(cached.issues, l.fixes)
 
 	if known && !fixes && (l.changes == nil || len(cached.issues) == 0) {
 		first.addAll(cached.issues)
@@ -73,7 +73,7 @@ func (l *Linter) lookUp(
 	staged := func(path string) bool { return l.changes.Text(path) != nil }
 
 	// The cache is about the files on the disk.
-	if !l.Cache.enabledForRun() || l.changes != nil && slices.ContainsFunc(files, staged) {
+	if job.cache == nil || l.changes != nil && slices.ContainsFunc(files, staged) {
 		return nil, nil, false
 	}
 
@@ -83,7 +83,7 @@ func (l *Linter) lookUp(
 	}
 
 	cached.inputs = inputs
-	cached.issues, others, known = l.Cache.load(job.path, job.entries, inputs, cached.issues[:0])
+	cached.issues, others, known = job.cache.load(job.path, job.entries, inputs, cached.issues[:0])
 
 	// The issues can depend on files next to these, and what is staged can have other ones than the disk.
 	return inputs, others, known && (others == nil || l.changes == nil || !l.changes.Staged)
@@ -107,7 +107,7 @@ func (l *Linter) closePackage(p *pkg) error {
 	l.settle(p)
 	l.markOld(p)
 
-	if l.mutating {
+	if l.Write {
 		if err := l.applyFixes(p); err != nil {
 			return err // @serenity-ignore no-unwrapped-errors: they are CLI errors already
 		}
@@ -121,7 +121,7 @@ func (l *Linter) closePackage(p *pkg) error {
 			p.inputs[i].Suppressed, p.inputs[i].Depends = f.suppressed, f.depends
 		}
 
-		l.Cache.save(p.job.path, sources{p.inputs, p.others, int(p.goMinor.Load())}, perFile)
+		p.job.cache.save(p.job.path, sources{p.inputs, p.others, int(p.goMinor.Load())}, perFile)
 	}
 
 	return nil
@@ -190,12 +190,12 @@ func (in *packageInput) refresh(src []byte) error {
 	return nil
 }
 
-// parseFile parses one file from its source, with its comments only when they matter: when a rule
+// parseFile parses one file from its source, with its comments only when they matter: when something
 // needs them, or for a suppression, as a substring search is far cheaper than building every comment
-// group. A generated file that is linted keeps them, as they tell lintTree not to offer fixes.
+// group.
 func (l *Linter) parseFile(fset *token.FileSet, path string, src []byte, comments bool) (*ast.File, error) {
 	mode := l.ParseMode
-	if !comments && !bytes.Contains(src, suppressionMarker) && !(l.lintGenerated && isGenerated(src)) {
+	if !comments && !bytes.Contains(src, suppressionMarker) {
 		mode &^= parser.ParseComments
 	}
 

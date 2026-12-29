@@ -37,8 +37,8 @@ Serenity 1.2.3
   update        Install the latest version, or another one
 
   Flags
-  --config, -c <file>  Config file (default the closest
-                       serenity.json from this folder up)
+  --config, -c <file>  Config file for all the code (default
+                       the closest one to each file)
   --no-color           Remove color from the output
   --verbose            Print long lists of migrate in full
   --version, -v        Print the version
@@ -49,7 +49,9 @@ Serenity check
 
   Find the issues in Go files, and fix them with --write.
   Without a path, it checks this folder and all that is
-  below it.
+  below it, other modules too. The rules for a file are
+  those of the closest config to it, in its folder or in one
+  above.
 
   The exit code is 1 when there are issues at or above
   --fail-on, 2 after an error in the command or in the
@@ -105,9 +107,9 @@ Serenity check
                            one for each CPU)
 
   Global flags
-  --config, -c <file>      Config file (default the closest
-                           serenity.json from this folder
-                           up)
+  --config, -c <file>      Config file for all the code
+                           (default the closest one to each
+                           file)
   --no-color               Remove color from the output
   --verbose                Print long lists of migrate in
                            full

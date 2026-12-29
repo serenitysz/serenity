@@ -2,7 +2,6 @@ package exception
 
 import (
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 )
@@ -23,39 +22,72 @@ func (p Problem) String() string {
 	return p.Path + ":" + strconv.Itoa(p.Line) + ":" + strconv.Itoa(p.Column) + ": " + p.Message
 }
 
-// problemsError is a config file with problems, all of them.
-type problemsError struct{ problems []Problem }
+// problemsError has the problems of a config file, or of several, all of them. title says what they are, and is ""
+// for one that speaks for itself.
+type problemsError struct {
+	title    string
+	problems []Problem
+}
 
 func (e problemsError) Unwrap() error { return ErrConfig }
 
 func (e problemsError) Error() string {
-	if len(e.problems) == 1 {
+	if e.title == "" {
 		return e.problems[0].String()
 	}
 
-	var b strings.Builder
-
-	fmt.Fprintf(&b, "%d problems in the config file", len(e.problems))
-
-	if e.problems[0].Path != e.problems[len(e.problems)-1].Path { // it extends another one
-		b.WriteByte('s')
-	}
-
+	lines := []string{e.title}
 	for _, p := range e.problems {
-		b.WriteString("\n  ")
-		b.WriteString(p.String())
+		lines = append(lines, p.String())
 	}
 
-	return b.String()
+	return strings.Join(lines, "\n  ")
 }
 
 // ConfigProblems returns the error of a config file with these problems, or nil without any.
 func ConfigProblems(problems []Problem) error {
+	switch len(problems) {
+	case 0:
+		return nil
+	case 1:
+		return problemsError{"", problems}
+	}
+
+	title := strconv.Itoa(len(problems)) + " problems in the config file"
+	if problems[0].Path != problems[len(problems)-1].Path { // it extends another one
+		title += "s"
+	}
+
+	return problemsError{title, problems}
+}
+
+// Unchecked returns the error of a run that checked nothing in these folders, because of the problems of their
+// configs, or nil without any.
+func Unchecked(folders []string, problems []Problem) error {
 	if len(problems) == 0 {
 		return nil
 	}
 
-	return problemsError{problems}
+	const named = 3 // of the folders, and the others are counted
+
+	if more := len(folders) - named; more > 1 {
+		folders = append(folders[:named:named], strconv.Itoa(more)+" more folders")
+	}
+
+	last := len(folders) - 1
+	title, configs := folders[last]+" was not checked: ", "its config"
+
+	if last > 0 {
+		title = strings.Join(folders[:last], ", ") + " and " + folders[last] + " were not checked: "
+		configs = "their configs"
+	}
+
+	count := "a problem"
+	if len(problems) > 1 {
+		count = strconv.Itoa(len(problems)) + " problems"
+	}
+
+	return problemsError{title + count + " in " + configs, problems}
 }
 
 // Problems returns the problems of an error that ConfigProblems made, or nil.

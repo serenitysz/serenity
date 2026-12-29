@@ -224,7 +224,7 @@ func (m *module) run(dir, target string, opts Options, cached bool) string {
 
 	if cached {
 		// A file is old enough here when its clock has ticked since, as the test cannot wait for seconds.
-		l.Cache.settledBefore = time.Now().Add(-20 * time.Millisecond).UnixNano()
+		l.main.cache.settledBefore = time.Now().Add(-20 * time.Millisecond).UnixNano()
 	}
 
 	issues, err := l.ProcessPath(filepath.Join(dir, target))

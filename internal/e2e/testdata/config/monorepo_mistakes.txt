@@ -1,0 +1,135 @@
+# Nothing in a folder is checked when something is wrong with its config. The rest is, and the error comes last.
+
+!2 serenity check -f concise
+cmp stdout rest.txt
+cmp stderr error.txt
+
+!2 serenity check -f json
+cmp stdout report.json
+stderr '^config error: '
+
+!2 serenity check -f sarif
+stdout '"results":\[\n\{"ruleId":"max-params"(?s:.*)"executionSuccessful":false,"toolExecutionNotifications":\[\{"level":"error","message":\{"text":"both, shared/a and shared/b were not checked: 3 problems'
+stderr '^config error: '
+
+!2 serenity check -f markdown
+cmp stdout page.md
+stderr '^config error: '
+
+!2 serenity check
+cmp stderr pretty.txt
+
+# The other commands say it too.
+!2 serenity suppressions
+cmp stderr error.txt
+!2 serenity config shared/a/a.go
+stderr '^config error: shared/a was not checked: a problem in its config\n  shared/base\.json:1:15: '
+
+# It does not matter to what is checked without it.
+!1 serenity check -f concise a.go last
+cmp stdout rest.txt
+!1 serenity check -f concise -c serenity.json
+stdout '^shared/b/b\.go'
+
+# A run that stops at its limit before it gets there did not look.
+!1 serenity check -f concise --max-issues 1 a.go shared
+stdout '\Aa\.go:3:1: .*\n\z'
+stderr '\Awarn  stopped at the limit of 1, see all with --max-issues 0\n\z'
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "max-params": 1 } } }
+-- a.go --
+package a
+
+func F(a, b int) {}
+-- both/serenity.json --
+{}
+-- both/serenity.jsonc --
+{}
+-- both/a.go --
+package both
+
+func F(a, b int) {}
+-- both/below/serenity.json --
+{ "linter": { "preset": "none", "rules": { "max-params": 1 } } }
+-- both/below/a.go --
+package below
+
+func F(a, b int) {}
+-- last/a.go --
+package last
+
+func F(a, b int) {}
+-- shared/base.json --
+{ "linter": { "presett": "strict" } }
+-- shared/a/serenity.json --
+{ "extends": "../base.json" }
+-- shared/a/a.go --
+package a
+
+func F(a, b int) {}
+-- shared/b/serenity.json --
+{ "extends": ["../base.json"], "issues": { "max": -1 } }
+-- shared/b/b.go --
+package b
+
+func F(a, b int) {}
+-- rest.txt --
+a.go:3:1: warn max-params: function "F" has 2 parameters; limit is 1
+last/a.go:3:1: warn max-params: function "F" has 2 parameters; limit is 1
+-- error.txt --
+config error: both, shared/a and shared/b were not checked: 3 problems in their configs
+  both/serenity.jsonc:1:1: found both "serenity.json" and "serenity.jsonc"; keep one of them: both can have comments and trailing commas
+  shared/base.json:1:15: unknown key "presett"; did you mean "preset"?
+  shared/b/serenity.json:1:51: issues.max must be a whole number from 0 to 65535, not -1
+hint: every key and its values:
+      https://serenity-website-amber.vercel.app/docs/configuration#reference
+-- report.json --
+{"version":1,"serenity":"1.2.3","diagnostics":[
+{"rule":"max-params","id":11,"severity":"warn","path":"a.go","line":3,"column":1,"message":"function \"F\" has 2 parameters; limit is 1","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/rules/max-params","source":"func F(a, b int) {}"},
+{"rule":"max-params","id":11,"severity":"warn","path":"last/a.go","line":3,"column":1,"message":"function \"F\" has 2 parameters; limit is 1","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/rules/max-params","source":"func F(a, b int) {}"}
+],"summary":{"total":2,"errors":0,"warnings":2,"infos":0,"fixable":0,"unsafeFixable":0,"fixed":0,"failOn":"warn","failed":true,"limitReached":false},"error":{"kind":"config","message":"both, shared/a and shared/b were not checked: 3 problems in their configs","hint":"every key and its values: https://serenity-website-amber.vercel.app/docs/configuration#reference","problems":[{"path":"both/serenity.jsonc","line":1,"column":1,"message":"found both \"serenity.json\" and \"serenity.jsonc\"; keep one of them: both can have comments and trailing commas"},{"path":"shared/base.json","line":1,"column":15,"key":"linter.presett","message":"unknown key \"presett\"; did you mean \"preset\"?","suggestion":"preset"},{"path":"shared/b/serenity.json","line":1,"column":51,"key":"issues.max","message":"issues.max must be a whole number from 0 to 65535, not -1"}]}}
+-- page.md --
+### Serenity found 2 issues: 2 warnings
+
+both, shared/a and shared/b were not checked: 3 problems in their configs
+
+- both/serenity.jsonc:1:1: found both "serenity.json" and "serenity.jsonc"; keep one of them: both can have comments and trailing commas
+- shared/base.json:1:15: unknown key "presett"; did you mean "preset"?
+- shared/b/serenity.json:1:51: issues.max must be a whole number from 0 to 65535, not -1
+
+| Severity | Where | Rule | Problem |
+| --- | --- | --- | --- |
+| warn | a.go:3 | [max-params](https://serenity-website-amber.vercel.app/docs/rules/max-params) | function "F" has 2 parameters; limit is 1 |
+| warn | last/a.go:3 | [max-params](https://serenity-website-amber.vercel.app/docs/rules/max-params) | function "F" has 2 parameters; limit is 1 |
+
+-- pretty.txt --
+Warn • max-params (11)
+a.go:3:1
+
+  2 │ 
+> 3 │ func F(a, b int) {}
+    │ ^
+
+Hint:
+  function "F" has 2 parameters; limit is 1
+
+──────────────────
+Warn • max-params (11)
+last/a.go:3:1
+
+  2 │ 
+> 3 │ func F(a, b int) {}
+    │ ^
+
+Hint:
+  function "F" has 2 parameters; limit is 1
+
+──────────────────
+fail  2 issues found (2 warnings)
+config error: both, shared/a and shared/b were not checked: 3 problems in their configs
+  both/serenity.jsonc:1:1: found both "serenity.json" and "serenity.jsonc"; keep one of them: both can have comments and trailing commas
+  shared/base.json:1:15: unknown key "presett"; did you mean "preset"?
+  shared/b/serenity.json:1:51: issues.max must be a whole number from 0 to 65535, not -1
+hint: every key and its values:
+      https://serenity-website-amber.vercel.app/docs/configuration#reference

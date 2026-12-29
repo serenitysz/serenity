@@ -71,7 +71,7 @@ func run(cmd *cobra.Command, args []string, opts *Options, outs []*output) error
 		return err
 	}
 
-	cfg, err := LoadConfig(opts.ConfigPath)
+	cfg, configs, err := LoadConfig(opts.ConfigPath)
 	if err != nil {
 		return err
 	}
@@ -81,9 +81,7 @@ func run(cmd *cobra.Command, args []string, opts *Options, outs []*output) error
 		return err
 	}
 
-	if cfg.Linter.Off {
-		render.Warnf("nothing was checked: the config sets linter.use to false")
-
+	if cfg.Linter.Off && configs == nil {
 		targets = nil
 	}
 
@@ -94,19 +92,24 @@ func run(cmd *cobra.Command, args []string, opts *Options, outs []*output) error
 
 	defer options.Changes.Close()
 
+	options.Configs = configs
+
 	l := linter.New(cfg, options)
 
 	rep := newReport(failOn)
 	rep.writeMode, rep.again, rep.changes = opts.Write, opts.Again, options.Changes
 	docs := newDocuments(rep, outs)
 
-	if err := l.Run(targets, docs.newRenderer); err != nil {
+	// The rest is checked when a folder has a config with problems, and the report says so.
+	if err = l.Run(targets, docs.newRenderer); err != nil && !errors.Is(err, exception.ErrConfig) {
 		return err
 	}
 
-	// The linter lifts the limit when fixes can rewrite files; report against the one it used.
-	rep.suppressed, rep.fixPasses, rep.changedFiles = l.Suppressed(), l.FixPasses(), l.ChangedFiles()
-	rep.limitReached = l.MaxIssues > 0 && rep.total >= l.MaxIssues
+	if l.Off() && err == nil {
+		render.Warnf("nothing was checked: the config sets linter.use to false")
+	}
+
+	rep.complete(l, err)
 
 	if err := docs.close(); err != nil {
 		return err
@@ -162,7 +165,7 @@ func resolveFailOn(flag string, cfg *rules.Config) (rules.FailOn, error) {
 }
 
 // resolveOptions returns the options of a run over targets. The limits of the flags come before those
-// of the config.
+// of the configs.
 func resolveOptions(
 	cmd *cobra.Command, opts *Options, cfg *rules.Config, targets []string,
 ) (linter.Options, error) {
@@ -175,9 +178,9 @@ func resolveOptions(
 		maxIssues = cfg.Issues.Max
 	}
 
-	maxFileSize := int64(min(opts.MaxFileSize, math.MaxInt64))
-	if !cmd.Flags().Changed("max-file-size") {
-		maxFileSize = cfg.Files.MaxSize
+	var maxFileSize *int64
+	if cmd.Flags().Changed("max-file-size") {
+		maxFileSize = new(int64(min(opts.MaxFileSize, math.MaxInt64)))
 	}
 
 	set, err := findChanges(opts, cfg, targets)

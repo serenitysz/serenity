@@ -2,6 +2,7 @@
 package config
 
 import (
+	"cmp"
 	"io"
 	"os"
 	"path/filepath"
@@ -33,47 +34,49 @@ type answer struct {
 	settings linter.Settings
 }
 
-// folder returns the one of the config file.
-func (a *answer) folder() string {
+// folder returns the one of the config file, and whether the current folder is in it.
+func (a *answer) folder() (folder string, around bool) {
 	path, _ := filepath.Abs(a.path)
-	return filepath.Dir(path)
+	folder = filepath.Dir(path)
+
+	wd, _ := os.Getwd()
+	rel, err := filepath.Rel(folder, wd)
+
+	return folder, err == nil && filepath.IsLocal(rel)
 }
 
 // Run writes the config that applies to a project to w, or to one file of it unless file is "".
 func Run(w io.Writer, file string, opts Options) error {
 	return document.Write(w, opts.Format, "\t", func() (document.Document, error) {
-		a, err := load(opts.ConfigPath)
+		var a *answer
+
+		path, err := check.FindConfig(opts.ConfigPath)
 		if err != nil {
 			return nil, err
 		}
 
-		if file != "" {
-			err = a.narrow(file)
+		if file == "" {
+			a, err = load(path)
+		} else {
+			a, err = loadFor(file, path, opts)
+		}
+
+		if err != nil {
+			return nil, err
 		}
 
 		// A config that -c takes from elsewhere is not about the code in its folder.
-		if folder := a.folder(); opts.Format == document.JSON && within(folder) {
+		folder, around := a.folder()
+		if opts.Format == document.JSON && (around || a.settings.Config != "") {
 			a.Config = config.For(folder, *a.Config)
 		}
 
-		return a, err
+		return a, nil
 	})
 }
 
-// within reports whether the current folder is a folder or below it.
-func within(folder string) bool {
-	wd, _ := os.Getwd()
-	rel, err := filepath.Rel(folder, wd)
-
-	return err == nil && filepath.IsLocal(rel)
-}
-
+// load returns the config at path, or the default one for "".
 func load(path string) (*answer, error) {
-	path, err := check.FindConfig(path)
-	if err != nil {
-		return nil, err
-	}
-
 	if path == "" {
 		return &answer{Config: config.Default()}, nil
 	}
@@ -86,26 +89,40 @@ func load(path string) (*answer, error) {
 	return &answer{Config: cfg, path: path, lines: lines}, nil
 }
 
-// narrow leaves in the config what applies to one file.
-func (a *answer) narrow(file string) error {
+// loadFor returns the config that applies to a file, with only what does. path is the one of the current folder.
+func loadFor(file, path string, opts Options) (*answer, error) {
 	targets, err := check.ResolveTargets([]string{file})
 	if err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		return nil, err
 	}
 
 	if info, err := os.Stat(targets[0]); err == nil && info.IsDir() {
-		return exception.WithHint(
+		return nil, exception.WithHint(
 			exception.CommandError("%q is a directory", file),
 			"name a Go file, or none to see the config of the project",
 		)
 	}
 
-	a.file = relative(targets[0])
-	a.settings = linter.New(a.Config, linter.Options{MaxFileSize: a.Files.MaxSize}).Settings(targets[0])
-	a.Linter.Rules, a.Linter.Overrides = a.settings.Rules, nil
-	a.Linter.Off = a.settings.SkippedBy != ""
+	cfg, configs, err := check.LoadConfig(opts.ConfigPath)
+	if err != nil {
+		return nil, err
+	}
 
-	return nil
+	settings, err := linter.New(cfg, linter.Options{Configs: configs}).Settings(targets[0])
+	if err != nil {
+		return nil, err
+	}
+
+	a, err := load(cmp.Or(settings.Config, path))
+	if err != nil {
+		return nil, err
+	}
+
+	a.file, a.settings = relative(targets[0]), settings
+	a.Linter.Rules, a.Linter.Overrides = settings.Rules, nil
+	a.Linter.Off = settings.SkippedBy != ""
+
+	return a, nil
 }
 
 func relative(path string) string {

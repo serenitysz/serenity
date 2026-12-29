@@ -313,7 +313,7 @@ var report = 7
 		t.Fatalf("expected 1 use-const issue, got %d", got)
 	}
 
-	before, err := os.Stat(l.Cache.path)
+	before, err := os.Stat(l.main.cache.path)
 	if err != nil {
 		t.Fatalf("stat cache index: %v", err)
 	}
@@ -334,7 +334,7 @@ var report = 7
 		t.Fatalf("expected cache hit after metadata-only change, got %d issues", got)
 	}
 
-	after, err := os.Stat(l.Cache.path)
+	after, err := os.Stat(l.main.cache.path)
 	if err != nil {
 		t.Fatalf("stat cache entry after touch: %v", err)
 	}

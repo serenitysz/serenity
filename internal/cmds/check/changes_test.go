@@ -223,8 +223,9 @@ func TestChanged_Errors(t *testing.T) {
 		}
 	}
 
-	// A config that turns the linter off needs no comparison.
+	// A config that turns the linter off for all the code needs no comparison.
 	r.Write(map[string]string{"serenity.json": `{"linter":{"use":false}}`})
+	t.Setenv("SERENITY_CONFIG_PATH", "serenity.json")
 
 	if _, _, err := checkArgs(t, r.Dir, "--since", "nope"); err != nil {
 		t.Errorf("without the linter: got %v", err)

@@ -34,9 +34,12 @@ func (l *Linter) lintFile(p *pkg, i int) {
 	}
 
 	// A set of its own: a shared one takes a lock, and a search, for every position.
-	fset, active := token.NewFileSet(), l.rulesFor(p.job.place, f.path)
+	fset, active := token.NewFileSet(), p.job.rulesFor(f.path)
 
-	tree, err := l.parseFile(fset, f.path, f.src, active.comments)
+	// Those of a generated file tell lintTree not to offer fixes.
+	comments := active.comments || p.job.lintGenerated && isGenerated(f.src)
+
+	tree, err := l.parseFile(fset, f.path, f.src, comments)
 	if err != nil {
 		f.fail(p, err)
 		return
@@ -59,7 +62,7 @@ func (l *Linter) lintTree(p *pkg, i int, parsed parsedFile) {
 
 	f.linted = true
 	f.suppressions = rules.ParseSuppressions(tree, fset, f.src)
-	f.fixesNothing = l.lintGenerated && ast.IsGenerated(tree)
+	f.fixesNothing = p.job.lintGenerated && ast.IsGenerated(tree)
 
 	runner := rules.Runner{
 		File:         tree,
@@ -83,7 +86,7 @@ func (l *Linter) lintTree(p *pkg, i int, parsed parsedFile) {
 		runner.ConstCandidates, waiting = fileCandidates(&runner)
 	}
 
-	if l.anyConst {
+	if p.job.anyConst {
 		f.importsUnsafe = importsUnsafe(tree)
 
 		if len(p.files) > 1 {

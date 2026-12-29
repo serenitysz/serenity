@@ -36,19 +36,25 @@ const (
 	cacheWriteBuffer = 256 << 10
 )
 
-// cacheStore keeps the issues of every package of a project in one index file, read whole when
-// a run starts and replaced when it ends, if a package changed.
-type cacheStore struct {
-	enabled bool
-	// path names the index after the project and its config, so configs do not evict each other.
-	path string
+// cacheOrigin is what the caches of all the projects of a run have in common.
+type cacheOrigin struct {
+	dir string // "" when there is none
 	// build identifies the executable. Another one may have other rules, so it starts over.
 	build string
 	// settledBefore: the stamps of files changed since, in Unix nanoseconds, are not stored.
 	settledBefore int64
 	// goVersion returns the version of Go for the code of a folder, as goVersions has it.
 	goVersion func(dir string) int
+}
 
+// cacheStore keeps the issues of every package of a project in one index file, read whole when a run gets to
+// the first of them and replaced when it ends, if a package changed. A nil one keeps nothing.
+type cacheStore struct {
+	cacheOrigin
+	// path names the index after the project and its config, so configs do not evict each other.
+	path string
+
+	opening sync.Once    // see ready
 	entries []cacheEntry // sorted by key; they alias the file's bytes
 	// found has whether this run looked up the package of each entry, which is still there then. It is
 	// not in the entries because the workers write it while others search them.
@@ -92,23 +98,33 @@ type cacheDecoder struct {
 	size  uint64
 }
 
-func newCacheStore(cfg *rules.Config) *cacheStore {
-	if cfg.Cache.Off {
-		return &cacheStore{}
-	}
+func newCacheOrigin(goVersion func(dir string) int) cacheOrigin {
+	dir, _ := resolveCacheDir() // without a folder there is no cache
 
-	dir, err := resolveCacheDir()
-	if err != nil || dir == "" {
-		return &cacheStore{}
-	}
-
-	return &cacheStore{
-		enabled: true,
-		path:    filepath.Join(dir, cacheConfigHash(cfg)+cacheIndexExt),
-		build:   version.Version + ":" + binaryIdentity(),
-
+	return cacheOrigin{
+		dir:           dir,
+		build:         version.Version + ":" + binaryIdentity(),
 		settledBefore: time.Now().Add(-racyWindow).UnixNano(),
+		goVersion:     goVersion,
 	}
+}
+
+// cacheOf returns the cache for a config, or nil without one. Two configs that find the same issues share theirs.
+func (l *Linter) cacheOf(cfg *rules.Config) *cacheStore {
+	if cfg.Cache.Off || l.origin().dir == "" {
+		return nil
+	}
+
+	c := &cacheStore{cacheOrigin: l.origin()}
+	c.path = filepath.Join(c.dir, cacheConfigHash(cfg)+cacheIndexExt)
+
+	for _, p := range l.projects {
+		if p.cache != nil && p.cache.path == c.path {
+			return p.cache
+		}
+	}
+
+	return c
 }
 
 func resolveCacheDir() (string, error) {
@@ -181,16 +197,19 @@ func binaryIdentity() string {
 	return string(strconv.AppendInt(buf, info.ModTime().UnixNano(), 10))
 }
 
-func (c *cacheStore) enabledForRun() bool {
-	return c != nil && c.enabled
+// ready reads the index, once in a run, and reports whether it held any entry.
+func (c *cacheStore) ready() bool {
+	if c == nil {
+		return false
+	}
+
+	c.opening.Do(c.open)
+
+	return len(c.entries) > 0
 }
 
 // open reads the index. A missing, damaged or outdated one leaves the cache empty.
 func (c *cacheStore) open() {
-	if !c.enabledForRun() {
-		return
-	}
-
 	c.entries, c.found, c.saved = nil, nil, nil
 
 	if build, entries, ok := readCacheIndex(c.path); ok && build == c.build {
@@ -198,15 +217,16 @@ func (c *cacheStore) open() {
 	}
 }
 
-// filled reports whether the index held any entry.
-func (c *cacheStore) filled() bool {
-	return c != nil && len(c.entries) > 0
-}
-
 // close replaces the index when this run saved an entry. Entries it did not touch stay, unless
-// what they describe is gone.
+// what they describe is gone. The next run reads the index again.
 func (c *cacheStore) close() error {
-	if !c.enabledForRun() || len(c.saved) == 0 {
+	if c == nil {
+		return nil
+	}
+
+	c.opening = sync.Once{}
+
+	if len(c.saved) == 0 {
 		return nil
 	}
 
@@ -234,6 +254,8 @@ func (c *cacheStore) close() error {
 		all = append(all, entry)
 	}
 
+	c.saved = nil
+
 	return writeCacheIndex(c.path, c.build, append(all, saved...))
 }
 
@@ -243,6 +265,8 @@ func (c *cacheStore) close() error {
 func (c *cacheStore) load(
 	key string, entries []os.DirEntry, inputs []packageInput, dst []rules.Issue,
 ) (issues []rules.Issue, others *otherFiles, ok bool) {
+	c.ready()
+
 	i, found := slices.BinarySearchFunc(c.entries, key, func(e cacheEntry, key string) int {
 		return strings.Compare(e.key, key)
 	})

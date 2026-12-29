@@ -21,7 +21,7 @@ func TestCache_StoresStampsOnlyOfSettledFiles(t *testing.T) {
 
 	stored := func(settledBefore int64) (hit, stamped bool) {
 		l := New(magicNumbersConfig(true), Options{})
-		l.Cache.settledBefore = settledBefore
+		l.main.cache.settledBefore = settledBefore
 
 		hit = cacheHit(t, l, path)
 
@@ -29,8 +29,8 @@ func TestCache_StoresStampsOnlyOfSettledFiles(t *testing.T) {
 			t.Fatalf("got %v, %v, want one issue", issues, err)
 		}
 
-		l.Cache.open()
-		dec := cacheDecoder{data: l.Cache.entries[0].body}
+		l.main.cache.open()
+		dec := cacheDecoder{data: l.main.cache.entries[0].body}
 		dec.takeUvarint() // files
 
 		return hit, dec.takeInput().ChangeTime != 0

@@ -161,7 +161,7 @@ func (r *report) finish(outs []*output) error {
 	s := render.ScreenOn(os.Stderr, os.Stderr)
 
 	switch {
-	case onStderr && !r.failed() && r.total > 0:
+	case onStderr && r.total > 0 && (!r.failed() || r.unchecked != nil):
 		r.writeFooter(s)
 	case onStderr && r.changes != nil && r.total == 0:
 		// Without a word, a run that compared with the wrong branch would look the same.
@@ -180,6 +180,10 @@ func (r *report) finish(outs []*output) error {
 	case !onStderr && r.limitReached && slices.ContainsFunc(outs, isConcise):
 		// concise has only issues, so nothing else tells that there can be more.
 		s.Warn("stopped at the limit of %d, see all with --max-issues 0", r.total)
+	}
+
+	if r.unchecked != nil {
+		return r.unchecked
 	}
 
 	return r.result(!onStderr)

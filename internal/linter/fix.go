@@ -257,7 +257,7 @@ func (l *Linter) fixFile(p *pkg, i int) (parsedFile, error) {
 	next := &file{path: path, index: f.index, src: src, fix: fix}
 	next.reading.Do(func() {}) // src is what it would read
 
-	return parsedFile{next, l.rulesFor(p.job.place, path), fset, tree}, nil
+	return parsedFile{next, p.job.rulesFor(path), fset, tree}, nil
 }
 
 // Format returns what a change leaves of a file as gofmt has it, if the file was so before.

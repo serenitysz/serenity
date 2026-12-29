@@ -1,7 +1,10 @@
-# The config is the closest one from the current folder up. One further down does nothing.
+# The config for a file is the closest one from its folder up, wherever serenity runs, and nothing of the others.
 
 !1 serenity check -f concise
 cmp stdout root.txt
+
+!1 serenity check -f concise api/v1/a.go api/a.go
+cmp stdout files.txt
 
 cd api/v1
 !1 serenity check -f concise
@@ -12,8 +15,16 @@ cd $WORK/api
 !1 serenity check -f concise
 cmp stdout api.txt
 
+# With --config, or the variable, there is only that one.
+cd $WORK
+!1 serenity check -f concise -c serenity.json
+cmp stdout one.txt
+env SERENITY_CONFIG_PATH=serenity.json
+!1 serenity check -f concise
+cmp stdout one.txt
+
 -- serenity.json --
-{ "linter": { "rules": { "max-params": 1 } } }
+{ "linter": { "rules": { "max-params": 1, "max-results": 1 } } }
 -- api/a.go --
 package api
 
@@ -26,13 +37,32 @@ package v1
 func Two(a, b int) {}
 
 func Three(a, b, c int) {}
+
+func Results() (int, error) { return 0, nil }
+-- api/v1/deep/a.go --
+package deep
+
+func Two(a, b int) {}
+
+func Three(a, b, c int) {}
 -- root.txt --
+api/a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
+api/v1/a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 2
+api/v1/deep/a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 2
+-- files.txt --
+api/a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
+api/v1/a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 2
+-- api.txt --
+a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
+v1/a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 2
+v1/deep/a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 2
+-- v1.txt --
+a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 2
+deep/a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 2
+-- one.txt --
 api/a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
 api/v1/a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
 api/v1/a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 1
--- api.txt --
-a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
-v1/a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
-v1/a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 1
--- v1.txt --
-a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 2
+api/v1/a.go:7:1: warn max-results: function "Results" has 2 results; limit is 1
+api/v1/deep/a.go:3:1: warn max-params: function "Two" has 2 parameters; limit is 1
+api/v1/deep/a.go:5:1: warn max-params: function "Three" has 3 parameters; limit is 1

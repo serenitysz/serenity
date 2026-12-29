@@ -38,8 +38,8 @@ func TestHelp(t *testing.T) {
   docs     https://serenity-website-amber.vercel.app/docs/cache#location
 
   Global flags
-  --config, -c <file>  Config file (default the closest
-                       serenity.json from this folder up)
+  --config, -c <file>  Config file for all the code (default
+                       the closest one to each file)
   --no-color           Remove color from the output
   --verbose            Print long lists of migrate in full
 `

@@ -23,7 +23,8 @@ type fixPass struct {
 
 // fixInMemory fixes a package that is not on the disk. It returns what each pass did, and what is left at the end.
 func fixInMemory(l *Linter, src map[string]string) (passes []fixPass, p *pkg, err error) {
-	p = inMemory(src)
+	p = inMemory(l, src)
+
 	for i := range p.files {
 		l.lintFile(p, i)
 	}
@@ -268,7 +269,7 @@ func TestEachFixAlone(t *testing.T) {
 				// Issues can share a fix, as when all of them together make an import useless.
 				same := slices.DeleteFunc(slices.Clone(before), func(other rules.Issue) bool { return other.Fix != issue.Fix })
 
-				p := inMemory(f.src)
+				p := inMemory(l, f.src)
 				i := slices.IndexFunc(p.files, func(file *file) bool { return file.path == issue.Path })
 				p.files[i].issues = same
 
@@ -315,7 +316,7 @@ func checkFixesOf(t *testing.T, l *Linter, src map[string]string, library *typet
 		left = append(left, f.issues...)
 	}
 
-	compareLines(t, issueLines(left), issueLines(lint(t, New(l.Config, Options{}), p.sources())))
+	compareLines(t, issueLines(left), issueLines(lint(t, New(l.main.config, Options{}), p.sources())))
 
 	return passes
 }

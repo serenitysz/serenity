@@ -171,6 +171,26 @@ func TestOverrides_Fixes(t *testing.T) {
 	}
 }
 
+// The patterns of a config are for the files below its folder, so the same text in another one finds other issues.
+func TestCacheOfTheSameConfigInAnotherFolder(t *testing.T) {
+	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
+
+	const src = "package p\n\nfunc F(a, b int) {}\n"
+
+	root := writeFiles(t, map[string]string{"x.go": src, "a/x.go": src})
+
+	for folder, want := range map[string]string{"": filepath.Join("a", "x.go"), "a": "x.go"} {
+		cfg := newConfig(rules.RuleSet{"max-params": {Max: new(uint16(1))}}, true)
+		cfg.Root = filepath.Join(root, folder)
+		cfg.Linter.Overrides = []rules.Override{{Files: []string{"/x.go"}, Rules: rules.RuleSet{"max-params": {Off: true}}}}
+
+		issues, err := New(cfg, Options{}).ProcessPath(root)
+		if err != nil || len(issues) != 1 || issues[0].Path != filepath.Join(root, want) {
+			t.Errorf("with the config of %q: got %+v (%v), want an issue in %s", folder, issues, err, want)
+		}
+	}
+}
+
 // The cache does not know which files the config leaves out, so it must answer the same for any.
 func TestCacheWithOtherFilesSettings(t *testing.T) {
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
@@ -194,7 +214,7 @@ func TestCacheWithOtherFilesSettings(t *testing.T) {
 			cfg := newConfig(warn("use-const"), cached)
 			cfg.Root, cfg.Files = root, files
 
-			return issuesOf(t, cfg, Options{MaxFileSize: files.MaxSize})
+			return issuesOf(t, cfg, Options{})
 		}
 
 		if got, want := run(true), run(false); got != want {

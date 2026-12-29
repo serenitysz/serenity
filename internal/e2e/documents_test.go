@@ -108,16 +108,24 @@ func (s *script) auditJSON(args []string, code int, text string) checkDocument {
 	decoder.DisallowUnknownFields()
 	s.try(decoder.Decode(&doc))
 
-	if decoder.More() || doc.Version != 1 || doc.Serenity != thisVersion || (doc.Error == nil) == (doc.Summary == nil) {
+	sum := doc.Summary
+	if decoder.More() || doc.Version != 1 || doc.Serenity != thisVersion || doc.Error == nil && sum == nil {
 		s.fail("not one document of version 1, with a summary or an error: %s", text)
 	}
 
 	if doc.Error != nil {
 		kind := map[int]string{2: "usage or config", 3: "internal"}[code]
-		if doc.Error.Message == "" || !strings.Contains(kind, doc.Error.Kind) || doc.Diagnostics != nil {
+		if doc.Error.Message == "" || !strings.Contains(kind, doc.Error.Kind) || (doc.Diagnostics == nil) != (sum == nil) {
 			s.fail("exit code %d with the error %+v", code, doc.Error)
 		}
 
+		// Only a config in a folder below leaves the rest of the run as it is.
+		if sum != nil && (doc.Error.Kind != "config" || len(doc.Error.Problems) == 0) {
+			s.fail("a summary with the error %+v", doc.Error)
+		}
+	}
+
+	if sum == nil {
 		return doc
 	}
 
@@ -136,12 +144,11 @@ func (s *script) auditJSON(args []string, code int, text string) checkDocument {
 		}
 	}
 
-	sum := doc.Summary
 	total := len(doc.Diagnostics)
 	want := []int{total, severities["error"], severities["warn"], severities["info"], fixes["safe"], fixes["unsafe"], fixes["fixed"]}
 	got := []int{sum.Total, sum.Errors, sum.Warnings, sum.Infos, sum.Fixable, sum.UnsafeFixable, sum.Fixed}
 
-	if !slices.Equal(got, want) || sum.Errors+sum.Warnings+sum.Infos != total || sum.Failed != (code == 1) {
+	if !slices.Equal(got, want) || sum.Errors+sum.Warnings+sum.Infos != total || sum.Failed != (code != 0) {
 		s.fail("exit code %d, and the diagnostics add up to %v: %+v", code, want, sum)
 	}
 

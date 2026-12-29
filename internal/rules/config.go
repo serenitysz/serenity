@@ -227,21 +227,6 @@ func (s RuleSet) On(name string) bool {
 	return rule != nil && !bool(rule.Off)
 }
 
-// Fixes returns the flags that the fixes of the rules can have. A rule that is off counts when it
-// says what its fixes are: another set on top of this one can turn it on.
-func (s RuleSet) Fixes() (flags uint8) {
-	for name, rule := range s {
-		switch {
-		case rule.Fix != "":
-			flags |= FixFlag(rule.Fix)
-		case !bool(rule.Off):
-			flags |= RuleNamed(name).Fixes
-		}
-	}
-
-	return flags
-}
-
 // With returns the rules of s with those of other sets on top, one after the other. A rule in one of them is on,
 // unless the set turns it off. What the set leaves out is as before it, or as in the defaults of the rule when
 // there is none. Without any other rule that is s itself.

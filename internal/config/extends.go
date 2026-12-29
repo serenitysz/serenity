@@ -7,68 +7,81 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/serenitysz/serenity/internal/exception"
+	"github.com/serenitysz/serenity/internal/readfile"
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-// layer is a config file on top of those that were read before it.
+// layer is a config file on top of those that were read before it. Several files can extend it, so nothing changes it.
 type layer struct {
 	*decoder
 
 	under *layer // nil for the defaults
 	// cfg is what the files up to this one say, but for its rules and its lists, which are only those of this one.
 	cfg rules.Config
+	// alone is set for a file that says nothing but the only one that it extends.
+	alone bool
+
+	// What it comes to, once something asks: the files on top of it, by path, its rules on top of those before
+	// them, for a preset, the config that it is, whether that has a file from a folder which is not above, and
+	// what else is wrong when the code is not in its folder.
+	over      map[string]*layer
+	preset    string
+	set       rules.RuleSet
+	final     *rules.Config
+	hasApart  bool
+	elsewhere []exception.Problem
 }
 
-// reader reads config files.
-type reader struct {
-	wd    string
-	lines bool     // whether to keep where the keys are
-	chain []string // the files being read, each of which extends the next one
+// Reader reads the configs of a run, each file once.
+type Reader struct {
+	wd       string
+	defaults *layer
+	lines    bool     // whether to keep where the keys are
+	chain    []string // the files being read, each of which extends the next one
+}
+
+// NewReader returns a reader that has read nothing yet.
+func NewReader() *Reader {
+	wd, _ := os.Getwd()
+	return &Reader{wd: wd, defaults: &layer{cfg: *defaults()}}
 }
 
 // layers returns a config file, whose text is data, on top of what it extends and of the defaults.
-func layers(file string, data []byte, lines bool) *layer {
-	wd, _ := os.Getwd()
-
+func (r *Reader) layers(file string, data []byte) *layer {
 	if !filepath.IsAbs(file) {
-		file = filepath.Join(wd, file)
+		file = filepath.Join(r.wd, file)
 	}
 
-	r := reader{wd: wd, lines: lines}
-
-	return r.read(&layer{cfg: *defaults()}, filepath.Clean(file), data)
+	return r.read(r.defaults, filepath.Clean(file), data)
 }
 
-func (r *reader) read(under *layer, file string, data []byte) *layer {
+func (r *Reader) read(under *layer, file string, data []byte) *layer {
 	r.chain = append(r.chain, file)
-	d := &decoder{path: Relative(r.wd, file), file: file, data: data, extended: len(r.chain) > 1}
+	l := &layer{decoder: &decoder{wd: r.wd, file: file, dir: filepath.Dir(file), data: data}}
+	put(&under.over, file, l)
 
 	if r.lines {
-		d.lines = Lines{}
+		l.lines = Lines{}
 	}
 
-	valid := d.valid()
-	if valid {
-		for _, base := range bases(data) {
-			under = r.extend(under, d, base)
-		}
+	l.prepare()
+
+	var files []base
+
+	files, l.alone = bases(l.data)
+	for _, base := range files {
+		under = r.extend(under, l.decoder, base)
 	}
 
-	l := &layer{decoder: d, under: under, cfg: under.cfg}
+	l.under, l.cfg = under, under.cfg
 	l.cfg.Schema, l.cfg.Linter.Rules, l.cfg.Linter.Overrides, l.cfg.Files.Exclude = "", nil, nil, nil
-
-	if valid {
-		d.key = nil
-		d.space()
-		d.value(reflect.ValueOf(&l.cfg).Elem(), "")
-	}
-
+	l.key = nil
+	l.decoder.read(&l.cfg)
 	l.cfg.Extends = nil
 	l.dropBlocks()
 	r.chain = r.chain[:len(r.chain)-1]
@@ -99,10 +112,10 @@ func (l *layer) dropBlocks() {
 
 // extend reads a file that the last one of the chain extends, on top of a layer. What is wrong with its name goes
 // to d, which has the last one.
-func (r *reader) extend(under *layer, d *decoder, base base) *layer {
+func (r *Reader) extend(under *layer, d *decoder, base base) *layer {
 	file := filepath.FromSlash(base.name)
 	if !filepath.IsAbs(file) {
-		file = filepath.Join(filepath.Dir(d.file), file)
+		file = filepath.Join(d.dir, file)
 	}
 
 	report := func(suggestion, format string, args ...any) {
@@ -122,7 +135,7 @@ func (r *reader) extend(under *layer, d *decoder, base base) *layer {
 		report("", "%q is a URL, and a config can only extend files", base.name)
 		return under
 	case slices.Contains(r.chain, file):
-		circle := []string{d.path}
+		circle := []string{Relative(r.wd, d.file)}
 		for i := len(r.chain) - 1; r.chain[i] != file; i-- {
 			circle = append(circle, Relative(r.wd, r.chain[i-1]))
 		}
@@ -131,12 +144,14 @@ func (r *reader) extend(under *layer, d *decoder, base base) *layer {
 		report("", "the files extend each other in a circle: %s", strings.Join(append(circle, circle[0]), " → "))
 
 		return under
+	case under.over[file] != nil:
+		return under.over[file]
 	}
 
 	err := CheckFormat(file)
 	if err == nil {
 		var data []byte
-		if data, err = os.ReadFile(file); err == nil {
+		if data, err = readfile.File(file); err == nil {
 			return r.read(under, file, data)
 		}
 	}
@@ -157,20 +172,18 @@ func (r *reader) extend(under *layer, d *decoder, base base) *layer {
 
 // meant returns the config that the name of something else most likely stands for, or "".
 func (d *decoder) meant(name string) string {
-	folder := filepath.Dir(d.file)
-
 	for _, other := range []string{
 		path.Join(name, jsonName), path.Join(name, jsoncName),
 		name + ".json", name + ".jsonc", name + "c", strings.TrimSuffix(name, "c"),
 	} {
-		if there, _ := Exists(filepath.Join(folder, filepath.FromSlash(other))); there {
+		if there, _ := Exists(filepath.Join(d.dir, filepath.FromSlash(other))); there {
 			return other
 		}
 	}
 
 	// It is easy to be wrong about how many folders up it is.
-	above, _ := Above(folder)
-	if above, err := filepath.Rel(folder, above); err == nil && filepath.Base(above) == path.Base(name) {
+	above, _ := Above(d.dir)
+	if above, err := filepath.Rel(d.dir, above); err == nil && filepath.Base(above) == path.Base(name) {
 		return filepath.ToSlash(above)
 	}
 
@@ -196,32 +209,28 @@ func (l *layer) files() []*layer {
 	return append(l.under.files(), l)
 }
 
-// config returns what the files say together, and what is wrong with them. lines gets where the keys are, unless
-// it is nil.
-func (l *layer) config(lines Lines) (*rules.Config, []exception.Problem) {
+// config returns what the files say together, or an error with all that is wrong with them. lines gets where the keys
+// are, unless it is nil.
+func (l *layer) config(lines Lines) (*rules.Config, error) {
 	var (
-		problems []exception.Problem
-		sets     []rules.RuleSet
-		files    = l.files()
-		cfg      = l.cfg
-		folder   = filepath.Dir(l.file)
+		files = l.files()
+		cfg   = l.cfg
+		apart = make([]bool, len(files)) // those that are not in a folder above
 	)
 
-	cfg.Root, cfg.Files.Exclude, cfg.Linter.Overrides = folder, nil, nil
+	cfg.Root, cfg.Files.Exclude, cfg.Linter.Overrides = l.dir, nil, nil
 
 	for _, file := range files {
-		if _, above := wayDown(filepath.Dir(file.file), cfg.Root); above {
-			cfg.Root = filepath.Dir(file.file)
+		if _, above := wayDown(file.dir, cfg.Root); above {
+			cfg.Root = file.dir
 		}
 	}
 
-	for _, file := range files {
-		here := filepath.Dir(file.file)
-		names, _ := wayDown(cfg.Root, here)
+	for i, file := range files {
+		names, _ := wayDown(cfg.Root, file.dir)
 
-		if _, above := wayDown(here, folder); !above {
-			names = nil // its patterns are for any folder
-			file.problems = append(file.problems, file.anchored...)
+		if _, above := wayDown(file.dir, l.dir); !above {
+			names, apart[i], l.hasApart = nil, true, true // its patterns are for any folder
 		}
 
 		lines.add(file.lines, len(cfg.Files.Exclude), len(cfg.Linter.Overrides))
@@ -232,43 +241,71 @@ func (l *layer) config(lines Lines) (*rules.Config, []exception.Problem) {
 			over.Files = under(names, over.Files)
 			cfg.Linter.Overrides = append(cfg.Linter.Overrides, over)
 		}
-
-		sets = append(sets, file.cfg.Linter.Rules)
 	}
 
-	cfg.Linter.Rules = PresetRules(cfg.Linter.Preset).With(sets...)
+	cfg.Linter.Rules = l.rules(cfg.Linter.Preset)
 
-	for _, file := range files {
-		problems = file.addProblems(problems, files, &cfg)
+	var problems []exception.Problem
+
+	for i, file := range files {
+		for _, problem := range file.wrong(&cfg, files, apart[i]) {
+			if !slices.Contains(problems, problem) { // two files can extend the same one
+				problems = append(problems, problem)
+			}
+		}
 	}
 
-	return &cfg, problems
+	if err := configError(problems); err != nil {
+		return nil, err
+	}
+
+	return &cfg, nil
 }
 
-// addProblems appends what is wrong with a file of a config to that of the ones before it.
-func (l *layer) addProblems(all []exception.Problem, files []*layer, cfg *rules.Config) []exception.Problem {
+// rules returns those of a preset with the ones of the files up to this one on top.
+func (l *layer) rules(preset string) rules.RuleSet {
+	if l.under == nil {
+		return PresetRules(preset)
+	}
+
+	if l.set == nil || l.preset != preset {
+		l.preset, l.set = preset, l.under.rules(preset).With(l.cfg.Linter.Rules)
+	}
+
+	return l.set
+}
+
+// wrong returns the problems of one of the files of a config. apart is set when it is not in a folder above that of
+// the config.
+func (l *layer) wrong(cfg *rules.Config, files []*layer, apart bool) []exception.Problem {
+	problems := slices.Clone(l.problems)
+
 	for name, problem := range l.idle {
 		// Some part of the config has the setting, and the parts add up.
 		chosen := slices.ContainsFunc(files, func(file *layer) bool { return file.chosen[name] })
 		// Another file turns the rule off.
-		off := l.extended && cfg.Linter.Rules[name] != nil && bool(cfg.Linter.Rules[name].Off)
+		off := l != files[len(files)-1] && cfg.Linter.Rules[name] != nil && bool(cfg.Linter.Rules[name].Off)
 
 		if !chosen && !off {
-			l.problems = append(l.problems, problem)
+			problems = append(problems, problem)
 		}
 	}
 
-	slices.SortStableFunc(l.problems, func(a, b exception.Problem) int {
+	if apart {
+		if l.elsewhere == nil {
+			d := decoder{wd: l.wd, file: l.file, data: l.data, apart: true, problems: []exception.Problem{}}
+			d.read(new(rules.Config))
+			l.elsewhere = d.problems
+		}
+
+		problems = append(problems, l.elsewhere...)
+	}
+
+	slices.SortStableFunc(problems, func(a, b exception.Problem) int {
 		return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
 	})
 
-	for _, problem := range l.problems {
-		if !slices.Contains(all, problem) { // two files can extend the same one
-			all = append(all, problem)
-		}
-	}
-
-	return all
+	return problems
 }
 
 // wayDown returns the names of the folders on the way from one to another, and whether that is the same one or

@@ -184,11 +184,18 @@ func (a *answer) whereRule(name string) string {
 	return where
 }
 
-// at returns the config file that has a key, as the one that applies sees it, and the line there, or "".
+// at returns the config file that has a key, and the line there, or "". The file is as the current folder sees it or,
+// when that is in the folder of the config, as the config does.
 func (a *answer) at(key string) string {
-	if at := a.lines[key]; at.Line > 0 {
-		return config.Relative(a.folder(), at.File) + ":" + strconv.Itoa(at.Line)
+	at := a.lines[key]
+	if at.Line == 0 {
+		return ""
 	}
 
-	return ""
+	folder, around := a.folder()
+	if !around {
+		folder, _ = os.Getwd()
+	}
+
+	return config.Relative(folder, at.File) + ":" + strconv.Itoa(at.Line)
 }

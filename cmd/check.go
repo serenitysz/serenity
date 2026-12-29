@@ -19,7 +19,8 @@ func NewCheckCmd() *cobra.Command {
 		Short:   "Find issues, and fix them with --write",
 		GroupID: codeGroup,
 		Long: `Find the issues in Go files, and fix them with --write. Without a path, it checks this folder and
-all that is below it.
+all that is below it, other modules too. The rules for a file are those of the closest config to it, in
+its folder or in one above.
 
 The exit code is 1 when there are issues at or above --fail-on, 2 after an error in the command or in
 the config, and 3 after one inside Serenity.`,

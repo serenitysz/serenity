@@ -402,6 +402,10 @@ func TestExtendsIsLikeOneFile(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		if len(c) == 1 || len(c) == 2 && c["$schema"] != nil { // it is the other config itself
+			want.Schema = got.Schema
+		}
+
 		if len(got.Files.Exclude)+len(want.Files.Exclude) == 0 {
 			got.Files.Exclude, want.Files.Exclude = nil, nil
 		}
@@ -412,6 +416,89 @@ func TestExtendsIsLikeOneFile(t *testing.T) {
 
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("%v\n%v\n%v\ngot  %+v\nwant %+v", a, b, c, got, want)
+		}
+	}
+}
+
+// A reader returns for each config what reading it alone does, whatever it has read before, and reads a file that
+// others extend only once.
+func TestReaderReadsEachConfigAsIfAlone(t *testing.T) {
+	t.Parallel()
+
+	const trees = 400
+
+	names := []string{
+		"serenity.json", "base.json", "a/team.json", "a/serenity.json", "a/b/serenity.json", "c/d/base.json", "c/serenity.json", "c/d/serenity.json",
+	}
+
+	for seed := range uint64(trees) {
+		r, files := rand.New(rand.NewPCG(seed, 8)), map[string]string{}
+		r.Shuffle(len(names), func(i, j int) { names[i], names[j] = names[j], names[i] })
+
+		for i, name := range names {
+			cfg := randomConfig(r)
+			if r.IntN(2) == 0 {
+				cfg = map[string]any{} // it only says what it extends
+			}
+
+			var bases []any
+
+			for range min(i, r.IntN(3)) {
+				base, err := filepath.Rel(filepath.Dir(name), names[r.IntN(i)])
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				bases = append(bases, filepath.ToSlash(base))
+			}
+
+			if bases != nil {
+				cfg["extends"] = bases
+			}
+
+			src, err := json.Marshal(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			files[name] = string(src)
+		}
+
+		checkReader(t, project(t, files), names, files)
+	}
+}
+
+func checkReader(t *testing.T, root string, names []string, files map[string]string) {
+	t.Helper()
+
+	reader, seen := NewReader(), map[string]*rules.Config{}
+
+	for _, name := range names {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		got, err := reader.Read(path)
+		want, wantErr := Parse(path, []byte(files[name]))
+
+		if fmt.Sprint(err) != fmt.Sprint(wantErr) {
+			t.Fatalf("%s of %q: got the error %v, want %v", name, files, err, wantErr)
+		}
+
+		if seen[path] = got; got != nil {
+			alike := *got
+			alike.Schema = want.Schema // nothing uses it, and another file can be the same config
+
+			if !reflect.DeepEqual(&alike, want) {
+				t.Fatalf("%s of %q:\ngot  %+v\nwant %+v", name, files, alike, *want)
+			}
+		}
+	}
+
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+
+	for path, before := range seen {
+		if got, _ := reader.Read(path); got != before {
+			t.Fatalf("%s of %q is another config the second time", path, files)
 		}
 	}
 }

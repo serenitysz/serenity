@@ -1,0 +1,56 @@
+# A config can turn the linter off for its folder, or on for it when the one above has it off.
+
+!1 serenity check -f concise
+stdout '\Aon/a\.go:3:1: warn max-params: .*\n\z'
+serenity check -f concise off on/off
+stderr '^warn  nothing was checked: the config sets linter\.use to false$'
+
+cp off.json serenity.json
+!1 serenity check -f concise
+stdout '\Aon/a\.go:3:1: warn max-params: .*\n\z'
+serenity check -f concise -c serenity.json
+stderr '^warn  nothing was checked: the config sets linter\.use to false$'
+serenity check -f concise a.go
+stderr '^warn  nothing was checked: the config sets linter\.use to false$'
+
+# The comments are there all the same.
+cp comment.txt a.go
+serenity suppressions
+cmp stdout suppressions.txt
+
+-- suppressions.txt --
+  a.go
+  3:4  max-params (block): not yet
+
+  off/a.go
+  3:4  max-params (block): not yet
+
+info  2 suppressions in 2 files
+-- off/serenity.json --
+{ "linter": { "use": false } }
+-- off/a.go --
+package off
+
+// @serenity-ignore max-params: not yet
+func F(a, b, c, d, e, f int) {}
+-- on/serenity.json --
+{ "linter": { "preset": "none", "rules": { "max-params": 1 } } }
+-- on/a.go --
+package on
+
+func F(a, b int) {}
+-- on/off/serenity.json --
+{ "extends": "../serenity.json", "linter": { "use": false } }
+-- on/off/a.go --
+package off
+
+func F(a, b int) {}
+-- off.json --
+{ "linter": { "use": false } }
+-- a.go --
+package a
+-- comment.txt --
+package a
+
+// @serenity-ignore max-params: not yet
+func F(a, b int) {}

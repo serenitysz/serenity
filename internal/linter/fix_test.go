@@ -428,7 +428,7 @@ func TestApplyFixes_StopsWhenItDoesNotSettle(t *testing.T) {
 	}
 
 	l := New(fixConfig(), Options{Write: true})
-	l.active = func() *ActiveRules {
+	l.main.active = func() *ActiveRules {
 		return &ActiveRules{File: []rules.Rule{{Check: flipFlop, ID: rules.UseIncDecID}}}
 	}
 

@@ -109,7 +109,7 @@ serenity init
 # Or create it from a config of Revive or golangci-lint.
 serenity migrate
 
-# Check the current module.
+# Check this folder and all the ones in it, other modules too.
 serenity check ./...
 
 # Apply safe automatic fixes.
@@ -215,7 +215,7 @@ serenity config internal/api/handler.go
   <tr>
     <td><code>--config path</code></td>
     <td>global/check</td>
-    <td>Load a specific config file instead of auto-discovery.</td>
+    <td>Use this config for all the files, instead of the <a href="#configuration">closest one</a> to each.</td>
   </tr>
   <tr>
     <td><code>--no-color</code></td>
@@ -245,7 +245,7 @@ serenity config internal/api/handler.go
   <tr>
     <td><code>--max-issues n</code></td>
     <td>check</td>
-    <td>Report only the first <code>n</code> issues, by path and then by position. <code>0</code> means unlimited. The default is <code>issues.max</code>.</td>
+    <td>Report only the first <code>n</code> issues, by path and then by position. <code>0</code> means unlimited. The default is <code>issues.max</code>. A run with <code>--write</code> has no limit.</td>
   </tr>
   <tr>
     <td><code>--max-file-size bytes</code></td>
@@ -560,7 +560,9 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   <code>invocations[0].toolExecutionNotifications</code>. When the config has
   mistakes, <code>problems</code> lists them, each with <code>path</code>,
   <code>line</code>, <code>column</code>, <code>key</code>, <code>message</code>
-  and, when there is one, a <code>suggestion</code> to write instead.
+  and, when there is one, a <code>suggestion</code> to write instead. If they are only in
+  the config of a folder <a href="#monorepos">below</a>, the document has the diagnostics
+  and the <code>summary</code> of the rest too, and then the <code>error</code>.
 </p>
 
 <h3>Coding agents</h3>
@@ -579,8 +581,7 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 <h2 id="configuration">Configuration</h2>
 
 <p>
-  Serenity auto-discovers one of these files from the current working directory
-  upward:
+  The config of a file is the closest one to it, in its folder or in one above:
 </p>
 
 <p>
@@ -595,9 +596,9 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 </p>
 
 <p>
-  Discovery order can be bypassed with <code>--config</code> or with the
-  <code>SERENITY_CONFIG_PATH</code> environment variable. If no config is found,
-  Serenity uses the recommended preset.
+  With <code>--config</code>, or the <code>SERENITY_CONFIG_PATH</code> environment
+  variable, there is only that one, for all the files. Without any config, Serenity uses
+  the recommended preset.
 </p>
 
 <h3>Format</h3>
@@ -798,6 +799,41 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
 
 <p>
   <code>serenity config</code> shows the file and the line that each value comes from.
+</p>
+
+<h3 id="monorepos">Monorepos</h3>
+
+<p>
+  <code>./...</code> goes into every folder, also into those that are another Go module,
+  with or without a <code>go.work</code>. Any of them can have a config of its own, which
+  is for the files there and below, wherever you run Serenity:
+</p>
+
+</div>
+
+```text
+serenity.json                 # for all that has no config of its own
+services/api/serenity.json    # { "extends": "../../serenity.json", ... }
+services/api/api.go           # goes by services/api/serenity.json
+services/web/web.go           # goes by serenity.json
+```
+
+<div align="center">
+
+<p>
+  A config has nothing of the one above it, unless it <a href="#extends">extends</a> it:
+  <code>serenity init</code> in a folder below another config writes one that does. What
+  <code>files.exclude</code> leaves out is not checked, even where there is another config.
+</p>
+
+<p>
+  What is about the whole run comes from the config of the folder where it starts:
+  <code>issues.max</code>, <code>issues.failOn</code> and <code>git.base</code>.
+</p>
+
+<p>
+  If the config in a folder has a mistake, nothing in that folder is checked. The rest is,
+  and then the run says what is wrong and exits with <code>2</code>.
 </p>
 
 <h3>Mistakes in the config</h3>

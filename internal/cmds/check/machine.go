@@ -275,7 +275,7 @@ func jsonFormat(r *report) format {
 			buf = append(buf, `,"failOn":`...)
 			buf = appendJSONString(buf, r.failOn.String())
 			buf = append(buf, `,"failed":`...)
-			buf = strconv.AppendBool(buf, r.failed())
+			buf = strconv.AppendBool(buf, r.failed() || r.unchecked != nil)
 			buf = append(buf, `,"limitReached":`...)
 			buf = strconv.AppendBool(buf, r.limitReached)
 
@@ -283,7 +283,11 @@ func jsonFormat(r *report) format {
 				buf = r.appendJSONChanges(buf)
 			}
 
-			return append(buf, "}}\n"...)
+			if buf = append(buf, '}'); r.unchecked != nil {
+				buf = appendJSONError(buf, r.unchecked)
+			}
+
+			return append(buf, "}\n"...)
 		},
 	}
 }
@@ -382,6 +386,17 @@ func WriteJSONError(w io.Writer, err error) error {
 	buf = strconv.AppendInt(buf, jsonSchemaVersion, 10)
 	buf = append(buf, `,"serenity":`...)
 	buf = appendJSONString(buf, version.Version)
+	buf = append(appendJSONError(buf, err), "}\n"...)
+
+	if _, err := w.Write(buf); err != nil {
+		return exception.InternalError("could not write the error document: %w", err)
+	}
+
+	return nil
+}
+
+// appendJSONError appends the field that says what went wrong.
+func appendJSONError(buf []byte, err error) []byte {
 	buf = append(buf, `,"error":{"kind":`...)
 	buf = appendJSONString(buf, exception.Kind(err))
 	buf = append(buf, `,"message":`...)
@@ -395,20 +410,11 @@ func WriteJSONError(w io.Writer, err error) error {
 	}
 
 	if problems := exception.Problems(err); problems != nil {
-		data, err := json.Marshal(problems)
-		if err != nil {
-			return exception.InternalError("could not encode the problems: %w", err)
-		}
-
+		data, _ := json.Marshal(problems) // text and numbers always can be
 		buf = append(append(buf, `,"problems":`...), data...)
 	}
 
-	buf = append(buf, "}}\n"...)
-	if _, err := w.Write(buf); err != nil {
-		return exception.InternalError("could not write the error document: %w", err)
-	}
-
-	return nil
+	return append(buf, '}')
 }
 
 func appendJSONIntField(buf []byte, key string, v int) []byte {
@@ -567,7 +573,7 @@ func sarifFormat(r *report) format {
 			buf = appendSARIFDriver(buf)
 			buf = appendSARIFRules(buf, ids)
 
-			return append(buf, `]}},"invocations":[{"executionSuccessful":true}]}]}`+"\n"...)
+			return append(appendSARIFInvocation(append(buf, "]}},"...), r.unchecked), "}]}\n"...)
 		},
 	}
 }
@@ -655,7 +661,22 @@ func writeSARIFError(w io.Writer, err error, base string) error {
 	buf := make([]byte, 0, sarifErrorDocumentSize)
 	buf = appendSARIFOpening(buf, base)
 	buf = appendSARIFDriver(buf)
-	buf = append(buf, `]}},"results":[],"invocations":[{"executionSuccessful":false,`...)
+	buf = append(appendSARIFInvocation(append(buf, `]}},"results":[],`...), err), "}]}\n"...)
+
+	if _, err := w.Write(buf); err != nil {
+		return exception.InternalError("could not write the error document: %w", err)
+	}
+
+	return nil
+}
+
+// appendSARIFInvocation says whether the run went well, and what went wrong when it did not.
+func appendSARIFInvocation(buf []byte, err error) []byte {
+	if err == nil {
+		return append(buf, `"invocations":[{"executionSuccessful":true}]`...)
+	}
+
+	buf = append(buf, `"invocations":[{"executionSuccessful":false,`...)
 	buf = append(buf, `"toolExecutionNotifications":[{"level":"error","message":{"text":`...)
 	buf = appendJSONString(buf, exception.Message(err))
 	buf = append(buf, `},"properties":{"kind":`...)
@@ -666,12 +687,7 @@ func writeSARIFError(w io.Writer, err error, base string) error {
 		buf = appendJSONString(buf, hint)
 	}
 
-	buf = append(buf, "}}]}]}]}\n"...)
-	if _, err := w.Write(buf); err != nil {
-		return exception.InternalError("could not write the error document: %w", err)
-	}
-
-	return nil
+	return append(buf, "}}]}]"...)
 }
 
 // appendSARIFOpening opens the log and its run.
