@@ -395,6 +395,9 @@ func WriteJSONError(w io.Writer, err error) error {
 	return nil
 }
 
+// JSONError returns what the field "error" of a document has.
+func JSONError(err error) json.RawMessage { return appendJSONError(nil, err)[len(`,"error":`):] }
+
 // appendJSONError appends the field that says what went wrong.
 func appendJSONError(buf []byte, err error) []byte {
 	buf = append(buf, `,"error":{"kind":`...)

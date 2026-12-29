@@ -3,6 +3,7 @@ package suppressions
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -29,10 +30,11 @@ type Options struct {
 }
 
 type answer struct {
-	Version      int           `json:"version"`
-	Serenity     string        `json:"serenity"`
-	Suppressions []suppression `json:"suppressions"`
-	Summary      summary       `json:"summary"`
+	Version      int             `json:"version"`
+	Serenity     string          `json:"serenity"`
+	Suppressions []suppression   `json:"suppressions"`
+	Summary      summary         `json:"summary"`
+	Error        json.RawMessage `json:"error,omitempty"` // about the folders that it left out
 }
 
 type suppression struct {
@@ -55,18 +57,29 @@ type summary struct {
 	Expired       int `json:"expired"`
 }
 
-// Run writes the suppressions in the files that args name to w.
+// Run writes the suppressions in the files that args name to w. Like serenity check, it leaves the folders out
+// whose configs have problems, and returns the error about them at the end.
 func Run(w io.Writer, args []string, opts Options) error {
-	return document.Write(w, opts.Format, "", func() (document.Document, error) {
+	var leftOut error
+
+	err := document.Write(w, opts.Format, "", func() (document.Document, error) {
 		doc, err := list(args, opts)
-		if err != nil {
+		if doc == nil {
 			return nil, err
 		}
 
+		leftOut = err
+
 		return doc, nil
 	})
+	if err == nil {
+		err = leftOut
+	}
+
+	return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
 }
 
+// list returns no answer when there is nothing to say but the error.
 func list(args []string, opts Options) (*answer, error) {
 	for _, name := range opts.Rules {
 		if _, err := check.FindRule(name); err != nil {
@@ -85,11 +98,13 @@ func list(args []string, opts Options) (*answer, error) {
 	}
 
 	files, err := linter.New(cfg, linter.Options{Configs: configs}).Suppressions(targets)
+	doc := newAnswer(files, opts.Rules)
+
 	if err != nil {
-		return nil, err
+		doc.Error = check.JSONError(err)
 	}
 
-	return newAnswer(files, opts.Rules), nil
+	return doc, err
 }
 
 // newAnswer keeps the suppressions of only the rules named, or of all without any.
