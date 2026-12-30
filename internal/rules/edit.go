@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"go/ast"
 	"go/token"
+	"reflect"
 )
 
 // Edit replaces the bytes of a file from Start to End with Text. A fix is one or more of them,
@@ -89,9 +90,10 @@ func (r *Runner) Text(from, to token.Pos) []byte {
 // Code returns the source of a node.
 func (r *Runner) Code(node ast.Node) string { return string(r.Text(node.Pos(), node.End())) }
 
-// IsSameCode reports whether two parts of the file are written the same.
-func (r *Runner) IsSameCode(a, b ast.Node) bool {
-	return bytes.Equal(r.Text(a.Pos(), a.End()), r.Text(b.Pos(), b.End()))
+// IsSameCode reports whether two expressions of the file are written the same. Most are not even of the same kind,
+// and to know that takes much less than their ends.
+func (r *Runner) IsSameCode(a, b ast.Expr) bool {
+	return reflect.TypeOf(a) == reflect.TypeOf(b) && bytes.Equal(r.Text(a.Pos(), a.End()), r.Text(b.Pos(), b.End()))
 }
 
 // LineAbove returns the line above the one that starts, but for blanks, at pos. It is nil when that has

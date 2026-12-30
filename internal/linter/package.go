@@ -8,6 +8,7 @@ import (
 	"iter"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unicode"
@@ -41,9 +42,6 @@ type pkg struct {
 	// lockTypes are the types that locks tells about, once a rule asks.
 	lockTypes    []string
 	findingLocks sync.Once
-	// headers are those of its files, once a rule asks: see headersFor.
-	headers        []rules.Header
-	readingHeaders sync.Once
 	// twins are the names of functions that differ only in capital letters, once a rule asks.
 	twins        []string
 	findingTwins sync.Once
@@ -66,7 +64,6 @@ func (p *pkg) forget() {
 	p.changed = true
 	p.searches.Clear()
 	p.lockTypes, p.findingLocks = nil, sync.Once{}
-	p.headers, p.readingHeaders = nil, sync.Once{}
 	p.twins, p.findingTwins = nil, sync.Once{}
 }
 
@@ -85,6 +82,8 @@ type file struct {
 	short     []byte // see outline
 	parsing   sync.Once
 	tree      *ast.File // see parsed
+	heading   sync.Once
+	header    *ast.File // see yieldHeader
 
 	// The rest is what linting it leaves.
 
@@ -335,27 +334,42 @@ func mayDefer(src, name []byte) bool {
 func (l *Linter) twinsIn(p *pkg) func() []string {
 	return func() []string {
 		p.findingTwins.Do(func() {
-			p.twins = naming.Twins(func(yield func([]byte) bool) {
-				for i, f := range p.files {
-					if l.read(p, i) && !yield(f.src) {
-						return
+			texts := func(of func(f *file) []byte) iter.Seq[[]byte] {
+				return func(yield func([]byte) bool) {
+					for i, f := range p.files {
+						if l.read(p, i) && !yield(of(f)) {
+							return
+						}
 					}
 				}
-			})
+			}
+
+			p.twins = naming.Twins(texts(func(f *file) []byte { return f.src }), texts((*file).outline))
 		})
 
 		return p.twins
 	}
 }
 
-// headersFor yields to the rules for file own those of the files in its folder.
-func (l *Linter) headersFor(p *pkg, own int) iter.Seq[rules.Header] {
+// headersFor yields to the rules for file own, whose tree is given, those of the files in its folder. Most of them stop
+// at the first one, so each is read when it is due.
+func (l *Linter) headersFor(p *pkg, own int, tree *ast.File) iter.Seq[rules.Header] {
 	return func(yield func(rules.Header) bool) {
 		p.files[own].depends = true
-		p.readingHeaders.Do(func() { p.headers = l.readHeaders(p) })
 
-		for _, header := range p.headers {
-			if !yield(header) {
+		doc, named := p.fileNamed("doc.go"), p.fileNamed(tree.Name.Name+".go")
+		if named == doc {
+			named = -1
+		}
+
+		for _, i := range [...]int{doc, named} {
+			if i >= 0 && !l.yieldHeader(p, i, yield) {
+				return
+			}
+		}
+
+		for i := range p.files {
+			if i != doc && i != named && !l.yieldHeader(p, i, yield) {
 				return
 			}
 		}
@@ -368,25 +382,28 @@ func (l *Linter) headersFor(p *pkg, own int) iter.Seq[rules.Header] {
 	}
 }
 
-// readHeaders reads those of the files of the package.
-func (l *Linter) readHeaders(p *pkg) []rules.Header {
-	headers := make([]rules.Header, 0, len(p.files))
+// yieldHeader yields the header of file i, if it has one, and reports whether to go on.
+func (l *Linter) yieldHeader(p *pkg, i int, yield func(rules.Header) bool) bool {
+	f, checked := p.files[i], l.read(p, i)
 
-	for i, f := range p.files {
-		if checked := l.read(p, i); checked || f.generated {
-			if file := parseHeader(f.src); file != nil {
-				headers = append(headers, rules.Header{File: file, Path: f.path, Checked: checked})
-			}
+	f.heading.Do(func() {
+		if checked || f.generated {
+			f.header = parseHeader(f.src)
 		}
+	})
+
+	return f.header == nil || yield(rules.Header{File: f.header, Path: f.path, Checked: checked})
+}
+
+// fileNamed returns the index of the file with a name, or -1.
+func (p *pkg) fileNamed(name string) int {
+	byName := func(f *file, name string) int { return strings.Compare(filepath.Base(f.path), name) }
+
+	if i, found := slices.BinarySearchFunc(p.files, name, byName); found {
+		return i
 	}
 
-	place := func(h rules.Header) int {
-		return slices.Index([]string{h.Name.Name + ".go", "doc.go"}, filepath.Base(h.Path))
-	}
-
-	slices.SortStableFunc(headers, func(a, b rules.Header) int { return place(b) - place(a) })
-
-	return headers
+	return -1
 }
 
 // parseHeader returns the syntax tree of a file up to its package clause, or nil when it has none.
@@ -419,24 +436,36 @@ func (l *Linter) locks(p *pkg, own int) func(name string) bool {
 
 // lockTypes returns what src, as gofmt writes it, calls the structs that mention sync or atomic.
 func lockTypes(src []byte) (names []string) {
-	for {
-		before, after, found := bytes.Cut(src, []byte(" struct"))
-		if !found {
+	for from, at := 0, 0; ; at++ {
+		dot := bytes.IndexByte(src[at:], '.')
+		if dot < 0 {
 			return names
 		}
 
-		src = after
-
-		body, _, _ := bytes.Cut(after, []byte("\n}"))
-		if !bytes.Contains(body, []byte("sync.")) && !bytes.Contains(body, []byte("atomic.")) {
+		at += dot
+		if !bytes.HasSuffix(src[:at], []byte("sync")) && !bytes.HasSuffix(src[:at], []byte("atomic")) {
 			continue
 		}
 
-		if bytes.HasSuffix(before, []byte("]")) {
-			before = before[:max(bytes.LastIndexByte(before, '['), 0)] // the parameters of the type
+		// A line with only a brace ends the declarations before it.
+		before := src[from:at]
+		before = before[max(bytes.LastIndex(before, []byte("\n}")), 0):]
+
+		for {
+			name, after, found := bytes.Cut(before, []byte(" struct"))
+			if !found {
+				break
+			}
+
+			if bytes.HasSuffix(name, []byte("]")) {
+				name = name[:max(bytes.LastIndexByte(name, '['), 0)] // the parameters of the type
+			}
+
+			names = append(names, string(name[len(bytes.TrimRightFunc(name, isIdentRune)):]))
+			before = after
 		}
 
-		names = append(names, string(before[len(bytes.TrimRightFunc(before, isIdentRune)):]))
+		from = at
 	}
 }
 

@@ -2,6 +2,7 @@ package linter
 
 import (
 	"bytes"
+	"math"
 	"unicode/utf8"
 )
 
@@ -118,27 +119,53 @@ func isGeneratedLine(line []byte) bool {
 
 // indexWord returns the index of the first word in src that is not part of a longer one, or -1. The name of
 // what has none, such as a type that is written out, is nowhere.
+//
+// It looks for the rarest byte of the word: bytes.Index stops at each place that has the first one.
 func indexWord(src, word []byte) int {
 	if len(word) == 0 {
 		return -1
 	}
 
-	for from := 0; ; {
-		i := bytes.Index(src[from:], word)
+	rarest := 0
+
+	for i, c := range word {
+		if rarity[c] > rarity[word[rarest]] {
+			rarest = i
+		}
+	}
+
+	for at := rarest; at < len(src); at++ {
+		i := bytes.IndexByte(src[at:], word[rarest])
 		if i < 0 {
 			return -1
 		}
 
-		start := from + i
-		end := start + len(word)
+		at += i
+		start, end := at-rarest, at-rarest+len(word)
 
-		if (start == 0 || !isIdentByte(src[start-1])) && (end == len(src) || !isIdentByte(src[end])) {
+		if end <= len(src) && string(src[start:end]) == string(word) &&
+			(start == 0 || !isIdentByte(src[start-1])) && (end == len(src) || !isIdentByte(src[end])) {
 			return start
 		}
-
-		from = end
 	}
+
+	return -1
 }
+
+// rarity tells how rare a byte is in the names of Go code. All others are rarer than the lower-case letters.
+var rarity = func() (rank [math.MaxUint8 + 1]uint8) {
+	const fromCommon = "etrnaisolcfudxpmghvbykwzqj"
+
+	for c := range rank {
+		rank[c] = math.MaxUint8
+	}
+
+	for i := range fromCommon {
+		rank[fromCommon[i]] = uint8(i)
+	}
+
+	return rank
+}()
 
 // isIdentByte reports whether c can be part of an identifier. Every byte of a non-ASCII
 // character counts: the ones that are not letters cannot touch an identifier in valid code.

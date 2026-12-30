@@ -1,7 +1,6 @@
 package complexity
 
 import (
-	"bytes"
 	"go/ast"
 	"go/token"
 
@@ -10,7 +9,8 @@ import (
 )
 
 // CountCognitive counts what breaks the flow of a function, so that a reader has to stop: a control statement,
-// and one more for each other one that it is in, an else, a jump to a label, and each change between && and ||.
+// and one more for each other one that it is in, an else, a jump to a label, and each change between && and ||. It also
+// looks for a call of the function itself, which counts once.
 func CountCognitive(runner *rules.Runner, node ast.Node) {
 	size := &runner.Size
 
@@ -29,6 +29,8 @@ func CountCognitive(runner *rules.Runner, node ast.Node) {
 		if n.Label != nil {
 			size.Cognitive++
 		}
+	case *ast.CallExpr:
+		size.CallsItself = size.CallsItself || scope.IsRecursive(runner.Stack, n)
 	case *ast.BinaryExpr:
 		if isLogical(n.Op) && !isInLogical(runner.Stack) {
 			changes, _ := operatorChanges(n, token.ILLEGAL)
@@ -98,29 +100,11 @@ func operatorChanges(expr ast.Expr, last token.Token) (int, token.Token) {
 // types and the other files of the package.
 func MaxCognitiveComplexity(limit int) rules.Check {
 	return func(runner *rules.Runner, node ast.Node) {
-		fn, count := node.(*ast.FuncDecl), runner.Size.Cognitive
-
-		// One that calls itself counts once more. That is only looked for where it makes a difference.
-		if count >= limit && names(runner, fn) && callsItself(runner, fn) {
+		count := runner.Size.Cognitive
+		if runner.Size.CallsItself {
 			count++
 		}
 
-		report(runner, fn, count, limit)
+		report(runner, node.(*ast.FuncDecl), count, limit)
 	}
-}
-
-// names reports whether the body of a function has its name somewhere.
-func names(runner *rules.Runner, fn *ast.FuncDecl) bool {
-	return bytes.Contains(runner.Text(fn.Body.Pos(), fn.Body.End()), []byte(fn.Name.Name))
-}
-
-func callsItself(runner *rules.Runner, fn *ast.FuncDecl) (found bool) {
-	ast.PreorderStack(fn.Body, runner.Stack, func(n ast.Node, stack []ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		found = found || ok && scope.IsRecursive(stack, call)
-
-		return !found
-	})
-
-	return found
 }

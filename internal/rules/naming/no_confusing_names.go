@@ -131,10 +131,11 @@ func hasFunc(runner *rules.Runner, name, receiver string) bool {
 	return false
 }
 
-// Twins returns the names of functions and methods that the files of a package, whose texts it gets, have in
-// more than one way, but for what is deprecated. It does not know if a line that starts with func is in a string.
-func Twins(files iter.Seq[[]byte]) []string {
-	twins := findTwins(files, func([]byte) bool { return false })
+// Twins returns the names of functions and methods that the files of a package have in more than one way, but for what
+// is deprecated. It gets the texts of the files, and shorter ones that still have the line where each function starts.
+// It does not know if such a line is in a string.
+func Twins(files, short iter.Seq[[]byte]) []string {
+	twins := findTwins(short, func([]byte) bool { return false })
 	if len(twins) > 0 { // few packages have any, and only these need a look at the comments
 		twins = findTwins(files, isDeprecated)
 	}
@@ -199,7 +200,12 @@ func funcNames(src []byte) iter.Seq2[[]byte, []byte] {
 				_, rest, _ = bytes.Cut(rest, []byte(") "))
 			}
 
-			if end := bytes.IndexAny(rest, "(["); end > 0 && !yield(rest[:end], above) {
+			end := 0
+			for end < len(rest) && rest[end] != '(' && rest[end] != '[' {
+				end++
+			}
+
+			if 0 < end && end < len(rest) && !yield(rest[:end], above) {
 				return
 			}
 		}

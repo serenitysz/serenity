@@ -70,7 +70,7 @@ func (l *Linter) lintTree(p *pkg, i int, parsed parsedFile) {
 		Declaring:    l.declaring(p, i, tree),
 		Defers:       l.defers(p, i),
 		Locks:        l.locks(p, i),
-		Headers:      l.headersFor(p, i),
+		Headers:      l.headersFor(p, i, tree),
 		Twins:        l.twinsIn(p),
 		GoMinor:      func() int { return l.goFor(p) &^ ofRoot },
 		InRoot:       func() bool { return l.goFor(p)&ofRoot != 0 },

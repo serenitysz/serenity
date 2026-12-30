@@ -40,6 +40,10 @@ func UseInitialisms(initialisms Initialisms) rules.Check {
 
 // wrongIn reports whether a name has an initialism in another case than it should.
 func (i *Initialisms) wrongIn(name string) bool {
+	if isLowerCase(name) {
+		return false // as id is
+	}
+
 	for start := 0; start < len(name); {
 		end := nextWord(name, start)
 		if word := name[start:end]; i.has(word) && i.inCase(word, start == 0) != word {
@@ -52,6 +56,17 @@ func (i *Initialisms) wrongIn(name string) bool {
 	}
 
 	return false
+}
+
+// isLowerCase reports whether a name only has small letters, as most names do.
+func isLowerCase(name string) bool {
+	for i := range len(name) {
+		if name[i] < 'a' || name[i] > 'z' {
+			return false
+		}
+	}
+
+	return true
 }
 
 // takesKeyword reports whether a name is a word of the language that only its _ makes a name, as type_.

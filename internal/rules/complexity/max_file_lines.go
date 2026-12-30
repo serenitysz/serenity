@@ -15,7 +15,7 @@ func MaxFileLines(limit int, skip []string) rules.Check {
 
 		count := runner.TokenFile().LineCount()
 		if count > limit && len(skip) > 0 {
-			count = linesWithout(skip, runner, file.FileStart, file.FileEnd)
+			count = linesWithout(skip, linesOfFile(runner))
 		}
 
 		if count > limit {

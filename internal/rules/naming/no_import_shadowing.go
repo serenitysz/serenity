@@ -3,7 +3,6 @@ package naming
 import (
 	"go/ast"
 	"slices"
-	"strings"
 
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/rules/scope"
@@ -16,17 +15,13 @@ func NoImportShadowing(runner *rules.Runner, node ast.Node) {
 		return
 	}
 
-	for _, spec := range runner.File.Imports {
-		// Most names are in no path, and this is faster than finding the name of the package.
-		if spec.Name == nil && !strings.Contains(spec.Path.Value, id.Name) || rules.ImportName(spec) != id.Name {
-			continue
-		}
-
-		if isInFunction(runner) && !isAssertion(runner, id) && (spec.Name != nil || usesPackage(runner, id.Name)) {
-			runner.Report(id.Pos(), rules.Issue{ArgStr1: rules.PackContext2(id.Name, rules.ImportPath(spec))})
-		}
-
+	spec := runner.Imported(id.Name)
+	if spec == nil || !isInFunction(runner) || isAssertion(runner, id) {
 		return
+	}
+
+	if spec.Name != nil || usesPackage(runner, id.Name) {
+		runner.Report(id.Pos(), rules.Issue{ArgStr1: rules.PackContext2(id.Name, rules.ImportPath(spec))})
 	}
 }
 
@@ -98,25 +93,5 @@ func isMethod(expr ast.Expr, name string) bool {
 // usesPackage reports whether the file uses a package by a name that comes from the end of its path, which
 // may not be the one that the package has.
 func usesPackage(runner *rules.Runner, name string) bool {
-	return rules.Remember(&runner.Memo, "package "+name, func() (found bool) {
-		var stack []ast.Node
-
-		ast.Inspect(runner.File, func(node ast.Node) bool {
-			if node == nil {
-				stack = stack[:len(stack)-1]
-				return true
-			}
-
-			if sel, ok := node.(*ast.SelectorExpr); ok && scope.IsNamed(sel.X, name) {
-				declared, _ := scope.Find(stack, sel.X.(*ast.Ident))
-				found = found || declared == nil
-			}
-
-			stack = append(stack, node)
-
-			return true
-		})
-
-		return found
-	})
+	return rules.Remember(&runner.Memo, "package "+name, func() bool { return scope.UsesPackage(runner, name) })
 }

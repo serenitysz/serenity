@@ -54,8 +54,23 @@ var outsideWord, lastOfDot = func() (outside, dot byteGroups) {
 
 const symbolDot = "·"
 
+// fewWords is how many words take less time one by one than all at once.
+const fewWords = 6
+
 // in returns the words that src has, not as a part of a longer one.
-func (s *wordSet) in(src []byte) []string { return s.find(src, &outsideWord) }
+func (s *wordSet) in(src []byte) (found []string) {
+	if len(s.words) > fewWords {
+		return s.find(src, &outsideWord)
+	}
+
+	for _, word := range s.words {
+		if indexWord(src, []byte(word)) >= 0 {
+			found = append(found, word)
+		}
+	}
+
+	return found
+}
 
 // inAssembly returns the words that name a symbol of the package in assembly, such as ·name.
 func (s *wordSet) inAssembly(src []byte) []string { return s.find(src, &lastOfDot) }

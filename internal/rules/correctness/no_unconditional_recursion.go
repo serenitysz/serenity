@@ -1,7 +1,6 @@
 package correctness
 
 import (
-	"bytes"
 	"go/ast"
 	"go/token"
 
@@ -12,16 +11,30 @@ import (
 
 // NoUnconditionalRecursion reports a function that always gets to a call of itself.
 func NoUnconditionalRecursion(runner *rules.Runner, node ast.Node) {
-	fn := node.(*ast.FuncDecl)
-	if fn.Body == nil || !bytes.Contains(runner.Text(fn.Body.Pos(), fn.Body.End()), []byte(fn.Name.Name)) {
+	const inFunction = 2 // how many nodes of the stack the function sees
+
+	// Few functions have such a call, so only these are looked at.
+	call := node.(*ast.CallExpr)
+
+	fn, ok := runner.Stack[inFunction-1].(*ast.FuncDecl)
+	if !ok || fn.Body == nil || scope.NameOfItself(fn, call) == nil {
 		return
 	}
 
-	search := recursion{runner: runner, stack: append(runner.Stack[:len(runner.Stack):len(runner.Stack)], fn.Body)}
-	search.list(fn.Body.List)
+	always := rules.Remember(&runner.CurrentFunc.Memo, "recursion", func() *ast.CallExpr {
+		stack := runner.Stack
+		runner.Stack = stack[:inFunction:inFunction]
 
-	if search.call != nil {
-		runner.Report(search.call.Pos(), rules.Issue{ArgStr1: fn.Name.Name})
+		search := recursion{runner: runner, stack: append(runner.Stack, fn.Body)}
+		search.list(fn.Body.List)
+
+		runner.Stack = stack
+
+		return search.call
+	})
+
+	if call == always {
+		runner.Report(call.Pos(), rules.Issue{ArgStr1: fn.Name.Name})
 	}
 }
 

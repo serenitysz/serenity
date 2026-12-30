@@ -37,6 +37,9 @@ type param struct {
 	id   *ast.Ident
 	fn   ast.Node
 	used bool
+	// hidden is set when something in the function has the same name: only then takes it a search to know
+	// what the name means.
+	hidden bool
 }
 
 // key is one of a composite literal of a type, with the name of a parameter. In a struct it is a field.
@@ -90,7 +93,17 @@ func (w *walker) run(node ast.Node, active []rules.Rule) {
 
 // name visits an identifier that its parent, the last node of the stack, declares.
 func (w *walker) name(id *ast.Ident) {
-	if len(w.active.Name) > 0 && id != nil && id.Name != "_" && id.Name != "." {
+	if id == nil || id.Name == "_" || id.Name == "." {
+		return
+	}
+
+	if w.unused > 0 {
+		for i := range w.params {
+			w.params[i].hidden = w.params[i].hidden || w.params[i].id.Name == id.Name
+		}
+	}
+
+	if len(w.active.Name) > 0 {
 		w.enter(id, w.active.Name)
 		w.leave()
 	}
@@ -215,7 +228,7 @@ func (w *walker) use(id *ast.Ident) {
 			continue
 		}
 
-		if _, at := scope.Find(w.stack, id); w.stack[at] != p.fn || scope.IsReplaced(p.fn, id) {
+		if p.hidden && !w.means(id, p) {
 			continue
 		}
 
@@ -230,6 +243,13 @@ func (w *walker) use(id *ast.Ident) {
 
 		return
 	}
+}
+
+// means reports whether an identifier with the name of a parameter is it.
+func (w *walker) means(id *ast.Ident, p *param) bool {
+	_, at := scope.Find(w.stack, id)
+
+	return w.stack[at] == p.fn && !scope.IsReplaced(p.fn, id)
 }
 
 // isKey reports whether a parameter is a key of a map or a list.
