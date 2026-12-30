@@ -80,7 +80,7 @@ func CanDropIn(runner *rules.Runner, typ ast.Expr) bool {
 // may have taken away, which lost tells.
 func Unused(runner *rules.Runner, lost func(name string) bool) *rules.Edit {
 	for _, spec := range runner.File.Imports {
-		if name := nameOf(spec); name != "" && lost(name) && !isUsed(runner.File, name) {
+		if name := nameOf(spec); name != "" && lost(name) && !scope.UsesPackage(runner, name) {
 			if edit := drop(runner, spec); edit != nil {
 				return edit
 			}
@@ -154,9 +154,7 @@ func specOf(file *ast.File, path string) *ast.ImportSpec {
 // isTaken reports whether something keeps a file from importing a package as name: an import, whose path
 // may tell another name, or a declaration of the package.
 func isTaken(runner *rules.Runner, name string) bool {
-	isName := func(spec *ast.ImportSpec) bool { return rules.ImportName(spec) == name }
-
-	if slices.ContainsFunc(runner.File.Imports, isName) || isUsed(runner.File, name) {
+	if runner.Imported(name) != nil || scope.UsesPackage(runner, name) {
 		return true
 	}
 
@@ -187,34 +185,6 @@ func nameOf(spec *ast.ImportSpec) string {
 	}
 
 	return rules.ImportName(spec)
-}
-
-// isUsed reports whether a file uses a package called name: it has a name.X, and nothing in it declares the name.
-func isUsed(file *ast.File, name string) bool {
-	var stack []ast.Node
-
-	used := false
-
-	ast.Inspect(file, func(n ast.Node) bool {
-		switch {
-		case used:
-			return false
-		case n == nil:
-			stack = stack[:len(stack)-1]
-			return true
-		}
-
-		if sel, ok := n.(*ast.SelectorExpr); ok && scope.IsNamed(sel.X, name) {
-			hidden, _ := scope.Find(stack, sel.X.(*ast.Ident))
-			used = hidden == nil
-		}
-
-		stack = append(stack, n)
-
-		return true
-	})
-
-	return used
 }
 
 // addImports returns the edit that adds imports of paths to the first import declaration that can take them,

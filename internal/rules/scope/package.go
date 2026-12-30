@@ -1,6 +1,7 @@
 package scope
 
 import (
+	"bytes"
 	"go/ast"
 	"go/token"
 	"slices"
@@ -33,6 +34,27 @@ func imports(file *ast.File, path, name string) bool {
 	})
 }
 
+// UsesPackage reports whether a file uses a package called name: it has a name.X, and nothing in it declares the name.
+func UsesPackage(runner *rules.Runner, name string) (found bool) {
+	for _, decl := range runner.File.Decls {
+		// The text says of most declarations that they do not, and that is faster than a walk.
+		if found || !bytes.Contains(runner.Text(decl.Pos(), decl.End()), []byte(name)) {
+			continue
+		}
+
+		ast.PreorderStack(decl, []ast.Node{runner.File}, func(node ast.Node, stack []ast.Node) bool {
+			if sel, ok := node.(*ast.SelectorExpr); ok && !found && IsNamed(sel.X, name) {
+				declared, _ := Find(stack, sel.X.(*ast.Ident))
+				found = declared == nil
+			}
+
+			return !found
+		})
+	}
+
+	return found
+}
+
 // IsPredeclared reports whether a name of the language, such as any, has its usual meaning in the node being
 // visited: nothing around it, nor in the package, declares it, and the file does not import something as it.
 func IsPredeclared(runner *rules.Runner, name string) bool {
@@ -46,8 +68,7 @@ func IsPredeclaredAt(runner *rules.Runner, name string, pos token.Pos) bool {
 	}
 
 	return rules.Remember(&runner.Memo, name, func() bool {
-		isName := func(spec *ast.ImportSpec) bool { return rules.ImportName(spec) == name }
-		if slices.ContainsFunc(runner.File.Imports, isName) {
+		if runner.Imported(name) != nil {
 			return false
 		}
 

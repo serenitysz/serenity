@@ -18,7 +18,7 @@ func MaxFuncLines(limit int, skip []string) rules.Check {
 
 		count := runner.Lines(fn)
 		if count > limit && len(skip) > 0 {
-			count = linesWithout(skip, runner, fn.Pos(), fn.End())
+			count = linesWithout(skip, countLines(runner, fn.Pos(), fn.End()))
 		}
 
 		if count > limit {

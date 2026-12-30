@@ -5,7 +5,6 @@ import (
 	"go/token"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/serenitysz/serenity/internal/rules"
 	"github.com/serenitysz/serenity/internal/rules/scope"
@@ -26,7 +25,11 @@ func NoDurationUnitSuffix(runner *rules.Runner, node ast.Node) {
 // unitOf returns the unit of time, plural or not, at the end of a name that has more than that. Min is not
 // one of them: it often means the lowest value.
 func unitOf(name string) string {
-	start := strings.LastIndexFunc(name, unicode.IsUpper)
+	start := len(name) - 1
+	for start > 0 && (name[start] < 'A' || name[start] > 'Z') {
+		start--
+	}
+
 	if start > 0 && name[start:] == "S" && name[start-1] == 'M' {
 		start--
 	}

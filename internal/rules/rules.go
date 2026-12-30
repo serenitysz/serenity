@@ -41,8 +41,9 @@ type Runner struct {
 	Suppressions    *Suppressions
 	rule            *Rule // the one that is running
 	tokenFile       *token.File
-	lines           []int // of tokenFile, set by locate
-	line            int   // the index in lines that locate found last
+	imported        []string // the names of the imports, set by Imported
+	lines           []int    // of tokenFile, set by locate
+	line            int      // the index in lines that locate found last
 	CurrentFunc     FunctionContext
 	Parent          ast.Node
 	// Stack holds the nodes from the file down to the node being visited, which is last.
@@ -55,13 +56,22 @@ type Runner struct {
 	// Size is what the rules about the size of a function have counted so far in the declaration that has the
 	// node being visited.
 	Size Size
+	// FileLines are those of the file, once a rule has counted them.
+	FileLines LineCount
 	// Texts are the strings that a rule has seen so far in the file.
 	Texts []Text
 }
 
 // Size is how much there is in a function declaration, with the function literals in it. The rules with a
 // limit for one of these count while the walk goes on, so that none of them walks the function again.
-type Size struct{ Statements, Paths, Cognitive int }
+type Size struct {
+	Statements, Paths, Cognitive int
+	CallsItself                  bool
+}
+
+// LineCount has how many lines have code, how many of these also have a comment, how many only have comments, and how
+// many are blank, also those in a string. The blank ones in a comment are none of these.
+type LineCount struct{ Code, Both, Comments, Blank int }
 
 // Text is a string literal, and the closest call that it is an argument of, or nil.
 type Text struct {
@@ -108,12 +118,13 @@ func (r *Runner) TokenFile() *token.File {
 
 // Lines returns how many lines a node takes, or 0 for a file without positions.
 func (r *Runner) Lines(node ast.Node) int {
-	file := r.TokenFile()
-	if file == nil {
+	if r.TokenFile() == nil {
 		return 0
 	}
 
-	return file.PositionFor(node.End(), false).Line - file.PositionFor(node.Pos(), false).Line + 1
+	last := r.Line(node.End()) // first, as an issue is often where the node starts, and locate keeps the last line
+
+	return int(last-r.Line(node.Pos())) + 1
 }
 
 // Line returns the line of a position, or 0 for a file without positions.
@@ -188,13 +199,28 @@ func IsBasicType(name string) bool {
 // so few issues should need it.
 func (r *Runner) FilesDeclaring(name string) iter.Seq[*ast.File] {
 	// A package does not declare what one of its files imports.
-	isImport := func(spec *ast.ImportSpec) bool { return ImportName(spec) == name }
-
-	if r.Declaring == nil || slices.ContainsFunc(r.File.Imports, isImport) {
+	if r.Declaring == nil || r.Imported(name) != nil {
 		return slices.Values([]*ast.File{r.File})
 	}
 
 	return r.Declaring(name)
+}
+
+// Imported returns the first import that the file has under a name, or nil.
+func (r *Runner) Imported(name string) *ast.ImportSpec {
+	if r.imported == nil {
+		r.imported = make([]string, len(r.File.Imports))
+
+		for i, spec := range r.File.Imports {
+			r.imported[i] = ImportName(spec)
+		}
+	}
+
+	if i := slices.Index(r.imported, name); i >= 0 {
+		return r.File.Imports[i]
+	}
+
+	return nil
 }
 
 // Suppressed reports whether a suppression comment covers an issue of the running rule at pos.
@@ -257,15 +283,33 @@ func (r *Runner) locate(pos token.Pos) (path string, line, column int) {
 	offset := int(pos) - file.Base()
 
 	if i := r.line; offset < r.lines[i] || i+1 < len(r.lines) && offset >= r.lines[i+1] {
-		i, found := slices.BinarySearch(r.lines, offset)
-		if !found {
-			i--
-		}
-
-		r.line = i
+		r.line = lineNear(i, r.lines, offset)
 	}
 
 	return file.Name(), r.line + 1, offset - r.lines[r.line] + 1
+}
+
+// lineNear returns the index of the line that has an offset. It looks further and further away from another line,
+// which most of the time is close.
+func lineNear(line int, starts []int, offset int) int {
+	const wider = 2
+
+	from, to := line, line+1
+
+	for step := 1; offset < starts[from]; step *= wider {
+		from, to = max(from-step, 0), from
+	}
+
+	for step := 1; to < len(starts) && offset >= starts[to]; step *= wider {
+		from, to = to, min(to+step, len(starts))
+	}
+
+	i, found := slices.BinarySearch(starts[from:to], offset)
+	if !found {
+		i--
+	}
+
+	return from + i
 }
 
 // FixFlag returns the flag of the issues of a rule with the fix setting s, 0 for none.

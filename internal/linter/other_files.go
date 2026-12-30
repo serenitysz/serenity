@@ -35,13 +35,7 @@ func (l *Linter) othersOf(p *pkg) *otherFiles {
 func (l *Linter) readOtherFiles(p *pkg) *otherFiles {
 	in := folder{filepath.Dir(p.files[0].path), p.job.entries}
 
-	others, err := probeOtherFiles(l.changes, p.texts, in, func(name string) bool {
-		_, found := slices.BinarySearchFunc(p.files, name, func(f *file, name string) int {
-			return strings.Compare(filepath.Base(f.path), name)
-		})
-
-		return found
-	})
+	others, err := probeOtherFiles(l.changes, p.texts, in, func(name string) bool { return p.fileNamed(name) >= 0 })
 	if err != nil || loadPackageSources(others) != nil {
 		return &otherFiles{incomplete: true}
 	}

@@ -162,7 +162,7 @@ func (a *ActiveRules) add(id uint16, set *rules.RuleConfig) {
 	case rules.NoReturnInDeferID:
 		on(&a.DeferStmt, correctness.NoReturnInDefer)
 	case rules.NoUnconditionalRecursionID:
-		on(&a.FuncDecl, correctness.NoUnconditionalRecursion)
+		on(&a.CallExpr, correctness.NoUnconditionalRecursion)
 	case rules.NoValueReceiverChangesID:
 		on(&a.AssignStmt, correctness.NoValueReceiverChanges)
 		on(&a.IncDecStmt, correctness.NoValueReceiverChanges)
@@ -179,7 +179,7 @@ func (a *ActiveRules) add(id uint16, set *rules.RuleConfig) {
 		on(&a.CallExpr, concurrency.NoWaitgroupGoMisuse)
 	case rules.MaxCognitiveComplexityID:
 		count(complexity.MaxCognitiveComplexity(limit), complexity.CountCognitive,
-			append(control, &a.BinaryExpr, &a.BranchStmt)...)
+			append(control, &a.BinaryExpr, &a.BranchStmt, &a.CallExpr)...)
 	case rules.MaxCyclomaticComplexityID:
 		count(complexity.MaxCyclomaticComplexity(limit), complexity.CountPaths,
 			&a.IfStmt, &a.ForStmt, &a.RangeStmt, &a.CaseClause, &a.CommClause, &a.BinaryExpr)

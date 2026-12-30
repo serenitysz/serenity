@@ -8,8 +8,6 @@ import (
 	"github.com/serenitysz/serenity/internal/rules"
 )
 
-const space = " \t\r\n"
-
 // Where a block has empty lines, in the order of the options in the message.
 const (
 	atStart = iota
@@ -22,27 +20,50 @@ func NoPaddedBlocks(runner *rules.Runner, node ast.Node) {
 	start := block.Lbrace + 1
 
 	inside := runner.Text(start, block.Rbrace)
-	if len(bytes.Trim(inside, space)) == 0 {
+
+	blanks := leading(inside)
+	if len(blanks) == len(inside) {
 		return
 	}
 
-	end := inside[len(bytes.TrimRight(inside, space)):]
-	if hasEmptyLine(end) {
+	if end := trailing(inside); hasEmptyLine(end) {
 		runner.ReportFixable(block.Rbrace, rules.Issue{ArgInt1: atEnd},
 			withoutEmptyLines(runner, block.Rbrace-token.Pos(len(end)), end))
 	}
 
 	// A comment in the line of the brace is about the whole block.
-	if bytes.HasPrefix(bytes.TrimLeft(inside, " \t"), []byte("//")) {
+	if bytes.HasPrefix(inside[len(blanks):], []byte("//")) && !bytes.ContainsAny(blanks, "\r\n") {
 		comment := bytes.IndexByte(inside, '\n')
 		start, inside = start+token.Pos(comment), inside[comment:]
+		blanks = leading(inside)
 	}
 
-	code := bytes.TrimLeft(inside, space)
-	if blanks := inside[:len(inside)-len(code)]; len(code) > 0 && hasEmptyLine(blanks) && !isIndented(runner, block) {
+	if len(blanks) < len(inside) && hasEmptyLine(blanks) && !isIndented(runner, block) {
 		runner.ReportFixable(block.Lbrace, rules.Issue{ArgInt1: atStart}, withoutEmptyLines(runner, start, blanks))
 	}
 }
+
+// leading returns the white space that a text starts with.
+func leading(text []byte) []byte {
+	end := 0
+	for end < len(text) && isSpace(text[end]) {
+		end++
+	}
+
+	return text[:end]
+}
+
+// trailing returns the white space that a text ends with.
+func trailing(text []byte) []byte {
+	start := len(text)
+	for start > 0 && isSpace(text[start-1]) {
+		start--
+	}
+
+	return text[start:]
+}
+
+func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
 
 // hasEmptyLine reports whether blanks have a line of their own.
 func hasEmptyLine(blanks []byte) bool {
@@ -64,7 +85,6 @@ func isIndented(runner *rules.Runner, block *ast.BlockStmt) bool {
 // indentation returns the blanks that the line of pos starts with.
 func indentation(runner *rules.Runner, pos token.Pos) []byte {
 	line := runner.Text(runner.File.FileStart, pos)
-	line = line[bytes.LastIndexByte(line, '\n')+1:]
 
-	return line[:len(line)-len(bytes.TrimLeft(line, space))]
+	return leading(line[bytes.LastIndexByte(line, '\n')+1:])
 }

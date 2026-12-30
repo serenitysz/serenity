@@ -5,13 +5,14 @@ import (
 	"go/parser"
 	"go/token"
 	"math/rand/v2"
+	"strings"
 	"testing"
 )
 
 func TestReportLocatesLikeTheFileSet(t *testing.T) {
 	t.Parallel()
 
-	const src = "package a\n\n//line other.go:90\nvar x = 1\n\n\nvar (\n\ty = 2\n\tz = 3\n)\n// end"
+	src := "package a\n\n//line other.go:90\nvar x = 1\n\n\nvar (\n\ty = 2\n\tz = 3\n)\n" + strings.Repeat("//\n\n", 40) + "// end"
 
 	fset := token.NewFileSet()
 
@@ -48,6 +49,17 @@ func TestReportLocatesLikeTheFileSet(t *testing.T) {
 			t.Fatalf("position %d: got %s:%d:%d, want %v", pos, got.Path, got.Line, got.Column, want)
 		}
 	}
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n != nil {
+			want := fset.PositionFor(n.End(), false).Line - fset.PositionFor(n.Pos(), false).Line + 1
+			if got := runner.Lines(n); got != want {
+				t.Errorf("%T at %d: got %d lines, want %d", n, n.Pos(), got, want)
+			}
+		}
+
+		return true
+	})
 
 	report(token.NoPos)
 

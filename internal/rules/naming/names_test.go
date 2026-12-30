@@ -79,7 +79,7 @@ func TestTwins(t *testing.T) {
 			}
 		}
 
-		if got := Twins(srcs); !slices.Equal(got, tt.want) {
+		if got := Twins(srcs, srcs); !slices.Equal(got, tt.want) {
 			t.Errorf("%s: got %q, want %q", name, got, tt.want)
 		}
 	}
@@ -163,6 +163,38 @@ func TestWithUnit_IsSaid(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// The unit is what the letters from the last capital on say, whatever the capitals of other languages.
+func TestUnitOf(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]string{
+		"timeoutSecs": "Secs", "timeoutMS": "MS", "timeoutMs": "Ms", "delayMins": "Mins", "waitHour": "Hour",
+		"delayMin": "", "secs": "", "Secs": "", "MS": "", "timeout": "", "": "", "x": "", "timeoutSecsÉ": "", "éSec": "Sec",
+		"timeoutSecÉté": "", "ÉSecs": "Secs", "timeoutS": "", "itemS": "", "HMS": "MS",
+	} {
+		if got := unitOf(name); got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
+		}
+	}
+}
+
+// No name in lower case is wrong, so nothing looks for the initialisms in one.
+func TestWrongIn_LowerCase(t *testing.T) {
+	t.Parallel()
+
+	names := &Initialisms{Words: []string{"PCR", "Kit"}}
+
+	for _, word := range []string{"id", "ids", "url", "api", "https", "pcr", "kit", "name", "x"} {
+		if fixed := names.inCase(word, true); fixed != word || names.wrongIn(word) {
+			t.Errorf("%s: got %q", word, fixed)
+		}
+
+		if !names.wrongIn("a"+strings.ToUpper(word[:1])+word[1:]) && names.has(word) && word != "x" {
+			t.Errorf("%s is fine after another word", word)
 		}
 	}
 }

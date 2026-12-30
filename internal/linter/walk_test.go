@@ -216,6 +216,14 @@ func TestWalkMatchesInspect(t *testing.T) {
 
 			all := inspectVisits(file)
 
+			// Without rules for the other nodes the walk still knows which names something hides.
+			alone, some := recordingRules()
+			(&Linter{}).runFile(&rules.Runner{File: file, Issues: new([]rules.Issue)}, file, &ActiveRules{Unused: some.Unused})
+
+			if got, want := *alone["Unused"], *visits["Unused"]; !slices.EqualFunc(got, want, func(a, b ruleVisit) bool { return a.node == b.node }) {
+				t.Fatalf("%s: %d unused names without other rules, want %d", path, len(got), len(want))
+			}
+
 			for list, got := range visits {
 				want := all[list]
 				if len(*got) != len(want) {
