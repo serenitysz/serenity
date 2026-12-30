@@ -80,6 +80,54 @@ func name() string { return "" }
 
 func shadowed(shadowed func()) { shadowed() }
 
+func inIf() int {
+	if inIf := later(); inIf != nil {
+		inIf()
+	} else if inIf := factorial; inIf(3) > 2 {
+		return 1
+	}
+
+	return 0
+}
+
+func inCondition(n int) bool {
+	if inCondition := either; inCondition(n) {
+		return true
+	}
+
+	return false
+}
+
+func inSwitch(n int) {
+	switch inSwitch := either; inSwitch(n) {
+	case true:
+	}
+}
+
+func inLoop(n int) {
+	for inLoop := either; inLoop(n); n-- {
+	}
+}
+
+func inLiteral() {
+	func(inLiteral func()) { inLiteral() }(outside)
+}
+
+func inResult() {
+	func() (inResult func()) {
+		inResult()
+		return nil
+	}()
+}
+
+func (s shape) inOther(o shape) bool {
+	if s := o; s.inOther(o) {
+		return true
+	}
+
+	return false
+}
+
 func outside()
 
 // This one is not done yet: it has no receiver.
