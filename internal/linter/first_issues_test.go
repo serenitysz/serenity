@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/serenitysz/serenity/internal/rules"
@@ -104,6 +105,58 @@ func TestProcessPath_LimitOnOneFile(t *testing.T) {
 
 	if len(issues) != 2 || issues[0].Line != 6 || issues[1].Line != 8 {
 		t.Fatalf("got %v, want the issues of lines 6 and 8", issues)
+	}
+}
+
+// To render an issue takes longer than to find it, so a limited run renders only those that it writes. It
+// does not wait for a package to end before another worker helps with its files, but it starts with few.
+func TestRun_LimitWastesNothing(t *testing.T) {
+	const files, issuesPerFile, workers = 60, 30, 16
+
+	dir := t.TempDir()
+
+	for i := range files {
+		body := "package p\n" + strings.Repeat("\nvar _ = f(42)\n", issuesPerFile)
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%02d.go", i)), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
+
+	for _, limit := range []int{1, 20, issuesPerFile, 3*issuesPerFile + 1, files * issuesPerFile, files*issuesPerFile + 1} {
+		for _, mode := range []string{"no cache", "cold cache", "warm cache"} {
+			var renderers, rendered, written atomic.Int64
+
+			l := New(magicNumbersConfig(mode != "no cache"), Options{MaxIssues: limit})
+			l.Workers = workers
+
+			err := l.Run([]string{dir}, func() Renderer {
+				renderers.Add(1)
+
+				return func(issues []rules.Issue, _ Sources) func() error {
+					rendered.Add(int64(len(issues)))
+
+					return func() error {
+						written.Add(int64(len(issues)))
+						return nil
+					}
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if want := int64(min(limit, files*issuesPerFile)); written.Load() != want || rendered.Load() != want {
+				t.Errorf("limit %d, %s: rendered %d issues and wrote %d, want %d", limit, mode, rendered.Load(), written.Load(), want)
+			}
+
+			// One is of the goroutine that writes, and one of the first worker.
+			most := int64(1 + maxFirstWorkers + files/filesPerWorker)
+			if got := renderers.Load(); mode == "no cache" && limit > issuesPerFile && got < 3 || got > most {
+				t.Errorf("limit %d, %s: %d renderers, want 3 to %d", limit, mode, got, most)
+			}
+		}
 	}
 }
 
