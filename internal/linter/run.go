@@ -36,6 +36,11 @@ const (
 	// maxCachedWorkers is enough for packages the cache answers: reading and rendering issues is
 	// bound by memory, and more workers only add CPU time.
 	maxCachedWorkers = 6
+	// maxFirstWorkers is enough for a run with a limit, which often ends after a few files: more take as
+	// long, and much more CPU time. Another can join them for each filesPerWorker files linted, as the run
+	// may go through all.
+	maxFirstWorkers = 4
+	filesPerWorker  = 32
 )
 
 // Renderer prepares the output of a few issues, sorted by path and position, and returns the
@@ -75,6 +80,13 @@ type run struct {
 	// reads is set when the run checks nothing, so that a config with the linter off changes nothing.
 	reads bool
 
+	// linting has the workers. started counts them, up to workers, and linted the files that they are done with.
+	linting     sync.WaitGroup
+	started     atomic.Int64
+	linted      atomic.Int64
+	workers     int
+	newRenderer func() Renderer
+
 	// open is how many packages are not finished, plus one while the walker looks for more.
 	open     atomic.Int64
 	finished chan struct{} // closed when open drops to 0
@@ -113,9 +125,8 @@ type segment struct {
 
 type chunk struct {
 	write func() error
-	// issues are what it writes, and sources their files. After write is set they are only valid in a
-	// run with a limit, which renders them again to cut the last chunk. Without write they are a long
-	// list for the writer to render.
+	// issues are what it writes, which are only valid without write: then they are a list for the writer to
+	// render, and sources has their files.
 	issues  []rules.Issue
 	sources Sources
 }
@@ -139,14 +150,14 @@ func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 	workers := max(l.Workers, 1)
 	r := l.newRun(workers, l.MaxIssues)
 
-	var wg sync.WaitGroup
-	r.startWorkers(&wg, workers, l.isCached(folders), newRenderer)
+	r.newRenderer = newRenderer
+	r.startWorkers(l.isCached(folders))
 
 	go r.sendTargets(targets, folders)
 
 	out := writer{run: r, render: newRenderer(), left: l.MaxIssues}
-	err = out.writeAll(&wg)
-	wg.Wait()
+	err = out.writeAll()
+	r.linting.Wait()
 
 	for _, p := range l.projects {
 		_ = p.cache.close() // the next run is slower without the cache, and nothing else
@@ -164,6 +175,7 @@ func (l *Linter) newRun(workers, limit int) *run {
 		chunks: make(chan func(Renderer)),
 		first:  newFirstIssues(limit),
 
+		workers:  workers,
 		finished: make(chan struct{}),
 	}
 	r.open.Store(1)
@@ -228,44 +240,54 @@ func (r *run) sendTargets(targets, folders []string) {
 	}
 }
 
-// startWorkers starts the first workers, and another for each package linted, up to workers.
+// startWorkers starts the first workers. Each package linted adds another, and so does each file that finds the
+// others busy.
 //
-// With a limit it starts one, and stops adding them once the limit is reached: a limit often
-// falls in the first packages, and the packages other workers would have started by then are
-// wasted CPU. With a filled cache it starts maxCachedWorkers, and only packages that changed add
-// more. The workers can double with every round, so a run that needs all of them soon has them.
-func (r *run) startWorkers(wg *sync.WaitGroup, workers int, isCached bool, newRenderer func() Renderer) {
-	var started atomic.Int64
-	var work func()
-
-	work = func() {
-		w := worker{run: r, render: newRenderer()}
-
-		for job := w.next(); job != nil; job = w.next() {
-			most := int64(workers)
-			if cached := w.lint(job); cached {
-				most = min(most, maxCachedWorkers)
-			}
-
-			if n := started.Load(); n < most && !r.first.reached() && started.CompareAndSwap(n, n+1) {
-				wg.Go(work)
-			}
-		}
-	}
-
-	initial := workers
+// With a limit it starts one, few join it at first, and none does once the limit is reached: a limit often
+// falls in the first packages, and what other workers would have started by then is wasted CPU. With a filled
+// cache it starts maxCachedWorkers, and only packages that changed add more. The workers can double with
+// every round, so a run that needs all of them soon has them.
+func (r *run) startWorkers(isCached bool) {
+	initial := r.workers
 
 	switch {
 	case r.l.MaxIssues > 0:
 		initial = 1
 	case isCached:
-		initial = min(workers, maxCachedWorkers)
+		initial = min(r.workers, maxCachedWorkers)
 	}
 
-	started.Store(int64(initial))
-
 	for range initial {
-		wg.Go(work)
+		r.addWorker(r.workers, nil)
+	}
+}
+
+// addWorker starts another worker, which first helps with p unless it is nil. It does not when there are as
+// many as most, or when the limit is reached.
+func (r *run) addWorker(most int, p *pkg) {
+	if r.l.MaxIssues > 0 {
+		most = min(most, maxFirstWorkers+int(r.linted.Load())/filesPerWorker)
+	}
+
+	if n := r.started.Load(); n < int64(most) && !r.first.reached() && r.started.CompareAndSwap(n, n+1) {
+		r.linting.Go(func() { r.work(p) })
+	}
+}
+
+func (r *run) work(p *pkg) {
+	w := worker{run: r, render: r.newRenderer()}
+
+	if p != nil {
+		w.lintFiles(p)
+	}
+
+	for job := w.next(); job != nil; job = w.next() {
+		most := r.workers
+		if cached := w.lint(job); cached {
+			most = min(most, maxCachedWorkers)
+		}
+
+		r.addWorker(most, nil)
 	}
 }
 
@@ -375,10 +397,12 @@ func (w *worker) lintFiles(p *pkg) {
 			select {
 			case w.run.files <- p:
 			default: // every worker is busy
+				w.run.addWorker(w.run.workers, p)
 			}
 		}
 
 		w.run.l.lintFile(p, i)
+		w.run.linted.Add(1)
 
 		if f := p.files[i]; len(f.waiting) == 0 && !w.run.l.needsWhole() {
 			w.renderFile(p.job, f)
@@ -487,9 +511,10 @@ func (w *worker) renderAll(job *packageJob, issues []rules.Issue, sources Source
 	}
 }
 
-// renderList renders issues in chunks, or leaves them to the writer when they are too many.
+// renderList renders issues in chunks. It leaves them to the writer when they are too many, and when there is a limit:
+// most would never be written.
 func (r *run) renderList(renderer Renderer, issues []rules.Issue, sources Sources) []chunk {
-	if len(issues) > issuesPerPart {
+	if r.l.MaxIssues > 0 || len(issues) > issuesPerPart {
 		return []chunk{{issues: issues, sources: sources}}
 	}
 
@@ -506,10 +531,6 @@ func (r *run) renderChunks(renderer Renderer, issues []rules.Issue, sources Sour
 	for i := range chunks {
 		c := &chunks[i]
 		c.issues = issues[i*issuesPerChunk : min((i+1)*issuesPerChunk, len(issues))]
-
-		if r.l.MaxIssues > 0 {
-			c.sources = sources
-		}
 
 		if i+1 == len(chunks) {
 			c.write = renderer(c.issues, sources)
@@ -541,7 +562,7 @@ type writer struct {
 	bad    []*badFolder // of the folders that nothing was checked in
 }
 
-func (w *writer) writeAll(linted *sync.WaitGroup) error {
+func (w *writer) writeAll() error {
 	r := w.run
 
 	// Writing can end the process, when the reader closes a pipe. A run that fixes files
@@ -552,7 +573,7 @@ func (w *writer) writeAll(linted *sync.WaitGroup) error {
 			held = append(held, s)
 		}
 
-		linted.Wait()
+		r.linting.Wait()
 	}
 
 	var err error
@@ -628,8 +649,12 @@ func (w *writer) writeChunks(chunks []chunk) (done bool, err error) {
 	return done, err
 }
 
-// writeList renders and writes the issues of c a part at a time.
+// writeList renders and writes the issues of c, or what the limit leaves of them, a part at a time.
 func (w *writer) writeList(c chunk) (done bool, err error) {
+	if w.run.l.MaxIssues > 0 {
+		c.issues = c.issues[:min(len(c.issues), w.left)]
+	}
+
 	for part := range slices.Chunk(c.issues, issuesPerPart) {
 		if done, err = w.writeChunks(w.run.renderChunks(w.render, part, c.sources)); done || err != nil {
 			break
@@ -639,28 +664,19 @@ func (w *writer) writeList(c chunk) (done bool, err error) {
 	return done, err
 }
 
-// writeChunk writes a chunk, or what the limit leaves of it. done is set at the limit.
+// writeChunk writes a chunk. done is set at the limit.
 func (w *writer) writeChunk(c chunk) (done bool, err error) {
-	limited := w.run.l.MaxIssues > 0
-
-	if limited {
-		if len(c.issues) > w.left {
-			c.write = w.render(c.issues[:w.left], c.sources)
-		}
-
-		w.left = max(0, w.left-len(c.issues))
-	}
-
 	if err := c.write(); err != nil {
 		return false, err
 	}
 
-	if limited && w.left == 0 {
-		w.run.stop()
-		return true, nil
+	if w.left -= len(c.issues); w.left != 0 {
+		return false, nil // without a limit it is below zero
 	}
 
-	return false, nil
+	w.run.stop()
+
+	return true, nil
 }
 
 func (r *run) stop() {
