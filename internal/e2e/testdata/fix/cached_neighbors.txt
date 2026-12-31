@@ -1,0 +1,33 @@
+# A fix lints the files again whose issues the rest of the package decides, and that has files from the cache.
+
+!1 serenity check -f concise
+stdout '\Aa\.go:4:2: warn use-inc-dec: .*\n\z'
+
+serenity check --write
+stderr '^done  1 issue found \(1 warning\), 1 fixed$'
+serenity check
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-const": "warn", "use-inc-dec": "warn" } } }
+-- a.go --
+package a
+
+func F(n int) int {
+	n += 1
+
+	return n
+}
+-- b.go --
+package a
+
+var site = "https://example.com"
+
+func Site() string { return site }
+-- b_test.go --
+package a
+
+import "testing"
+
+func TestSite(t *testing.T) {
+	site = "http://localhost"
+}

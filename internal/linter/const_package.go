@@ -182,25 +182,26 @@ func (f *file) declaresCandidate(name string) bool {
 }
 
 // excerpt returns the declarations of file i that have one of the names, parsed again as a file of
-// their own, and its text. In the standard library that is one byte of each 250.
+// their own, and its text. In the standard library that is one byte of each 250. A file that the run did not
+// lint comes whole: its outline has no bodies, and these are what changes a variable.
 func (l *Linter) excerpt(p *pkg, i int, names []string) (*ast.File, []byte) {
 	f := p.files[i]
-	if !f.linted {
-		return l.parsed(p, i), f.src
-	}
+	src := f.src
 
-	src := []byte("package p\n")
+	if f.linted {
+		src = []byte("package p\n")
 
-	for _, decl := range f.decls {
-		text := f.src[decl.start:decl.end]
-		if slices.ContainsFunc(names, func(name string) bool { return indexWord(text, []byte(name)) >= 0 }) {
-			src = append(append(src, text...), '\n')
+		for _, decl := range f.decls {
+			text := f.src[decl.start:decl.end]
+			if slices.ContainsFunc(names, func(name string) bool { return indexWord(text, []byte(name)) >= 0 }) {
+				src = append(append(src, text...), '\n')
+			}
 		}
 	}
 
 	tree, err := parser.ParseFile(token.NewFileSet(), f.path, src, parser.SkipObjectResolution)
 	if err != nil {
-		return l.parsed(p, i), f.src
+		return nil, nil // the file is broken
 	}
 
 	return tree, src
