@@ -2,6 +2,7 @@ package linter
 
 import (
 	"bytes"
+	"fmt"
 	"go/ast"
 	"go/format"
 	"go/parser"
@@ -276,6 +277,44 @@ func TestWrite_UsesTheFixesOfTheCache(t *testing.T) {
 		issues, suppressed, passes, got := run(true, check)
 		if got != want || !slices.Equal(issues, wantIssues) || suppressed != wantSuppressed || passes != wantPasses {
 			t.Errorf("after a check %v: got %v, %d, %d and\n%s\nwant\n%s", check, issues, suppressed, passes, got, want)
+		}
+	}
+}
+
+// Once a fix changes a file, the run lints those again that depend on others. What it asks a file that the cache
+// has is what it would ask one that it linted.
+func TestWrite_AsksTheFilesOfTheCache(t *testing.T) {
+	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
+
+	for _, f := range sampled(fixtures(t)) {
+		// With a file for each declaration, most do not depend on others.
+		src := splitDeclarations(f.src)
+		if src == nil {
+			continue
+		}
+
+		clause, _, _ := clauseOf(f.src[slices.Min(slices.Collect(maps.Keys(f.src)))])
+		src["fixable.go"] = clause + "\n\nfunc fixable(n int) int {\n\tn += 1\n\n\treturn n\n}\n"
+
+		f.cfg.Linter.Rules = maps.Clone(f.cfg.Linter.Rules)
+		maps.Copy(f.cfg.Linter.Rules, warn("use-inc-dec"))
+
+		run := func(dir string, cached, write bool) string {
+			f.cfg.Cache.Off = rules.Off(!cached)
+			issues, err := New(f.cfg, Options{Write: write}).ProcessPath(dir)
+
+			return fmt.Sprintf("%q, %v, %q", issueLines(issues), err, readSources(t, dir))
+		}
+
+		dir, without := writeSources(t, src), writeSources(t, src)
+		run(dir, true, false)
+
+		if got, want := run(dir, true, true), run(without, false, true); got != want {
+			t.Errorf("%s: after a check it writes\n%s\nand without the cache\n%s", f.name, got, want)
+		}
+
+		if got, want := run(dir, true, false), run(without, false, false); got != want {
+			t.Errorf("%s: then a check says\n%s\nand without the cache\n%s", f.name, got, want)
 		}
 	}
 }

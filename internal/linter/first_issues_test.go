@@ -89,6 +89,41 @@ func TestProcessPath_LimitKeepsTheFirstIssues(t *testing.T) {
 	}
 }
 
+// The rules that look at the rest of the package ask the files that the limit leaves out too.
+func TestProcessPath_LimitWithEachRule(t *testing.T) {
+	t.Parallel()
+
+	for _, f := range sampled(fixtures(t)) {
+		// With a file for each declaration, it leaves more of them out.
+		src := splitDeclarations(f.src)
+		if src == nil {
+			src = f.src
+		}
+
+		dir := writeSources(t, src)
+
+		all, err := New(f.cfg, Options{}).ProcessPath(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for limit := 1; limit < len(all); limit++ {
+			l := New(f.cfg, Options{MaxIssues: limit})
+			l.Workers = 1 // so that it leaves the same files out each time
+
+			some, err := l.ProcessPath(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got, want := issueLines(some), issueLines(all[:limit]); !slices.Equal(got, want) {
+				t.Errorf("%s: the first %d issues are\n%q, want\n%q", f.name, limit, got, want)
+				break
+			}
+		}
+	}
+}
+
 func TestProcessPath_LimitOnOneFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.go")
 	body := "package p\n\n//serenity:ignore no-magic-numbers: test\nvar A = 41\n\nvar B = 42\n\nvar C = 43\n\nvar D = 44\n"

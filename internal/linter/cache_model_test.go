@@ -17,7 +17,7 @@ import (
 
 // related is code whose issues depend on code of other files, or on the version of Go.
 var related = []string{
-	"", "// It is about nothing.\n", "var level = 3\n", "func get() int { return level }\n", "func set() { level = 4 }\n",
+	"", "// It is about nothing.\n", "var level = 3\n", "func get() int { return level }\n", "func set() {\n\tlevel = 4\n}\n",
 	"type box struct{ sync.Mutex }\n", "type box int\n", "func take(b box) { b.use() }\n", "func ask() any { return nil }\n",
 	"func ask() bool { return true }\n", "func answer() bool { return ask() == true }\n", "func max(a int) int { return a }\n",
 	"func count() { total := 0; total += 1; println(total) }\n",
