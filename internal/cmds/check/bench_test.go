@@ -23,22 +23,29 @@ var (
 	benchErr    error
 )
 
+// benchRoot returns the folder that the benchmarks check.
+func benchRoot() (string, error) {
+	root := os.Getenv("SERENITY_BENCH_CORPUS")
+	if root == "" {
+		out, err := exec.Command("go", "env", "GOROOT").Output()
+		if err != nil {
+			return "", err
+		}
+
+		root = filepath.Join(strings.TrimSpace(string(out)), "src")
+	}
+
+	_, err := os.Stat(root)
+
+	return root, err
+}
+
 func benchCorpus(b *testing.B) []rules.Issue {
 	b.Helper()
 
 	benchOnce.Do(func() {
-		root := os.Getenv("SERENITY_BENCH_CORPUS")
-		if root == "" {
-			out, err := exec.Command("go", "env", "GOROOT").Output()
-			if err != nil {
-				benchErr = err
-				return
-			}
-
-			root = filepath.Join(strings.TrimSpace(string(out)), "src")
-		}
-
-		if _, err := os.Stat(root); err != nil {
+		root, err := benchRoot()
+		if err != nil {
 			benchErr = err
 			return
 		}
@@ -84,6 +91,38 @@ func benchmarkFormat(b *testing.B, f outputFormat) {
 	}
 
 	b.ReportMetric(float64(len(issues)), "issues")
+}
+
+// BenchmarkCheck is a whole run without the cache, with the rules of a new config and then with every one. The
+// compiler optimizes Serenity for its CPU profile, default.pgo: CONTRIBUTING.md says how to make it again.
+func BenchmarkCheck(b *testing.B) {
+	root, err := benchRoot()
+	if err != nil {
+		b.Skipf("no benchmark corpus: %v", err)
+	}
+
+	for _, preset := range []string{rules.Recommended, rules.All} {
+		cfg := config.Default()
+		cfg.Linter.Rules = config.PresetRules(preset)
+		cfg.Cache.Off = true
+
+		b.Run(preset, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				outs := []*output{{w: io.Discard, spec: outputSpec{format: formatJSON, path: "report"}}}
+				docs := newDocuments(newReport(rules.DefaultFailOn), outs)
+
+				if err := linter.New(cfg, linter.Options{}).Run([]string{root}, docs.newRenderer); err != nil {
+					b.Fatal(err)
+				}
+
+				if err := docs.close(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }
 
 func BenchmarkConcise(b *testing.B)  { benchmarkFormat(b, formatConcise) }
