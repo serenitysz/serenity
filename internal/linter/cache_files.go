@@ -104,7 +104,7 @@ func CleanCache(dir string, paths []string, dryRun bool) (CacheRemoval, error) {
 	err := eachCacheFile(dir, func(file *cacheFile) error {
 		if !dryRun {
 			if err := file.remove(); err != nil {
-				return err // @serenity-ignore no-unwrapped-errors: the error names the file
+				return err //serenity:ignore no-unwrapped-errors: the error names the file
 			}
 
 			if len(dirs) == 0 || dirs[len(dirs)-1] != file.dir {
@@ -142,12 +142,12 @@ func cleanPaths(dir string, paths []string, dryRun bool) (CacheRemoval, error) {
 		}
 
 		if err := cut.from(file, targets); err != nil || cut.packages == 0 {
-			return err // @serenity-ignore no-unwrapped-errors: the error names the file
+			return err //serenity:ignore no-unwrapped-errors: the error names the file
 		}
 
 		if !dryRun {
 			if err := cut.apply(file); err != nil {
-				return err // @serenity-ignore no-unwrapped-errors: the error names the file
+				return err //serenity:ignore no-unwrapped-errors: the error names the file
 			}
 		}
 
@@ -243,7 +243,7 @@ func (c *indexCut) from(file *cacheFile, targets []cleanTarget) error {
 	c.old = slices.Grow(c.old[:0], int(file.head))[:file.head]
 
 	if _, err := file.index.ReadAt(c.old, 0); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: the error names the file
+		return err //serenity:ignore no-unwrapped-errors: the error names the file
 	}
 
 	keys, _ := file.readKeys(c.old)
@@ -340,7 +340,7 @@ func (f *cacheFile) remove() error {
 	}
 
 	if err := os.Remove(f.path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err // @serenity-ignore no-unwrapped-errors: the error names the file
+		return err //serenity:ignore no-unwrapped-errors: the error names the file
 	}
 
 	return nil
@@ -351,7 +351,7 @@ func (f *cacheFile) remove() error {
 func eachCacheFile(dir string, visit func(*cacheFile) error) error {
 	entries, err := readDir(dir)
 	if err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: the error names the directory
+		return err //serenity:ignore no-unwrapped-errors: the error names the directory
 	}
 
 	var (

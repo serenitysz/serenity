@@ -31,7 +31,7 @@ func firstLine(doc *ast.CommentGroup) string {
 			line = strings.TrimSpace(line)
 
 			switch {
-			case line == "" || strings.HasPrefix(line, rules.SuppressionMarker):
+			case line == "":
 			case strings.HasPrefix(line, "Deprecated: "):
 				return ""
 			default:

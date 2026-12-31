@@ -153,8 +153,8 @@ func TestModernRules_SuppressedInside(t *testing.T) {
 	t.Parallel()
 
 	for rule, code := range map[string]string{
-		"use-any": "var v interface { // @serenity-ignore use-any: why\n}\n",
-		"use-slices-concat": "func f(a, b []int) []int {\n\treturn append(append(make([]int, 0, // @serenity-ignore use-slices-concat: why\n" +
+		"use-any": "var v interface { //serenity:ignore use-any: why\n}\n",
+		"use-slices-concat": "func f(a, b []int) []int {\n\treturn append(append(make([]int, 0, //serenity:ignore use-slices-concat: why\n" +
 			"\t\tlen(a)+len(b)), a...), b...)\n}\n",
 	} {
 		dir := writeFiles(t, map[string]string{"a.go": "package a\n\n" + code})

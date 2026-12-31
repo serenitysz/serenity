@@ -1,7 +1,6 @@
 package linter
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"go/ast"
 	"go/parser"
@@ -109,7 +108,7 @@ func (l *Linter) closePackage(p *pkg) error {
 
 	if l.Write {
 		if err := l.applyFixes(p); err != nil {
-			return err // @serenity-ignore no-unwrapped-errors: they are CLI errors already
+			return err //serenity:ignore no-unwrapped-errors: they are CLI errors already
 		}
 	}
 
@@ -194,11 +193,9 @@ func (in *packageInput) refresh(src []byte) error {
 // group.
 func (l *Linter) parseFile(fset *token.FileSet, path string, src []byte, comments bool) (*ast.File, error) {
 	mode := l.ParseMode
-	if !comments && !bytes.Contains(src, suppressionMarker) {
+	if !comments && !rules.MayHaveSuppressions(src) {
 		mode &^= parser.ParseComments
 	}
 
 	return parser.ParseFile(fset, path, src, mode)
 }
-
-var suppressionMarker = []byte(rules.SuppressionMarker)

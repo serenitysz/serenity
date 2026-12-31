@@ -21,9 +21,10 @@ func (memory) Set() {}
 
 func (memory) String() string { return "" }
 
-// @serenity-ignore no-magic-numbers: a comment for a tool says nothing
+//serenity:ignore no-magic-numbers: a comment for a tool says nothing
 func Ignored() int { return 42 } // want `exported function "Ignored" has no comment; say what it is for`
 
-// @serenity-ignore no-magic-numbers: the first line that says something counts
 // Size returns how large it is.
+//
+//serenity:ignore no-magic-numbers: the first line that says something counts
 func Size() int { return 42 }

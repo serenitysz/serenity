@@ -66,30 +66,11 @@ var suppressings = []struct {
 				return nil
 			}
 
-			lines[at].text += " // @serenity-ignore " + rule + ": a reason"
+			lines[at].text += " //serenity:ignore " + rule + ": a reason"
 
 			return lines
 		},
 		hides: func(_ string, line, suppressed int) bool { return line == suppressed },
-	},
-	{
-		name: "before the code of the line",
-		apply: func(lines []sourceLine, at int, rule string) []sourceLine {
-			code := strings.TrimSpace(lines[at].text)
-			if lines[at].startsInside || code == "" || strings.HasPrefix(code, "//") {
-				return nil
-			}
-
-			lines[at].text = "/* @serenity-ignore " + rule + ": a reason */ " + lines[at].text
-
-			return lines
-		},
-		hides: func(_ string, line, suppressed int) bool { return line == suppressed },
-		matters: map[string]string{
-			"max-line-length":    "the path of an import, which has to be in one line, moves to the right",
-			"no-confusing-names": "it looks for func at the start of the lines",
-			"no-padded-blocks":   notEmpty,
-		},
 	},
 	{
 		name: "above the code",
@@ -98,10 +79,10 @@ var suppressings = []struct {
 				return nil
 			}
 
-			return slices.Insert(lines, at, sourceLine{text: "// @serenity-ignore " + rule + ": a reason"})
+			return slices.Insert(lines, at, sourceLine{text: "//serenity:ignore " + rule + ": a reason"})
 		},
 		hides: func(src string, line, suppressed int) bool {
-			return suppressed <= line && line <= lastLineBelow(src, suppressed)
+			return firstLineAbove(src, suppressed) <= line && line <= lastLineBelow(src, suppressed)
 		},
 		matters: map[string]string{"no-padded-blocks": notEmpty},
 	},
@@ -112,20 +93,41 @@ var suppressings = []struct {
 				return nil
 			}
 
-			lines = slices.Insert(lines, at+1, sourceLine{text: "// @serenity-ignore-end"})
+			lines = slices.Insert(lines, at+1, sourceLine{text: "//serenity:ignore-end"})
 
-			return slices.Insert(lines, at, sourceLine{text: "// @serenity-ignore-start " + rule + ": a reason"})
+			return slices.Insert(lines, at, sourceLine{text: "//serenity:ignore-start " + rule + ": a reason"})
 		},
-		hides:   func(_ string, line, suppressed int) bool { return line == suppressed },
+		hides: func(src string, line, suppressed int) bool {
+			return firstLineAbove(src, suppressed) <= line && line <= suppressed
+		},
 		matters: map[string]string{"no-padded-blocks": notEmpty},
 	},
 	{
 		name: "for the file",
 		apply: func(lines []sourceLine, _ int, rule string) []sourceLine {
-			return slices.Insert(lines, 0, sourceLine{text: "// @serenity-ignore-file " + rule + ": a reason"})
+			return slices.Insert(lines, 0, sourceLine{text: "//serenity:ignore-file " + rule + ": a reason"})
 		},
 		hides: func(string, int, int) bool { return true },
 	},
+}
+
+// firstLineAbove returns the first line that a suppression above a line covers: that of the comments it joins.
+func firstLineAbove(src string, line int) int {
+	fset := token.NewFileSet()
+
+	file, err := parser.ParseFile(fset, "a.go", src, parser.SkipObjectResolution|parser.ParseComments)
+	if err != nil {
+		return line
+	}
+
+	for _, group := range file.Comments {
+		start, end := fset.PositionFor(group.Pos(), false), fset.PositionFor(group.End(), false)
+		if start.Line < line && line <= end.Line+1 && isFirst(src, start.Offset) {
+			return start.Line
+		}
+	}
+
+	return line
 }
 
 // lastLineBelow returns the last line that a suppression above a line covers: the one of the outermost node that
@@ -227,11 +229,9 @@ func (f linted) checkSuppressed(t *testing.T, issue rules.Issue, way int) {
 
 	name, line, w := baseName(issue.Path), int(issue.Line), &suppressings[way]
 
-	// For Go, a comment in the line of a declaration takes the place of the one above it. And one more comment can
-	// be all that a file needs.
+	// One more comment can be all that a file needs.
 	meta, _ := rules.GetMetadata(issue.ID)
-	if meta.Group == rules.AlwaysOn || w.name == "before the code of the line" && meta.Group == "Comments" ||
-		meta.Name == "min-comment-density" || w.matters[meta.Name] != "" {
+	if meta.Group == rules.AlwaysOn || meta.Name == "min-comment-density" || w.matters[meta.Name] != "" {
 		return
 	}
 

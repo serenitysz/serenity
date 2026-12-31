@@ -1,7 +1,7 @@
-// @serenity-ignore-file no-unwrapped-errors: its errors come from the exception constructors
-//
-// This file wires the command together. Every error it passes on was built by the exception
+// Package check implements the serenity check command. Every error that this file passes on was built by the exception
 // constructors, with its kind, context and hint, so wrapping it again would only repeat them.
+//
+//serenity:ignore-file no-unwrapped-errors: its errors come from the exception constructors
 package check
 
 import (

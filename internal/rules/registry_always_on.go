@@ -16,8 +16,9 @@ var alwaysOn = []RuleMetadata{
 	{
 		ID:      InvalidSuppressionID,
 		Name:    "invalid-suppression",
-		Summary: "Fix a comment that Serenity cannot follow: it ignores nothing, or has no reason.",
+		Summary: "Fix a comment for Serenity with a mistake: it ignores nothing, has no reason, or go doc shows it.",
 		Message: "%a",
+		Fixes:   IssueFixableFlag,
 	},
 	{
 		ID:      ParseErrorID,

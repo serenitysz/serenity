@@ -230,17 +230,17 @@ func removedFormatError(path string) error {
 // Create writes a new config file. It takes the place of the one at path only with force.
 func Create(path string, data []byte, force bool) error {
 	if err := CheckFormat(path); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	if exists, err := Exists(path); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	} else if exists && !force {
 		return exception.WithHint(exception.CommandError("%s already exists", path), "add --force to overwrite it")
 	}
 
 	if other, err := otherInDir(path); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	} else if other != "" {
 		return exception.WithHint(
 			exception.CommandError("there is already a config, %s, and a folder can only have one", other), "delete it first",

@@ -33,7 +33,7 @@ func Write(w io.Writer, format, indent string, command func() (Document, error))
 			_ = check.WriteJSONError(w, err)
 		}
 
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	var b bytes.Buffer

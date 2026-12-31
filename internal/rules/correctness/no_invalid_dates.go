@@ -30,7 +30,7 @@ const (
 
 // dateParts has what time.Date takes, in its order. A year can have any value, and a second can be a leap one.
 //
-// @serenity-ignore no-magic-numbers: each one stands next to its name
+//serenity:ignore no-magic-numbers: each one stands next to its name
 var dateParts = [locationAt]struct {
 	name     string
 	min, max int

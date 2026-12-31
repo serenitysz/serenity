@@ -1,6 +1,7 @@
 package migrate
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -182,7 +183,9 @@ func (r *report) filesWithComments(l *linter.Linter, dir string) (linter.Sources
 		return nil, exception.CommandError("could not resolve %q: %w", r.root, err)
 	}
 
-	files, err := l.FilesWith([]string{dir}, "nolint", "revive:")
+	files, err := l.FilesWith([]string{dir}, func(src []byte) bool {
+		return bytes.Contains(src, []byte("nolint")) || bytes.Contains(src, []byte("revive:"))
+	})
 	if exception.Problems(err) != nil { // the other folders still have theirs
 		render.Warnf("%s", exception.Message(err))
 		err = nil

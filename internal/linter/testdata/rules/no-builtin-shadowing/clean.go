@@ -20,7 +20,7 @@ func assign(length int) {
 	length = max2(length)
 	fmt.Println(length, min(1, 2))
 
-	real := fmt.Sprint // @serenity-ignore no-builtin-shadowing: the name of the thing
+	real := fmt.Sprint //serenity:ignore no-builtin-shadowing: the name of the thing
 	real()
 
 len:

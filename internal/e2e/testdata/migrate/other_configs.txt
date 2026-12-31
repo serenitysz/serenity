@@ -2,7 +2,7 @@
 
 serenity migrate --comments
 stdout '^done  changed 1 comment in 1 file$'
-grep '@serenity-ignore max-params' a.go
+grep '^//serenity:ignore max-params' a.go
 grep 'revive:disable' own/a.go
 grep 'revive:disable' own/below/a.go
 

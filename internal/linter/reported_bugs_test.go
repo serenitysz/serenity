@@ -201,9 +201,9 @@ func TestSuppressionsCoverTheNextLineAndStopFixes(t *testing.T) {
 	src := `package sample
 
 func F(x int) int {
-	// @serenity-ignore use-inc-dec
+	//serenity:ignore use-inc-dec
 	x += 1
-	x -= 1 // @serenity-ignore use-inc-dec
+	x -= 1 //serenity:ignore use-inc-dec
 	_ = x
 	x += 1
 	return x

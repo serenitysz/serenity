@@ -1,6 +1,6 @@
-// @serenity-ignore-file no-unwrapped-errors: this package builds the CLI's errors
+// Package exception builds the errors of the CLI. It hands some back unchanged on purpose, so they keep their identity.
 //
-// It hands some errors back unchanged on purpose, so they keep their identity.
+//serenity:ignore-file no-unwrapped-errors: this package builds the CLI's errors
 package exception
 
 import (

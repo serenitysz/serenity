@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"go/parser"
 	"go/scanner"
 	"go/token"
 	"io"
@@ -100,29 +101,29 @@ func TestComments(t *testing.T) {
 	}{
 		"at the end of a line": {
 			src:  "var a = f(7) //nolint:mnd // the port",
-			want: "var a = f(7) // @serenity-ignore no-magic-numbers: the port",
+			want: "var a = f(7) //serenity:ignore no-magic-numbers: the port",
 		},
 		"without a reason": {
 			src:  "var a = f(7) // nolint: mnd",
-			want: "var a = f(7) // @serenity-ignore no-magic-numbers: migrated from golangci-lint",
+			want: "var a = f(7) //serenity:ignore no-magic-numbers: migrated from golangci-lint",
 		},
 		"by an old name": {
 			src:  "var a = f(7) //nolint:GoMND",
-			want: "var a = f(7) // @serenity-ignore no-magic-numbers: migrated from golangci-lint",
+			want: "var a = f(7) //serenity:ignore no-magic-numbers: migrated from golangci-lint",
 		},
 		"with what stays": {
 			src: "var a = f(7) //nolint:gosec,mnd // the port",
-			want: `// @serenity-ignore no-magic-numbers: the port
+			want: `//serenity:ignore no-magic-numbers: the port
 var a = f(7) //nolint:gosec // the port`,
 		},
 		"with what stays on both sides": {
 			src: "var a = f(7) // nolint:gosec, mnd, errcheck",
-			want: `// @serenity-ignore no-magic-numbers: migrated from golangci-lint
+			want: `//serenity:ignore no-magic-numbers: migrated from golangci-lint
 var a = f(7) // nolint:gosec, errcheck`,
 		},
 		"the exact rule of a linter with many": {
 			src: "func a(b, c, d, e int) {} //nolint:gosec,revive // motive",
-			want: `// @serenity-ignore max-params: motive
+			want: `//serenity:ignore max-params: motive
 func a(b, c, d, e int) {} //nolint:gosec // motive`,
 		},
 		"above a function": {
@@ -139,7 +140,7 @@ func a(b, c, d, e int) {
 }`,
 			want: `// a does.
 //
-// @serenity-ignore max-func-lines, max-params: long ago
+//serenity:ignore max-func-lines, max-params: long ago
 func a(b, c, d, e int) {
 	_ = b
 	_ = c
@@ -156,21 +157,19 @@ func a(b, c, d, e int) {
 func a(b, c, d, e int) {}`,
 			want: `// a does.
 //
-// @serenity-ignore max-params: long ago
-//
+//serenity:ignore max-params: long ago
 //nolint:gosec // long ago
 func a(b, c, d, e int) {}`,
 		},
 		"for all linters": {
 			src: "func a(b, c, d, e int) {} //nolint // motive",
-			want: `// @serenity-ignore max-params: motive
+			want: `//serenity:ignore max-params: motive
 func a(b, c, d, e int) {} //nolint // motive`,
 		},
 		"for all linters by name": {
 			src: `//nolint:all
 func a(b, c, d, e int) {}`,
-			want: `// @serenity-ignore max-params: migrated from golangci-lint
-//
+			want: `//serenity:ignore max-params: migrated from golangci-lint
 //nolint:all
 func a(b, c, d, e int) {}`,
 		},
@@ -179,7 +178,7 @@ func a(b, c, d, e int) {}`,
 package a
 
 var a = f(7)`,
-			want: `// @serenity-ignore-file no-magic-numbers: a table
+			want: `//serenity:ignore-file no-magic-numbers: a table
 package a
 
 var a = f(7)`,
@@ -192,19 +191,19 @@ linters: { default: none, enable: [nakedret, revive], settings: { nakedret: { ma
 	return //nolint:nakedret,revive // short
 }`,
 			want: `func a() (b int) {
-	return // @serenity-ignore no-bare-returns: short
+	return //serenity:ignore no-bare-returns: short
 }`,
 		},
 		"of an import": {
 			src:  "import _ \"log\" //nolint:depguard // legacy",
-			want: "import _ \"log\" // @serenity-ignore no-restricted-imports: legacy",
+			want: "import _ \"log\" //serenity:ignore no-restricted-imports: legacy",
 		},
 		"a line that is too long without its comment": {
 			src: `func b() {
 	f(` + long + `) //nolint:lll,gosec // a hash
 }`,
 			want: `func b() {
-	// @serenity-ignore max-line-length: a hash
+	//serenity:ignore max-line-length: a hash
 	f(` + long + `) //nolint:gosec // a hash
 }`,
 		},
@@ -221,7 +220,7 @@ linters: { default: none, enable: [nakedret, revive], settings: { nakedret: { ma
 	f("0123456789012345678901234567890123456789012345678901234567890123", 7) //nolint:mnd // why
 }`,
 			want: `func b() {
-	// @serenity-ignore no-magic-numbers: why
+	//serenity:ignore no-magic-numbers: why
 	f("0123456789012345678901234567890123456789012345678901234567890123", 7)
 }`,
 		},
@@ -232,7 +231,7 @@ linters: { default: none, enable: [nakedret, revive], settings: { nakedret: { ma
 	}
 }`,
 			want: `func b() {
-	if f(` + long + `) { // @serenity-ignore max-line-length: a hash
+	if f(` + long + `) { //serenity:ignore max-line-length: a hash
 		f(` + long + `)
 	}
 }`,
@@ -244,30 +243,29 @@ linters: { default: none, enable: [nakedret, revive], settings: { nakedret: { ma
 	}
 }`,
 			want: `func b() {
-	if f(7) { //nolint:gosec // why // @serenity-ignore no-magic-numbers: why
+	if f(7) { //nolint:gosec // why //serenity:ignore no-magic-numbers: why
 		f(8)
 	}
 }`,
 		},
 		"a line that starts in a string": {
 			src:  "var b = f(`x\ny`, 7) //nolint:mnd,gosec // why",
-			want: "var b = f(`x\ny`, 7) //nolint:gosec // why // @serenity-ignore no-magic-numbers: why",
+			want: "var b = f(`x\ny`, 7) //nolint:gosec // why //serenity:ignore no-magic-numbers: why",
 		},
 		"a long line of the documentation": {
 			src: `// b has ` + long + `
 //
 //nolint:lll // a link
 func b() {}`,
-			want: `// @serenity-ignore max-line-length: a link
+			want: `// b has ` + long + `
 //
-// b has ` + long + `
+//serenity:ignore max-line-length: a link
 func b() {}`,
 		},
 		"a reason that does not fit in the line": {
 			src: `//nolint:revive // this one has a reason of so many words that they do not fit after the name of it
 func a(b, c, d, e int) {}`,
-			want: `// @serenity-ignore max-params: this one has a reason of so many words that they do not fit after
-// the name of it
+			want: `//serenity:ignore max-params: this one has a reason of so many words that they do not fit after the name of it
 func a(b, c, d, e int) {}`,
 		},
 		"only the first of a group is for what is below": {
@@ -291,24 +289,24 @@ func a(b, c, d, e int) {}`,
 }`,
 		},
 		"one that is already here": {
-			src: "var a = f(7) //nolint:gosec // x // @serenity-ignore no-magic-numbers: y",
+			src: "var a = f(7) //nolint:gosec // x //serenity:ignore no-magic-numbers: y",
 		},
 		"Revive in golangci-lint": {
 			src: `//revive:disable-next-line:argument-limit // motive
 func a(b, c, d, e int) {}`,
-			want: `// @serenity-ignore max-params: motive
+			want: `//serenity:ignore max-params: motive
 func a(b, c, d, e int) {}`,
 		},
 		"Revive for a line": {
 			config: commentsTOML,
 			src:    "func a(b, c, d, e int) {} //revive:disable-line:argument-limit,exported motive",
-			want: `// @serenity-ignore max-params: motive
+			want: `//serenity:ignore max-params: motive
 func a(b, c, d, e int) {} //revive:disable-line:exported motive`,
 		},
 		"Revive for a line, all rules": {
 			config: commentsTOML,
 			src:    "func a(b, c, d, e int) {} //revive:disable-line",
-			want: `// @serenity-ignore max-params: migrated from revive
+			want: `//serenity:ignore max-params: migrated from revive
 func a(b, c, d, e int) {} //revive:disable-line`,
 		},
 		"Revive for the next line, below which are others": {
@@ -331,12 +329,12 @@ func a(b, c, d, e int) {}
 func b(b, c, d int) {}
 
 //revive:enable:exported`,
-			want: `// @serenity-ignore-start max-params: motive
+			want: `//serenity:ignore-start max-params: motive
 //revive:disable:exported motive
 
 func a(b, c, d, e int) {}
 
-// @serenity-ignore-end max-params
+//serenity:ignore-end max-params
 
 func b(b, c, d int) {}
 
@@ -349,12 +347,12 @@ func b(b, c, d int) {}
 func a(b, c, d, e int) {}
 
 //revive:enable`,
-			want: `// @serenity-ignore-start max-params: migrated from revive
+			want: `//serenity:ignore-start max-params: migrated from revive
 //revive:disable
 
 func a(b, c, d, e int) {}
 
-// @serenity-ignore-end max-params
+//serenity:ignore-end max-params
 //revive:enable`,
 		},
 		"Revive for a range, in one group with a line that it shows": { // it starts at the last one
@@ -374,12 +372,12 @@ func a(b string) { a(` + long + `) }
 func a(b, c, d, e int) { f(7) }
 
 //revive:enable`,
-			want: `// @serenity-ignore-start max-params: migrated from revive
-// @serenity-ignore-start no-magic-numbers: migrated from revive
+			want: `//serenity:ignore-start max-params: migrated from revive
+//serenity:ignore-start no-magic-numbers: migrated from revive
 
 func a(b, c, d, e int) { f(7) }
 
-// @serenity-ignore-end max-params, no-magic-numbers`,
+//serenity:ignore-end max-params, no-magic-numbers`,
 		},
 		"Revive for the rest of the file": {
 			config: commentsTOML,
@@ -395,7 +393,7 @@ import "fmt"
 func a(b, c, d, e int) { fmt.Print() }`,
 			want: `// Copyright
 
-// @serenity-ignore-file max-params: motive
+//serenity:ignore-file max-params: motive
 
 // Package a is one.
 package a
@@ -411,7 +409,7 @@ func a(b, c, d, e int) { fmt.Print() }`,
 package a
 
 func a(b, c, d, e int) {}`,
-			want: `// @serenity-ignore-file max-params: motive
+			want: `//serenity:ignore-file max-params: motive
 
 package a
 
@@ -431,9 +429,9 @@ func a(b, c, d, e int) {}`,
 	e   string ` + long + ` //nolint:lll // motive
 }`,
 			want: `type a struct {
-	// @serenity-ignore max-line-length: migrated from golangci-lint
+	//serenity:ignore max-line-length: migrated from golangci-lint
 	bcd string ` + long + `
-	// @serenity-ignore max-line-length: motive
+	//serenity:ignore max-line-length: motive
 	e string ` + long + `
 }`,
 		},
@@ -444,7 +442,7 @@ func a(b, c, d, e int) {}`,
 }`,
 			want: `type a struct {
 	bcdefgh string
-	i       string ` + tag + ` // @serenity-ignore max-line-length: migrated from golangci-lint
+	i       string ` + tag + ` //serenity:ignore max-line-length: migrated from golangci-lint
 }`,
 		},
 		"for the line below by chance": { // where a 7 starts in the same column
@@ -456,7 +454,7 @@ var bb = g(f(7))`,
 var (
 	bcd = f(7)
 )`,
-			want: `var a = f(7) // @serenity-ignore no-magic-numbers: migrated from golangci-lint
+			want: `var a = f(7) //serenity:ignore no-magic-numbers: migrated from golangci-lint
 var (
 	bcd = f(7)
 )`,
@@ -468,6 +466,28 @@ var (
 	}
 }`,
 		},
+		"a function with documentation, where something stays": {
+			src: `// a does.
+func a(b, c, d, e int) { //nolint:gosec,revive // motive
+	b = c
+}`,
+			want: `// a does.
+//
+//serenity:ignore max-params: motive
+func a(b, c, d, e int) { //nolint:gosec // motive
+	b = c
+}`,
+		},
+		"next to a comment with the same issue": { // which ours above the line would hide too
+			src: `func a() {
+	// ` + strings.Repeat("with many words ", 8) + `
+	b(` + long + `) //nolint:gosec,lll
+}`,
+			want: `func a() {
+	// ` + strings.Repeat("with many words ", 8) + `
+	b(` + long + `) //nolint:gosec //serenity:ignore max-line-length: migrated from golangci-lint
+}`,
+		},
 		"a linter without the rule": {
 			src: "var a = f(7) //nolint:revive",
 		},
@@ -475,7 +495,7 @@ var (
 			src: `var a = f(` + "`" + `
 ` + "`" + `, 7) //nolint:mnd // this one has a reason of so many words that they do not fit after the name of it at all`,
 			want: `var a = f(` + "`" + `
-` + "`" + `, 7) // @serenity-ignore no-magic-numbers: this one has a reason of so many words that they do not fit after the name of it at all`,
+` + "`" + `, 7) //serenity:ignore no-magic-numbers: this one has a reason of so many words that they do not fit after the name of it at all`,
 		},
 		"golangci-lint next to Revive alone": {
 			config: commentsTOML,
@@ -505,7 +525,7 @@ var (
 
 // Only the comments of a file change, and only in the files that serenity check looks into.
 func TestCommentsOfOddFiles(t *testing.T) {
-	const ours = "// @serenity-ignore no-magic-numbers: motive"
+	const ours = "//serenity:ignore no-magic-numbers: motive"
 
 	for name, tt := range map[string]struct{ src, want string }{
 		"CRLF": {
@@ -514,7 +534,7 @@ func TestCommentsOfOddFiles(t *testing.T) {
 		},
 		"CRLF, for the rest of the file": {
 			"package a\r\n\r\nfunc a() {\r\n\t//revive:disable:argument-limit motive\r\n\r\n\tf(1)\r\n}\r\n\r\nfunc b(c, d, e, f int) {}\r\n",
-			"// @serenity-ignore-file max-params: motive\r\n\r\npackage a\r\n\r\nfunc a() {\r\n\r\n\tf(1)\r\n}\r\n\r\nfunc b(c, d, e, f int) {}\r\n",
+			"//serenity:ignore-file max-params: motive\r\n\r\npackage a\r\n\r\nfunc a() {\r\n\r\n\tf(1)\r\n}\r\n\r\nfunc b(c, d, e, f int) {}\r\n",
 		},
 		"BOM": {
 			"\ufeffpackage a\n\nvar a = f(7) //nolint:mnd // motive\n", "\ufeffpackage a\n\nvar a = f(7) " + ours + "\n",
@@ -539,7 +559,8 @@ func TestCommentsOfOddFiles(t *testing.T) {
 
 // The places of the comments that stay are those that they have once the others changed.
 func TestCommentsThatStayMove(t *testing.T) {
-	const src = "package a\n\n//nolint:mnd // motive\n\nvar a = f(7) //nolint:gosec,mnd\n\n//nolint:mnd\nvar b = 1\n"
+	const src = "package a\n\n//nolint:mnd // motive\n\nvar a = f(7) //nolint:gosec,mnd\n\n" +
+		"// b does.\nfunc b(c, d, e, f int) {} //nolint:gosec,revive\n\n//nolint:mnd\nvar c = 1\n"
 
 	found, got := changed(t, commentsYML, src)
 
@@ -549,7 +570,7 @@ func TestCommentsThatStayMove(t *testing.T) {
 		}
 	}
 
-	if len(found.Left) != 2 || found.Total != 1 {
+	if len(found.Left) != 2 || found.Total != 2 {
 		t.Errorf("got %+v", found)
 	}
 }
@@ -703,8 +724,8 @@ func TestCommentsLater(t *testing.T) {
 		ours   = `{ "linter": { "preset": "none", "rules": { "no-magic-numbers": "error", "max-params": { "max": 3 } } } }`
 		theirs = "version: \"2\"\nlinters: { default: none, enable: [errcheck], disable: [mnd] }\n"
 		src    = "package a\n\nvar a = f(7) //nolint:mnd // motive\n\nfunc b(c, d, e, f int) {} //nolint:gocritic,revive // motive\n"
-		want   = "package a\n\nvar a = f(7) // @serenity-ignore no-magic-numbers: motive\n\n" +
-			"// @serenity-ignore max-params: motive\nfunc b(c, d, e, f int) {} //nolint:gocritic // motive\n"
+		want   = "package a\n\nvar a = f(7) //serenity:ignore no-magic-numbers: motive\n\n" +
+			"//serenity:ignore max-params: motive\nfunc b(c, d, e, f int) {} //nolint:gocritic // motive\n"
 	)
 
 	for name, tt := range map[string]struct {
@@ -764,13 +785,20 @@ func inPackage(src string) string {
 	return src + "\n"
 }
 
-// holds checks what goes for any file that was changed: it has the same code, it is formatted if it was,
-// all of its suppressions are right and needed, and there is nothing more to change.
+// holds checks what goes for any file that was changed: it has the same code, no more for go doc to show, it is
+// formatted if it was, all of its suppressions are right and needed, and there is nothing more to change.
 func holds(t *testing.T, before, after string) {
 	t.Helper()
 
 	if code(before) != code(after) {
 		t.Errorf("the code changed:\n%s", after)
+	}
+
+	was := textOfComments(before)
+	for _, line := range textOfComments(after) {
+		if !slices.Contains(was, line) && !strings.HasPrefix(line, "nolint:") { // what stays of one is as it was written
+			t.Errorf("go doc can show %q now:\n%s", line, after)
+		}
 	}
 
 	if isFormatted(before) && !isFormatted(after) {
@@ -806,6 +834,17 @@ func code(src string) string {
 
 		fmt.Fprintln(&b, tok, text)
 	}
+}
+
+// textOfComments returns the lines of the comments of a file that are for people: Go takes the others for directives.
+func textOfComments(src string) (lines []string) {
+	file, _ := parser.ParseFile(token.NewFileSet(), "a.go", src, parser.ParseComments)
+
+	for _, group := range file.Comments {
+		lines = append(lines, strings.Split(group.Text(), "\n")...)
+	}
+
+	return lines
 }
 
 func isFormatted(src string) bool {

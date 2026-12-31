@@ -128,7 +128,7 @@ func (d *documents) newRenderer() linter.Renderer {
 
 			for i, c := range rendered {
 				if err := d.docs[i].write(c); err != nil {
-					return err // @serenity-ignore no-unwrapped-errors: built by the exception constructors
+					return err //serenity:ignore no-unwrapped-errors: built by the exception constructors
 				}
 
 				pool.Put(c)
@@ -148,7 +148,7 @@ func (d *documents) close() error {
 		}
 
 		if err := doc.writeBytes(buf); err != nil {
-			return err // @serenity-ignore no-unwrapped-errors: built by the exception constructors
+			return err //serenity:ignore no-unwrapped-errors: built by the exception constructors
 		}
 	}
 

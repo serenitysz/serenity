@@ -9,5 +9,5 @@ grep 'n \+= 1' a.go
 package a
 
 func F(n int) {
-	n += 1 // @serenity-ignore use-inc-dec: it is about the number
+	n += 1 //serenity:ignore use-inc-dec: it is about the number
 }

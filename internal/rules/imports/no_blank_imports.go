@@ -50,10 +50,9 @@ func isExplained(runner *rules.Runner, spec *ast.ImportSpec) bool {
 
 // isReason reports whether a line has a comment, other than one that suppresses an issue.
 func isReason(line []byte) bool {
-	line = bytes.TrimSpace(line)
+	line = bytes.TrimSpace(rules.WithoutSuppressions(line))
 
-	return (rules.HasComment(line) || bytes.HasSuffix(line, []byte("*/"))) &&
-		!bytes.Contains(line, []byte(rules.SuppressionMarker))
+	return rules.HasComment(line) || bytes.HasSuffix(line, []byte("*/"))
 }
 
 // hasDirective reports whether the file has a comment for the compiler that needs the import.

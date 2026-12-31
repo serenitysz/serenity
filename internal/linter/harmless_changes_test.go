@@ -219,7 +219,7 @@ func afterEachToken(src, more string) string {
 
 // withLineBreaks writes a line break after each token that Go puts no semicolon after.
 func withLineBreaks(src string) string {
-	if strings.Contains(src, rules.SuppressionMarker) {
+	if rules.MayHaveSuppressions([]byte(src)) {
 		return src // it covers a line
 	}
 
@@ -250,7 +250,7 @@ func endsStatement(text string) bool {
 // find something else in it, since many compare code by its text, which gofmt writes in one way.
 func randomLayout(seed uint64) harmlessChange {
 	apply := func(src string) string {
-		if strings.Contains(src, rules.SuppressionMarker) {
+		if rules.MayHaveSuppressions([]byte(src)) {
 			return src // it covers a line
 		}
 
@@ -307,7 +307,7 @@ func randomLayout(seed uint64) harmlessChange {
 
 // inOneLine writes a file with only the line breaks that a directive needs.
 func inOneLine(src string) string {
-	if strings.Contains(src, rules.SuppressionMarker) {
+	if rules.MayHaveSuppressions([]byte(src)) {
 		return src // it covers a line
 	}
 
@@ -487,7 +487,7 @@ func placed(issues []rules.Issue, src map[string]string, c harmlessChange) (all 
 			}
 
 			if c.moves {
-				message = addedToMessage.Replace(lineInMessage.ReplaceAllString(message, "line")) + " at"
+				message = lineInMessage.ReplaceAllString(message, "line") + " at"
 			} else {
 				message = fmt.Sprintf("%d: %s at", issue.Line, message)
 			}
@@ -503,7 +503,9 @@ func placed(issues []rules.Issue, src map[string]string, c harmlessChange) (all 
 				message += " " + strings.TrimRight(line, "\r")
 			}
 
-			if !c.moves && issue.EndColumn > 0 {
+			if c.moves {
+				message = addedToMessage.Replace(message)
+			} else if issue.EndColumn > 0 {
 				message += fmt.Sprintf(" %q", text[start:lines[issue.Line-1]+int(issue.EndColumn)-1])
 			}
 
@@ -597,7 +599,7 @@ func splitDeclarations(src map[string]string) map[string]string {
 		text := src[name]
 
 		file, err := parser.ParseFile(token.NewFileSet(), "", text, parser.SkipObjectResolution|parser.ParseComments)
-		if err != nil || ast.IsGenerated(file) || strings.Contains(text, rules.SuppressionMarker) || strings.Contains(text, "//go:build") ||
+		if err != nil || ast.IsGenerated(file) || rules.MayHaveSuppressions([]byte(text)) || strings.Contains(text, "//go:build") ||
 			strings.Contains(text, `import "C"`) {
 			return nil
 		}

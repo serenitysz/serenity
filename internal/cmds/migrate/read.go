@@ -139,7 +139,7 @@ func (p *plan) decode(part map[string]any, v any) error {
 		return nil
 	}
 
-	return err // @serenity-ignore no-unwrapped-errors: the caller knows the file
+	return err //serenity:ignore no-unwrapped-errors: the caller knows the file
 }
 
 // withoutDashes returns a map whose keys have no dashes. Revive takes any spelling of its keys.

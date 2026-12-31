@@ -68,7 +68,7 @@ func Width(r rune) int {
 
 // wide has the characters that take two columns: those with an East Asian Width of W or F in Unicode 17, but for marks.
 //
-// @serenity-ignore no-magic-numbers: a table of Unicode
+//serenity:ignore no-magic-numbers: a table of Unicode
 var wide = &unicode.RangeTable{
 	R16: []unicode.Range16{
 		{0x1100, 0x115f, 1}, {0x231a, 0x231b, 1}, {0x2329, 0x232a, 1}, {0x23e9, 0x23ec, 1}, {0x23f0, 0x23f0, 1},

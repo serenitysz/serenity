@@ -15,18 +15,18 @@ func newSuppressionsCmd() *cobra.Command {
 		Use:     "suppressions [path...]",
 		Short:   "List the comments that hide issues",
 		GroupID: codeGroup,
-		Long: `List every @serenity-ignore comment: where it is, the rule, what it covers, the last day
+		Long: `List every //serenity:ignore comment: where it is, the rule, what it covers, the last day
 that it is for and the reason.
 
 It looks at the files that serenity check would, and runs no rule. Comments with a mistake,
 without a reason or that cover nothing are issues in serenity check. So is one with a last day,
-such as "@serenity-ignore max-params until 2027-03-01: <reason>", from the next day on.
+such as "//serenity:ignore max-params until 2027-03-01: <reason>", from the next day on.
 
 What a comment covers:
 
   line   the line of the comment
   block  the declaration or statement below the comment
-  range  from @serenity-ignore-start to @serenity-ignore-end
+  range  from //serenity:ignore-start to //serenity:ignore-end
   file   the whole file`,
 		Example: `  serenity suppressions
   serenity suppressions ./internal/...

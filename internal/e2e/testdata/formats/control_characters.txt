@@ -5,8 +5,8 @@
 
 write "a\x1b[2J\n.go" "package a\n\n// \x1b[2J\x07 \u202eabc\u202c\r\x7f\nfunc F(a, b, c, d, e, f int) {} // \u009b2J\n"
 write b.go "package a\n\nfunc G(s string) bool { return s == `\x1b[2J\n\x1b[31m` || s == `\x1b[2J\n\x1b[31m` }\n"
-write c.go "package a\n\n// @serenity-ignore max-params: \x1b[2Jbecause\x07\nfunc H(a, b, c, d, e, f int) {}\n"
-write d/d.go "package d\n\n// @serenity-ignore use-const: a test\nvar a \"\x1b[2J\"\n"
+write c.go "package a\n\n//serenity:ignore max-params: \x1b[2Jbecause\x07\nfunc H(a, b, c, d, e, f int) {}\n"
+write d/d.go "package d\n\n//serenity:ignore use-const: a test\nvar a \"\x1b[2J\"\n"
 
 !1 serenity check
 cmp stderr pretty.txt
@@ -43,7 +43,7 @@ Hint:
 Error • parse-error (30)
 d/d.go:4:7
 
-  3 │ // @serenity-ignore use-const: a test
+  3 │ //serenity:ignore use-const: a test
 > 4 │ var a "␛[2J"
     │       ^
 
@@ -58,6 +58,6 @@ b.go:4:11: error no-identical-operands: || has the same operand twice; one of th
 d/d.go:4:7: error parse-error: expected type, found "␛[2J"; the file was not linted
 -- suppressions.txt --
   c.go
-  3:4  max-params (block): ␛[2Jbecause␇
+  3:1  max-params (block): ␛[2Jbecause␇
 
 info  1 suppression in 1 file

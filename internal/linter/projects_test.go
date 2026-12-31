@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -332,7 +333,9 @@ func checkRunIn(t *testing.T, dir string, want *simpleRun, limit int) {
 		t.Fatalf("the first %d in %s: got\n%s\nof\n%s", limit, dir, strings.Join(placesOf(issues), "\n"), strings.Join(all, "\n"))
 	}
 
-	files, _ := linterIn(t, dir, Options{}).FilesWith([]string{dir}, "// marked")
+	files, _ := linterIn(t, dir, Options{}).FilesWith([]string{dir}, func(src []byte) bool {
+		return bytes.Contains(src, []byte("// marked"))
+	})
 	names := []string{}
 
 	for _, file := range files {

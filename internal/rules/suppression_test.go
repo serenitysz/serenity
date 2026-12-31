@@ -1,8 +1,10 @@
 package rules
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"maps"
@@ -29,7 +31,10 @@ func parseSuppressed(t *testing.T, src string) *Suppressions {
 func TestParseSuppressionsScope(t *testing.T) {
 	t.Parallel()
 
-	const mark = "@serenity-ignore max-params: why"
+	const (
+		mark  = "//serenity:ignore max-params: why"
+		block = "/* serenity:ignore max-params: why"
+	)
 
 	type want struct {
 		scope                  SuppressionScope
@@ -40,32 +45,42 @@ func TestParseSuppressionsScope(t *testing.T) {
 		src  string
 		want want
 	}{
-		"end of a line":       {"package a\nvar x = 1 // " + mark, want{ScopeLine, 2, 14, 2, 2}},
-		"before code":         {"package a\n/* " + mark + " */ var x = 1\nvar y = 2", want{ScopeLine, 2, 4, 2, 2}},
-		"ends before code":    {"package a\n/* " + mark + "\n\n*/ var x = 1\n", want{ScopeLine, 2, 4, 2, 4}},
-		"function":            {"package a\n// " + mark + "\nfunc f() {\n\n}\n", want{ScopeBlock, 2, 4, 2, 5}},
-		"indented":            {"package a\nfunc f() {\n\t// " + mark + "\n\t_ = []int{\n\t\t1,\n\t}\n}\n", want{ScopeBlock, 3, 5, 3, 6}},
-		"with a directive":    {"package a\n// " + mark + "\n//go:noinline\nfunc f() {\n}\n", want{ScopeBlock, 2, 4, 2, 5}},
-		"group of comments":   {"package a\n// one\n// " + mark + "\n// two\nfunc f() {\n}\n", want{ScopeBlock, 3, 4, 3, 6}},
-		"block, then line":    {"package a\n/* " + mark + " */\n// two\nvar x = 1\n", want{ScopeBlock, 2, 4, 2, 4}},
-		"block before code":   {"package a\n// " + mark + "\n/* two */ func f() {\n}\n", want{ScopeBlock, 2, 4, 2, 4}},
-		"inside a block":      {"package a\n/*\n\t" + mark + "\n*/\nvar x = 1\n", want{ScopeBlock, 3, 2, 2, 5}},
-		"field":               {"package a\ntype t struct {\n\t// " + mark + "\n\tf func(\n\t\tint,\n\t)\n\tg int\n}\n", want{ScopeBlock, 3, 5, 3, 6}},
-		"element":             {"package a\nvar x = map[string][]int{\n\t// " + mark + "\n\t\"a\": {\n\t\t1,\n\t},\n\t\"b\": nil,\n}\n", want{ScopeBlock, 3, 5, 3, 6}},
-		"argument":            {"package a\nvar x = f(\n\t// " + mark + "\n\tg(\n\t\t1),\n\t2)\n", want{ScopeBlock, 3, 5, 3, 5}},
-		"chained call":        {"package a\nvar x = a.\n\t// " + mark + "\n\tB(1).\n\tC()\n", want{ScopeBlock, 3, 5, 3, 4}},
-		"closing brace":       {"package a\nfunc f() {\n\t// " + mark + "\n}\n", want{ScopeBlock, 3, 5, 3, 4}},
-		"package clause":      {"// " + mark + "\npackage a\n", want{ScopeBlock, 1, 4, 1, 2}},
-		"blank line":          {"package a\n// " + mark + "\n\nvar x = 1\n", want{ScopeBlock, 2, 4, 2, 2}},
-		"end of the file":     {"package a\n// " + mark, want{ScopeBlock, 2, 4, 2, 2}},
-		"only comments":       {"package a\n// one\n// " + mark + "\n// two\n// three\n\nvar x = 1\n", want{ScopeBlock, 3, 4, 3, 5}},
-		"windows line breaks": {"package a\r\n/*\r\n\r\n" + mark + " */\r\nfunc f() {\r\n}\r\n", want{ScopeBlock, 4, 1, 2, 6}},
-		"windows, blank line": {"package a\r\n// " + mark + "\r\n\r\nvar x = 1\r\n", want{ScopeBlock, 2, 4, 2, 2}},
-		"line directive":      {"package a\n//line b.go:100\nvar x = 1\n// " + mark + "\nvar y = 2\n", want{ScopeBlock, 4, 4, 4, 5}},
-		"byte order mark":     {"\ufeffpackage a\n// " + mark + "\nvar y = 2\n", want{ScopeBlock, 2, 4, 2, 3}},
-		"file":                {"// " + strings.Replace(mark, "ignore", "ignore-file", 1) + "\n\npackage a\n\nvar x = 1\n", want{ScopeFile, 1, 4, 1, 5}},
-		"range":               {"package a\n// " + strings.Replace(mark, "ignore", "ignore-start", 1) + "\n\n// @serenity-ignore-end\nvar x = 1\n", want{ScopeRange, 2, 4, 2, 4}},
-		"open range":          {"package a\n// " + strings.Replace(mark, "ignore", "ignore-start", 1) + "\n\nvar x = 1\n", want{ScopeRange, 2, 4, 2, 4}},
+		"end of a line":       {"package a\nvar x = 1 " + mark, want{ScopeLine, 2, 11, 2, 2}},
+		"after a comment":     {"package a\nvar x = 1 //nolint:x " + mark, want{ScopeLine, 2, 22, 2, 2}},
+		"before code":         {"package a\n" + block + " */ var x = 1\nvar y = 2", want{ScopeLine, 2, 1, 2, 2}},
+		"ends before code":    {"package a\n" + block + "\n\n*/ var x = 1\n", want{ScopeLine, 2, 1, 2, 4}},
+		"function":            {"package a\n" + mark + "\nfunc f() {\n\n}\n", want{ScopeBlock, 2, 1, 2, 5}},
+		"indented":            {"package a\nfunc f() {\n\t" + mark + "\n\t_ = []int{\n\t\t1,\n\t}\n}\n", want{ScopeBlock, 3, 2, 3, 6}},
+		"with a directive":    {"package a\n" + mark + "\n//go:noinline\nfunc f() {\n}\n", want{ScopeBlock, 2, 1, 2, 5}},
+		"after a directive":   {"package a\n//go:noinline\n" + mark + "\nfunc f() {\n}\n", want{ScopeBlock, 3, 1, 2, 5}},
+		"group of comments":   {"package a\n// one\n" + mark + "\n// two\nfunc f() {\n}\n", want{ScopeBlock, 3, 1, 2, 6}},
+		"end of the group":    {"package a\n\n// one\n// two\n//\n" + mark + "\nfunc f() {\n}\n", want{ScopeBlock, 6, 1, 3, 8}},
+		"another group above": {"package a\n// one\n\n" + mark + "\nfunc f() {\n}\n", want{ScopeBlock, 4, 1, 4, 6}},
+		"a line above":        {"package a\nvar x = 1 // one\n" + mark + "\nvar y = 1\n", want{ScopeBlock, 3, 1, 3, 4}},
+		"block, then line":    {"package a\n" + block + " */\n// two\nvar x = 1\n", want{ScopeBlock, 2, 1, 2, 4}},
+		"block before code":   {"package a\n" + mark + "\n/* two */ func f() {\n}\n", want{ScopeBlock, 2, 1, 2, 4}},
+		"inside a block":      {"package a\n/*\n\t@serenity-ignore max-params: why\n*/\nvar x = 1\n", want{ScopeBlock, 3, 2, 2, 5}},
+		"field":               {"package a\ntype t struct {\n\t" + mark + "\n\tf func(\n\t\tint,\n\t)\n\tg int\n}\n", want{ScopeBlock, 3, 2, 3, 6}},
+		"element":             {"package a\nvar x = map[string][]int{\n\t" + mark + "\n\t\"a\": {\n\t\t1,\n\t},\n\t\"b\": nil,\n}\n", want{ScopeBlock, 3, 2, 3, 6}},
+		"argument":            {"package a\nvar x = f(\n\t" + mark + "\n\tg(\n\t\t1),\n\t2)\n", want{ScopeBlock, 3, 2, 3, 5}},
+		"chained call":        {"package a\nvar x = a.\n\t" + mark + "\n\tB(1).\n\tC()\n", want{ScopeBlock, 3, 2, 3, 4}},
+		"closing brace":       {"package a\nfunc f() {\n\t" + mark + "\n}\n", want{ScopeBlock, 3, 2, 3, 4}},
+		"package clause":      {mark + "\npackage a\n", want{ScopeBlock, 1, 1, 1, 2}},
+		"blank line":          {"package a\n" + mark + "\n\nvar x = 1\n", want{ScopeBlock, 2, 1, 2, 2}},
+		"end of the file":     {"package a\n" + mark, want{ScopeBlock, 2, 1, 2, 2}},
+		"only comments":       {"package a\n// one\n" + mark + "\n// two\n// three\n\nvar x = 1\n", want{ScopeBlock, 3, 1, 2, 5}},
+		"windows line breaks": {"package a\r\n/*\r\n\r\n@serenity-ignore max-params: why */\r\nfunc f() {\r\n}\r\n", want{ScopeBlock, 4, 1, 2, 6}},
+		"windows, blank line": {"package a\r\n" + mark + "\r\n\r\nvar x = 1\r\n", want{ScopeBlock, 2, 1, 2, 2}},
+		"line directive":      {"package a\n//line b.go:100\nvar x = 1\n" + mark + "\nvar y = 2\n", want{ScopeBlock, 4, 1, 4, 5}},
+		"byte order mark":     {"\ufeffpackage a\n" + mark + "\nvar y = 2\n", want{ScopeBlock, 2, 1, 2, 3}},
+		"byte order mark, 1st": {
+			"\ufeff" + strings.Replace(mark, ignore, ignoreFile, 1) + "\npackage a\n", want{ScopeFile, 1, 4, 1, 2},
+		},
+		"file":               {strings.Replace(mark, ignore, ignoreFile, 1) + "\n\npackage a\n\nvar x = 1\n", want{ScopeFile, 1, 1, 1, 5}},
+		"range":              {"package a\n" + strings.Replace(mark, ignore, ignoreStart, 1) + "\n\n//serenity:ignore-end\nvar x = 1\n", want{ScopeRange, 2, 1, 2, 4}},
+		"range, in a group":  {"package a\n// one\n" + strings.Replace(mark, ignore, ignoreStart, 1) + "\nvar x = 1 //serenity:ignore-end\n", want{ScopeRange, 3, 1, 2, 4}},
+		"open range":         {"package a\n" + strings.Replace(mark, ignore, ignoreStart, 1) + "\n\nvar x = 1\n", want{ScopeRange, 2, 1, 2, 4}},
+		"open range, no end": {"package a\n" + strings.Replace(mark, ignore, ignoreStart, 1) + "\n\nvar x = 1", want{ScopeRange, 2, 1, 2, 4}},
 	} {
 		sups := parseSuppressed(t, tt.src)
 		if sups == nil || len(sups.List) != 1 {
@@ -88,50 +103,104 @@ func TestParseDirective(t *testing.T) {
 	t.Parallel()
 
 	for text, want := range map[string]*directive{
-		"// @serenity-ignore max-params: a: b":               {rules: []string{"max-params"}, reason: "a: b"},
-		"//@serenity-ignore  max-params :  a  ":              {rules: []string{"max-params"}, reason: "a"},
-		"// @serenity-ignore a,b , c: d":                     {rules: []string{"a", "b", "c"}, reason: "d"},
-		"// @serenity-ignore a, , b,: d":                     {rules: []string{"a", "b"}, reason: "d"},
-		"// @serenity-ignore a b: d":                         {rules: []string{"a"}},
-		"// @serenity-ignore a -- d":                         {rules: []string{"a"}},
-		"/* @serenity-ignore a: d */":                        {rules: []string{"a"}, reason: "d"},
-		"/* @serenity-ignore a */":                           {rules: []string{"a"}},
-		"/*\n * @serenity-ignore a: d\n * more\n */":         {rules: []string{"a"}, reason: "d"},
-		"// @serenity-ignore":                                {},
-		"// @serenity-ignore-end":                            {suffix: "-end"},
-		"// @serenity-ignore-end a, b":                       {suffix: "-end", rules: []string{"a", "b"}},
-		"//nolint:x // @serenity-ignore max-params: d":       {rules: []string{"max-params"}, reason: "d"},
-		"// see @serenity-ignore-file max-params: d":         {suffix: "-file", rules: []string{"max-params"}, reason: "d"},
-		"// see @serenity-ignore a: d":                       nil,
-		"// see @serenity-ignore-end":                        nil,
-		"// @serenity-ignored max-params: d":                 nil,
-		"// `@serenity-ignore max-params: d`":                nil,
-		`// "@serenity-ignore max-params: d"`:                nil,
-		"// @serenity-ignore max-params: é // @serenity-end": {rules: []string{"max-params"}, reason: "é // @serenity-end"},
+		"//serenity:ignore max-params: a: b":   {rules: []string{"max-params"}, reason: "a: b"},
+		"//serenity:ignore  max-params :  a  ": {rules: []string{"max-params"}, reason: "a"},
+		"//serenity:ignore a,b , c: d":         {rules: []string{"a", "b", "c"}, reason: "d"},
+		"//serenity:ignore a, , b,: d":         {rules: []string{"a", "b"}, reason: "d"},
+		"//serenity:ignore a b: d":             {rules: []string{"a"}},
+		"//serenity:ignore a -- d":             {rules: []string{"a"}},
+		"//serenity:ignore a: d // e":          {rules: []string{"a"}, reason: "d // e"},
+		"//serenity:ignore":                    {},
+		"//serenity:ignore\r":                  {},
+		"//serenity:ignore-end":                {name: "ignore-end"},
+		"//serenity:ignore-end a, b":           {name: "ignore-end", rules: []string{"a", "b"}},
+		"//serenity:ignored a: d":              {name: "ignored", rules: []string{"a"}, reason: "d"},
+		"//serenity:disable a: d":              {name: "disable", rules: []string{"a"}, reason: "d"},
+		"//serenity:ignore max-params: é //serenity:ignore a: d": {
+			rules: []string{"max-params"}, reason: "é //serenity:ignore a: d",
+		},
 
-		"// @serenity-ignore a until 2027-03-01: d":        {rules: []string{"a"}, hasDay: true, day: "2027-03-01", reason: "d"},
-		"// @serenity-ignore a, b  until\t2027-03-01 : d":  {rules: []string{"a", "b"}, hasDay: true, day: "2027-03-01", reason: "d"},
-		"// @serenity-ignore a, until 2027-03-01: d":       {rules: []string{"a"}, hasDay: true, day: "2027-03-01", reason: "d"},
-		"/* @serenity-ignore a until 2027-03-01*/":         {rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
-		"// @serenity-ignore a until 2027-03-01\r":         {rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
-		"// @serenity-ignore a until 2027-03-01 d":         {rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
-		"// @serenity-ignore a until the next one: d":      {rules: []string{"a"}, hasDay: true, day: "the next one", reason: "d"},
-		"// @serenity-ignore a until 2027-03-01, b: d":     {rules: []string{"a"}, hasDay: true, day: "2027-03-01, b", reason: "d"},
-		"// @serenity-ignore a until":                      {rules: []string{"a"}, hasDay: true},
-		"// @serenity-ignore a until: d":                   {rules: []string{"a"}, hasDay: true, reason: "d"},
-		"// @serenity-ignore until 2027-03-01: d":          {hasDay: true, day: "2027-03-01", reason: "d"},
-		"// @serenity-ignore-end a until 2027-03-01":       {suffix: "-end", rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
-		"// @serenity-ignore a untilever 2027-03-01: d":    {rules: []string{"a"}},
-		"// @serenity-ignore a: until 2027-03-01":          {rules: []string{"a"}, reason: "until 2027-03-01"},
-		"// use @serenity-ignore until 2027-03-01: d":      nil,
-		"// x @serenity-ignore max-params until 2027: d":   {rules: []string{"max-params"}, hasDay: true, day: "2027", reason: "d"},
+		"//nolint:x //serenity:ignore max-params: d":     {follows: true, rules: []string{"max-params"}, reason: "d"},
+		"// see //serenity:ignore-file max-params: d":    {follows: true, name: "ignore-file", rules: []string{"max-params"}, reason: "d"},
+		"// serenity's own //serenity:ignore max-params": {follows: true, rules: []string{"max-params"}},
+		"// see //serenity:ignore a: d":                  nil,
+		"// see //serenity:ignore-end":                   nil,
+		"// see serenity:ignore max-params: d":           nil,
+		"// `//serenity:ignore max-params: d`":           nil,
+		`// "//serenity:ignore max-params: d"`:           nil,
+		"// //serenity:ignore max-params: d":             nil,
+		"//\t//serenity:ignore max-params: d":            nil,
+		"//\t// @serenity-ignore max-params: d":          nil,
+		"// serenity: the linter":                        nil,
+		"// serenity-website: the other one":             nil,
+		"// serenity":                                    nil,
+		"//serenity: the linter":                         nil,
+		"//serenity:":                                    nil,
+
+		"// serenity:ignore a: d":                              {rules: []string{"a"}, reason: "d"},
+		"//\tserenity:ignore a: d":                             {rules: []string{"a"}, reason: "d"},
+		"//serenity: ignore a: d":                              {rules: []string{"a"}, reason: "d"},
+		"//serenity-ignore a: d":                               {rules: []string{"a"}, reason: "d"},
+		"///serenity:ignore a: d":                              {rules: []string{"a"}, reason: "d"},
+		"// @serenity-ignore a: d":                             {rules: []string{"a"}, reason: "d"},
+		"//@serenity:ignore-file a: d":                         {name: "ignore-file", rules: []string{"a"}, reason: "d"},
+		"/* serenity:ignore a: d */":                           {rules: []string{"a"}, reason: "d"},
+		"/*serenity:ignore a*/":                                {rules: []string{"a"}},
+		"/* @serenity-ignore a: d */":                          {rules: []string{"a"}, reason: "d"},
+		"/*\n * @serenity-ignore a: d\n * more\n */":           {rules: []string{"a"}, reason: "d"},
+		"//nolint:x // serenity:ignore max-params: d":          {follows: true, rules: []string{"max-params"}, reason: "d"},
+		"// see @serenity-ignore-file max-params: d":           {follows: true, name: "ignore-file", rules: []string{"max-params"}, reason: "d"},
+		"// see @serenity-ignore a: d":                         nil,
+		"// see @serenity-ignore-end":                          nil,
+		"// serenity:ignored max-params: d":                    nil,
+		"// `@serenity-ignore max-params: d`":                  nil,
+		"/* //serenity:ignore max-params: d */":                nil,
+		"/*\n//serenity:ignore max-params: d\nfunc f() {}\n*/": nil,
+		"/*\n\tx := 1 // @serenity-ignore max-params: d\n*/":   nil,
+		"/* x := 1 //serenity:ignore max-params: d */":         nil,
+		`/* "serenity:ignore max-params: d" */`:                nil,
+		`/* "@serenity-ignore max-params: d" */`:               nil,
+		"// http://serenity:ignore a: d":                       nil,
+
+		"//serenity:ignore a until 2027-03-01: d":       {rules: []string{"a"}, hasDay: true, day: "2027-03-01", reason: "d"},
+		"//serenity:ignore a, b  until\t2027-03-01 : d": {rules: []string{"a", "b"}, hasDay: true, day: "2027-03-01", reason: "d"},
+		"//serenity:ignore a, until 2027-03-01: d":      {rules: []string{"a"}, hasDay: true, day: "2027-03-01", reason: "d"},
+		"/* serenity:ignore a until 2027-03-01*/":       {rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
+		"//serenity:ignore a until 2027-03-01\r":        {rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
+		"//serenity:ignore a until 2027-03-01 d":        {rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
+		"//serenity:ignore a until the next one: d":     {rules: []string{"a"}, hasDay: true, day: "the next one", reason: "d"},
+		"//serenity:ignore a until 2027-03-01, b: d":    {rules: []string{"a"}, hasDay: true, day: "2027-03-01, b", reason: "d"},
+		"//serenity:ignore a until":                     {rules: []string{"a"}, hasDay: true},
+		"//serenity:ignore a until: d":                  {rules: []string{"a"}, hasDay: true, reason: "d"},
+		"//serenity:ignore until 2027-03-01: d":         {hasDay: true, day: "2027-03-01", reason: "d"},
+		"//serenity:ignore-end a until 2027-03-01":      {name: "ignore-end", rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
+		"//serenity:ignore a untilever 2027-03-01: d":   {rules: []string{"a"}},
+		"//serenity:ignore a: until 2027-03-01":         {rules: []string{"a"}, reason: "until 2027-03-01"},
+		"// use //serenity:ignore until 2027-03-01: d":  nil,
+		"// x //serenity:ignore max-params until 2027: d": {
+			follows: true, rules: []string{"max-params"}, hasDay: true, day: "2027", reason: "d",
+		},
 		"/*\n@serenity-ignore a until 2027-03-01\n: d\n*/": {rules: []string{"a"}, hasDay: true, day: "2027-03-01"},
 	} {
 		got, ok := parseDirective(text)
-		got.offset = 0
+
+		written := got.written
+		if ok && !strings.HasPrefix(text[got.start:], written) {
+			t.Errorf("%s: %q is not at %d", text, written, got.start)
+		}
+
+		got.start, got.written = 0, ""
+
+		if want != nil && want.name == "" {
+			want.name = ignore
+		}
 
 		if ok != (want != nil) || ok && !reflect.DeepEqual(got, *want) {
 			t.Errorf("%s: got %+v, %t, want %+v", text, got, ok, want)
+		}
+
+		if ok && !strings.HasSuffix(written, got.name) {
+			t.Errorf("%s: %q has more than the name", text, written)
 		}
 	}
 }
@@ -151,29 +220,150 @@ func TestClosestRule(t *testing.T) {
 	}
 }
 
-// Whatever the comments say, reading them must not panic, and no range can be backwards.
+// Go takes no directive for a part of the documentation.
+func TestDirectivesAreNotInTheDocs(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range directiveNames {
+		src := "package a\n\n// f does.\n//\n" + directivePrefix + name + " max-params until 2027-03-01: why\nfunc f() {}\n"
+
+		file, err := parser.ParseFile(token.NewFileSet(), "a.go", src, parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := file.Decls[0].(*ast.FuncDecl).Doc.Text(); got != "f does.\n" {
+			t.Errorf("%s: the docs are %q", name, got)
+		}
+	}
+}
+
+// gofmt moves the directives of a doc comment to its end. They hide the same there, also in the lines above them.
+func TestGofmtKeepsWhatIsHidden(t *testing.T) {
+	t.Parallel()
+
+	comments := []string{
+		"// one", "// Two.", "//", "//\tcode()", "//  - item", "// # Title", "//go:noinline", "//nolint:x",
+		"//serenity:ignore max-params: why", "//serenity:ignore max-params, no-magic-numbers: why",
+	}
+	rng := rand.New(rand.NewPCG(5, 6))
+
+	for range 2000 {
+		group := []string{comments[rng.IntN(len(comments))], "//serenity:ignore no-magic-numbers: why", "// f does."}
+		for range rng.IntN(5) {
+			group = append(group, comments[rng.IntN(len(comments))])
+		}
+
+		rng.Shuffle(len(group), func(i, j int) { group[i], group[j] = group[j], group[i] })
+
+		src := "package a\n\n" + strings.Join(group, "\n") + "\nfunc f(a, b int) {\n\tg()\n}\n"
+
+		formatted, err := format.Source([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Each rule with how many lines of code it covers, and whether it covers all the lines of the group.
+		covers := func(src string) (list []string) {
+			start, end := strings.Count(src[:strings.Index(src, "func f")], "\n")+1, strings.Count(src, "\n")
+
+			for _, s := range parseSuppressed(t, src).List {
+				list = append(list, fmt.Sprint(s.Rule, " ", s.To-start, " ", s.To == end, " ", s.From))
+			}
+
+			return list
+		}
+
+		if before, after := covers(src), covers(string(formatted)); !slices.Equal(before, after) {
+			t.Fatalf("gofmt changes %q to %q in\n%s\nand\n%s", before, after, src, formatted)
+		}
+	}
+}
+
+func TestWithoutSuppressions(t *testing.T) {
+	t.Parallel()
+
+	for src, want := range map[string]string{
+		"a() //serenity:ignore max-params: why":                 "a()",
+		"a() //serenity:ignore max-params: why\nb()":            "a()\nb()",
+		"a()\n//serenity:ignore max-params: why\n//go:x\nb()":   "a()\n//go:x\nb()",
+		"a() //nolint:x //serenity:ignore max-params: why\nb()": "a() //nolint:x\nb()",
+		"a() // serenity:ignore max-params: why\nb()":           "a()\nb()",
+		"a() // @serenity-ignore max-params: why\nb()":          "a()\nb()",
+		"a(/* @serenity-ignore max-params: why */ 1)":           "a( 1)",
+		"//serenity:ignore a: b\n//serenity:ignore c: d\nb()":   "\nb()",
+		"a() // the serenity-website is down\nb()":              "a() // the serenity-website is down\nb()",
+		"a() // serenity: a linter //serenity:ignore a: b\nb()": "a() // serenity: a linter //serenity:ignore a: b\nb()",
+		"a() // serenity: 1 //serenity:ignore max-params\nb()":  "a() // serenity: 1\nb()",
+		"a(`\n//serenity:ignore max-params: why\n`)":            "a(`\n//serenity:ignore max-params: why\n`)",
+		"a() /* serenity:ignore max-params: why\r\n */ b()":     "a() b()",
+		"a() //serenity:ignore max-params: why\r\nb()":          "a()\nb()",
+		`a("`:                                   `a("`,
+		`a("//serenity:ignore")`:                `a("//serenity:ignore")`,
+		`a("serenity:ignore") // why`:           `a("serenity:ignore") // why`,
+		"a() // why\nb(`serenity:ignore a: b`)": "a() // why\nb(`serenity:ignore a: b`)",
+		"serenity":                              "serenity",
+		"serenity:":                             "serenity:",
+		"a() //serenity:":                       "a() //serenity:",
+	} {
+		if got := string(WithoutSuppressions([]byte(src))); got != want {
+			t.Errorf("%q: got %q, want %q", src, got, want)
+		}
+	}
+}
+
+func TestMayHaveSuppressions(t *testing.T) {
+	t.Parallel()
+
+	for src, want := range map[string]bool{
+		"": false, "y": false, "y:": false, "serenity": false, "erenity:": false, "a serenity b": false, "Serenity: ": false,
+		"serenity:": true, "serenity-": true, "serenity:ignore": true, "any y: my serenity: yes": true, "xserenity-website": true,
+		"every day: yes, serenityserenity:": true, "package a // @serenity-ignore": true,
+	} {
+		if got := MayHaveSuppressions([]byte(src)); got != want {
+			t.Errorf("%q: got %t", src, got)
+		}
+	}
+}
+
+// Whatever the comments say, reading them must not panic, and no range can be backwards. The fix of a comment
+// changes nothing of what it hides.
 func FuzzParseSuppressions(f *testing.F) {
 	for _, src := range []string{
-		"package a\n// @serenity-ignore max-params: x\nfunc f() {}",
-		"package a\n/* @serenity-ignore-start a, max-params */ // @serenity-ignore-end max-params\r\n",
-		"// @serenity-ignore-file no-empty-blocks:\npackage a /* @serenity-ignore a",
+		"package a\n//serenity:ignore max-params: x\nfunc f() {}",
+		"package a\n/* serenity:ignore-start a, max-params */ //serenity:ignore-end max-params\r\n",
+		"//serenity:ignore-file no-empty-blocks:\npackage a /* @serenity-ignore a",
 		"package a\nfunc f() { /*\r\n@serenity-ignore max-params:\r\n*/ x() }",
-		"package a\n// @serenity-ignore-start max-params until 2027-03-01: x\n// @serenity-ignore-end until 1-1-1",
+		"package a\n//serenity:ignore-start max-params until 2027-03-01: x\n//serenity:ignore-end until 1-1-1",
+		"package a\n// @serenity-ignore max-params: x\n// y\nfunc f() {} // y @serenity-ignore max-params: z",
+		"package a\n/* serenity: ignore max-params: x */\nfunc f() {} //nolint /// serenity-ignore max-params // z",
 	} {
 		f.Add(src)
 	}
 
-	f.Fuzz(func(t *testing.T, src string) {
+	read := func(src string) *Suppressions {
 		fset := token.NewFileSet()
 
 		file, err := parser.ParseFile(fset, "a.go", src, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
+			return nil
+		}
+
+		return ParseSuppressions(file, fset, []byte(src))
+	}
+
+	f.Fuzz(func(t *testing.T, src string) {
+		if less := WithoutSuppressions([]byte(src)); !bytes.Equal(WithoutSuppressions(less), less) {
+			t.Fatalf("a suppression is left in %q, from %q", less, src)
+		}
+
+		sups := read(src)
+		if sups == nil {
 			return
 		}
 
-		sups := ParseSuppressions(file, fset, []byte(src))
-		if sups == nil {
-			return
+		if !MayHaveSuppressions([]byte(src)) {
+			t.Fatalf("no file with %q would be read", src)
 		}
 
 		for _, s := range sups.List {
@@ -200,11 +390,66 @@ func FuzzParseSuppressions(f *testing.F) {
 		if !sups.Days.Has(today) {
 			t.Fatalf("today is not in %+v for %q", sups.Days, src)
 		}
+
+		checkFixes(t, src, sups, read)
 	})
 }
 
+// checkFixes applies the fixes of the comments of a file.
+func checkFixes(t *testing.T, src string, sups *Suppressions, read func(src string) *Suppressions) {
+	t.Helper()
+
+	var edits []*Edit
+
+	wrong := 0
+
+	for _, issue := range sups.problems {
+		if strings.HasPrefix(issue.ArgStr1, "write ") {
+			wrong++
+		}
+
+		if issue.Fix != nil {
+			wrong--
+		}
+
+		for edit := issue.Fix; edit != nil; edit = edit.Next {
+			edits = append(edits, edit)
+		}
+	}
+
+	if edits == nil {
+		return
+	}
+
+	after := string(ApplyEdits([]byte(src), edits))
+
+	fixed := read(after)
+	if fixed == nil {
+		t.Fatalf("the fixes leave no suppression in %q, from %q", after, src)
+	}
+
+	for _, issue := range fixed.problems {
+		if strings.HasPrefix(issue.ArgStr1, "write ") {
+			wrong--
+		}
+	}
+
+	list := func(s *Suppressions) (list []Suppression) {
+		for _, sup := range s.List {
+			sup.place, sup.used, sup.hides = place{Line: sup.Line}, false, 0
+			list = append(list, sup)
+		}
+
+		return list
+	}
+
+	if wrong != 0 || !slices.Equal(list(sups), list(fixed)) {
+		t.Fatalf("the fixes change %+v to %+v, and leave %d more to fix, from %q to %q", list(sups), list(fixed), -wrong, src, after)
+	}
+}
+
 func BenchmarkParseSuppressions(b *testing.B) {
-	src := "package a\n" + strings.Repeat("// @serenity-ignore max-params: why\nfunc f(a int) {\n\tif a > 1 {\n\t\tf(2)\n\t}\n}\n\n", 200)
+	src := "package a\n" + strings.Repeat("//serenity:ignore max-params: why\nfunc f(a int) {\n\tif a > 1 {\n\t\tf(2)\n\t}\n}\n\n", 200)
 	fset := token.NewFileSet()
 
 	file, err := parser.ParseFile(fset, "a.go", src, parser.ParseComments|parser.SkipObjectResolution)
@@ -229,15 +474,15 @@ func TestApplyComparesWithEverySuppressionThatMatters(t *testing.T) {
 	t.Parallel()
 
 	comments := []string{
-		"// @serenity-ignore max-params: why",
-		"// @serenity-ignore max-params, no-magic-numbers: why",
-		"// @serenity-ignore-start max-params: why",
-		"// @serenity-ignore-start no-magic-numbers: why",
-		"// @serenity-ignore-end",
-		"// @serenity-ignore-end max-params",
-		"var a = 1 // @serenity-ignore no-magic-numbers: why",
+		"//serenity:ignore max-params: why",
+		"//serenity:ignore max-params, no-magic-numbers: why",
+		"//serenity:ignore-start max-params: why",
+		"//serenity:ignore-start no-magic-numbers: why",
+		"//serenity:ignore-end",
+		"//serenity:ignore-end max-params",
+		"var a = 1 //serenity:ignore no-magic-numbers: why",
 		"var b = []int{\n\t1,\n\t2,\n}",
-		"func f() {\n\t// @serenity-ignore max-params: why\n\tif true {\n\t\tg()\n\t}\n}",
+		"func f() {\n\t//serenity:ignore max-params: why\n\tif true {\n\t\tg()\n\t}\n}",
 		"",
 	}
 	ids := []uint16{lintRules()["max-params"], lintRules()["no-magic-numbers"], lintRules()["no-empty-blocks"]}
@@ -246,7 +491,7 @@ func TestApplyComparesWithEverySuppressionThatMatters(t *testing.T) {
 	for range 300 {
 		src := "package a\n"
 		if rng.IntN(3) == 0 {
-			src = "// @serenity-ignore-file max-params: why\n\n" + src
+			src = "//serenity:ignore-file max-params: why\n\n" + src
 		}
 
 		for range rng.IntN(20) {
@@ -310,7 +555,7 @@ func TestApplyAboveComments(t *testing.T) {
 		{"max-params, max-line-length", []Issue{long}, []string{"max-params"}},
 		{"max-line-length, max-params", nil, []string{idle}},
 	} {
-		sups := parseSuppressed(t, "package a\n// @serenity-ignore "+tt.names+": why\n// a long comment\n\nvar x = 1\n")
+		sups := parseSuppressed(t, "package a\n//serenity:ignore "+tt.names+": why\n// a long comment\n\nvar x = 1\n")
 
 		var got []string
 		for _, issue := range sups.Apply("a.go", tt.issues, 0) {
@@ -358,7 +603,7 @@ func TestApplyAfterTheLastDay(t *testing.T) {
 		},
 	} {
 		for _, today := range []string{"2027-02-28", "2027-03-01", "2027-03-02", "2030-01-01"} {
-			sups := parseSuppressed(t, "package a\n// @serenity-ignore "+tt.comment+"\nfunc f() {}\n")
+			sups := parseSuppressed(t, "package a\n//serenity:ignore "+tt.comment+"\nfunc f() {}\n")
 
 			// Nothing of a call is left for the next one.
 			sups.Apply("a.go", []Issue{
@@ -408,7 +653,7 @@ func TestApplyTellsTheDays(t *testing.T) {
 
 	first := ParseDay("2027-02-23")
 	comment := func(rng *rand.Rand) string {
-		text := "// @serenity-ignore" + []string{"", "-start"}[rng.IntN(2)] + " " +
+		text := "//serenity:ignore" + []string{"", "-start"}[rng.IntN(2)] + " " +
 			[]string{"max-params", "no-magic-numbers", "max-params, no-magic-numbers", "no-empty-blocks"}[rng.IntN(4)]
 		if rng.IntN(4) > 0 {
 			text += " until " + (first + Day(rng.IntN(days))).String()

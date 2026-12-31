@@ -356,7 +356,8 @@ func (w *walker) exprs(list []ast.Expr) {
 }
 
 // expr walks an expression or a type, which may be nil.
-// @serenity-ignore max-func-lines: one case per kind of node
+//
+//serenity:ignore max-func-lines: one case per kind of node
 func (w *walker) expr(expr ast.Expr) {
 	switch n := expr.(type) {
 	case nil:
@@ -491,7 +492,8 @@ func (w *walker) block(n *ast.BlockStmt) {
 }
 
 // stmt walks a statement, which may be nil.
-// @serenity-ignore max-func-lines: one case per kind of node
+//
+//serenity:ignore max-func-lines: one case per kind of node
 func (w *walker) stmt(stmt ast.Stmt) {
 	switch n := stmt.(type) {
 	case *ast.ExprStmt:

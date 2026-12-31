@@ -48,7 +48,7 @@ func refuseEmpty(cmd *cobra.Command, args []string) error {
 // the user most likely meant.
 func usageError(cmd *cobra.Command, err error) error {
 	if exception.Hint(err) != "" {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	var (

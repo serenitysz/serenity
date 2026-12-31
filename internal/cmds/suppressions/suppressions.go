@@ -76,7 +76,7 @@ func Run(w io.Writer, args []string, opts Options) error {
 		err = leftOut
 	}
 
-	return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+	return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 }
 
 // list returns no answer when there is nothing to say but the error.

@@ -335,7 +335,7 @@ func (p *plan) golangciFile(tree map[string]any, path, root string) error {
 	c := &golangciConfig{}
 
 	if err := p.decode(tree, c); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: the caller names the file
+		return err //serenity:ignore no-unwrapped-errors: the caller names the file
 	}
 
 	c.upgrade()
