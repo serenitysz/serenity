@@ -89,6 +89,21 @@ python3 .github/ci/perf.py /tmp/serenity-base /tmp/serenity-head "$(go env GOROO
 A performance pull request reports these numbers for both thread counts. It must lower wall
 time without raising CPU time or peak memory beyond noise.
 
+## The profile for the compiler
+
+`go build` optimizes Serenity for `default.pgo`, a CPU profile of runs over the Go standard library with
+the recommended rules and with every rule. Code that changed since then only loses a part of the gain, so
+make it again before a release, on a machine that does nothing else:
+
+```bash
+go test ./internal/cmds/check -run '^$' -bench '^BenchmarkCheck$' -benchtime 30x -trimpath \
+  -cpuprofile /tmp/cpu.pprof -o /dev/null
+go tool pprof -proto -hide 'runtime[./]' -output default.pgo /tmp/cpu.pprof
+```
+
+The second command leaves out what the Go runtime does inside, which makes the file a third smaller.
+Compare the result with a build without a profile, `go build -pgo=off`, before you commit it.
+
 ## Commit messages
 
 Use clear, concise commit messages.
