@@ -25,8 +25,8 @@ func NoUnconditionalRecursion(runner *rules.Runner, node ast.Node) {
 		stack := runner.Stack
 		runner.Stack = stack[:inFunction:inFunction]
 
-		search := recursion{runner: runner, stack: append(runner.Stack, fn.Body)}
-		search.list(fn.Body.List)
+		search := recursion{runner: runner}
+		search.list(append(runner.Stack, fn.Body), fn.Body.List)
 
 		runner.Stack = stack
 
@@ -38,25 +38,25 @@ func NoUnconditionalRecursion(runner *rules.Runner, node ast.Node) {
 	}
 }
 
-// recursion looks for a call of a function among what runs each time that it does.
+// recursion looks for a call of a function among what runs each time that it does. A stack goes from the file down to
+// what has the nodes that it looks at, since the name of the function can mean something else there.
 type recursion struct {
 	runner *rules.Runner
-	stack  []ast.Node // from the file and the function down to the block of the statements that it looks at
 	call   *ast.CallExpr
 }
 
 // list looks at statements up to one that may leave the function, or a call of it.
-func (r *recursion) list(list []ast.Stmt) {
+func (r *recursion) list(stack []ast.Node, list []ast.Stmt) {
 	for _, stmt := range list {
 		switch s := stmt.(type) {
 		case *ast.BlockStmt:
-			r.block(s)
+			r.list(append(stack, s), s.List)
 		case *ast.ForStmt:
-			if r.node(s); s.Cond == nil && r.call == nil {
-				r.block(s.Body)
+			if r.nodes(stack, s); s.Cond == nil && r.call == nil {
+				r.list(append(stack, s, s.Body), s.Body.List)
 			}
 		default:
-			r.node(s)
+			r.nodes(stack, s)
 		}
 
 		if r.call != nil || r.leaves(stmt) {
@@ -65,57 +65,49 @@ func (r *recursion) list(list []ast.Stmt) {
 	}
 }
 
-func (r *recursion) block(block *ast.BlockStmt) {
-	r.stack = append(r.stack, block)
-	r.list(block.List)
-	r.stack = r.stack[:len(r.stack)-1]
-}
-
 // nodes looks at what always runs of some statements and expressions, which can be nil.
-func (r *recursion) nodes(list ...ast.Node) {
+func (r *recursion) nodes(stack []ast.Node, list ...ast.Node) {
 	for _, node := range list {
 		if node != nil {
-			r.node(node)
+			ast.PreorderStack(node, stack, r.node)
 		}
 	}
 }
 
-func (r *recursion) node(node ast.Node) {
-	ast.Inspect(node, func(n ast.Node) bool {
-		if r.call != nil {
-			return false
+func (r *recursion) node(node ast.Node, stack []ast.Node) bool {
+	if r.call != nil {
+		return false
+	}
+
+	switch n := node.(type) {
+	case *ast.BlockStmt, *ast.FuncLit:
+		return false
+	case *ast.IfStmt:
+		r.nodes(append(stack, n), n.Init, n.Cond)
+		return false
+	case *ast.ForStmt:
+		r.nodes(append(stack, n), n.Init, n.Cond)
+		return false
+	case *ast.GoStmt: // it runs in a stack of its own
+		for _, arg := range n.Call.Args {
+			r.nodes(stack, arg)
 		}
 
-		switch n := n.(type) {
-		case *ast.BlockStmt, *ast.FuncLit:
+		return false
+	case *ast.BinaryExpr:
+		if n.Op == token.LAND || n.Op == token.LOR {
+			r.nodes(stack, n.X)
 			return false
-		case *ast.IfStmt:
-			r.nodes(n.Init, n.Cond)
-			return false
-		case *ast.ForStmt:
-			r.nodes(n.Init, n.Cond)
-			return false
-		case *ast.GoStmt: // it runs in a stack of its own
-			for _, arg := range n.Call.Args {
-				r.node(arg)
-			}
-
-			return false
-		case *ast.BinaryExpr:
-			if n.Op == token.LAND || n.Op == token.LOR {
-				r.node(n.X)
-				return false
-			}
-		case *ast.CallExpr:
-			if lit, ok := n.Fun.(*ast.FuncLit); ok {
-				r.block(lit.Body)
-			} else if scope.IsRecursive(r.stack, n) {
-				r.call = n
-			}
 		}
+	case *ast.CallExpr:
+		if lit, ok := n.Fun.(*ast.FuncLit); ok {
+			r.list(append(stack, lit, lit.Body), lit.Body.List)
+		} else if scope.IsRecursive(stack, n) {
+			r.call = n
+		}
+	}
 
-		return r.call == nil
-	})
+	return r.call == nil
 }
 
 // leaves reports whether a statement may end the function, or a loop around it.
