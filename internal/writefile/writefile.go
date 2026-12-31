@@ -25,7 +25,7 @@ func Replace(path string, before, after []byte) error {
 
 	file, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: it has the path, and the caller says what it was for
+		return err //serenity:ignore no-unwrapped-errors: it has the path, and the caller says what it was for
 	}
 
 	if err = put(file, after); err != nil {
@@ -38,7 +38,7 @@ func Replace(path string, before, after []byte) error {
 // put makes text all that a file has.
 func put(file *os.File, text []byte) error {
 	if _, err := file.WriteAt(text, 0); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: see Replace
+		return err //serenity:ignore no-unwrapped-errors: see Replace
 	}
 
 	return file.Truncate(int64(len(text)))

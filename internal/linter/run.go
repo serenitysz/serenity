@@ -138,7 +138,7 @@ type chunk struct {
 func (l *Linter) Run(targets []string, newRenderer func() Renderer) error {
 	folders, err := foldersOf(targets)
 	if err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	l.suppressed.Store(0)
@@ -596,7 +596,7 @@ func (w *writer) writeAll() error {
 		write(s)
 	}
 
-	return err // @serenity-ignore no-unwrapped-errors: the caller's own error, passed back
+	return err //serenity:ignore no-unwrapped-errors: the caller's own error, passed back
 }
 
 // write writes one segment when its package is done.
@@ -623,7 +623,7 @@ func (w *writer) write(s segment) error {
 
 	for i := s.job.starts[s.index]; i < end; i++ {
 		if done, err := w.writeChunks(s.job.chunks[i]); done || err != nil {
-			return err // @serenity-ignore no-unwrapped-errors: the caller's own error, passed back
+			return err //serenity:ignore no-unwrapped-errors: the caller's own error, passed back
 		}
 
 		s.job.chunks[i] = nil

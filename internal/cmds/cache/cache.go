@@ -63,7 +63,7 @@ type cleanDocument struct {
 func Dir(w io.Writer) error {
 	dir, err := findDir()
 	if err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	fmt.Fprintln(w, dir)

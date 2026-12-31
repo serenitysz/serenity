@@ -20,10 +20,10 @@ cmp stdout suppressions.txt
 
 -- suppressions.txt --
   a.go
-  3:4  max-params (block): not yet
+  3:1  max-params (block): not yet
 
   off/a.go
-  3:4  max-params (block): not yet
+  3:1  max-params (block): not yet
 
 info  2 suppressions in 2 files
 -- off/serenity.json --
@@ -31,7 +31,7 @@ info  2 suppressions in 2 files
 -- off/a.go --
 package off
 
-// @serenity-ignore max-params: not yet
+//serenity:ignore max-params: not yet
 func F(a, b, c, d, e, f int) {}
 -- on/serenity.json --
 { "linter": { "preset": "none", "rules": { "max-params": 1 } } }
@@ -52,5 +52,5 @@ package a
 -- comment.txt --
 package a
 
-// @serenity-ignore max-params: not yet
+//serenity:ignore max-params: not yet
 func F(a, b int) {}

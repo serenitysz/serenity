@@ -44,7 +44,7 @@ func resolveLinks(outs []*output) error {
 
 	style, err := newLinkStyle()
 	if err != nil || override == "0" {
-		return err // @serenity-ignore no-unwrapped-errors: built by the exception constructors
+		return err //serenity:ignore no-unwrapped-errors: built by the exception constructors
 	}
 
 	for _, o := range outs {

@@ -38,5 +38,5 @@ warn  secret was not checked
 -- a.golden --
 package a
 
-// @serenity-ignore max-params: the API of a library
+//serenity:ignore max-params: the API of a library
 func F(a, b, c, d int) {}

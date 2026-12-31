@@ -1,6 +1,6 @@
 //go:build !linux && !windows
 
-// @serenity-ignore-file use-inc-dec: goes after the constraint, before the package clause
+//serenity:ignore-file use-inc-dec: goes after the constraint, before the package clause
 
 package sample
 

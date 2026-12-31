@@ -14,7 +14,7 @@ func TestCache_DaysOfASuppression(t *testing.T) {
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
 
 	dir := writeFiles(t, map[string]string{
-		"a.go": "package p\n\nfunc get() int { return 42 } // @serenity-ignore no-magic-numbers until 2027-03-01: soon\n",
+		"a.go": "package p\n\nfunc get() int { return 42 } //serenity:ignore no-magic-numbers until 2027-03-01: soon\n",
 		"b.go": "package p\n\nfunc add(n int) int {\n\tn += 1\n\treturn n\n}\n",
 	})
 	cfg := newConfig(rules.RuleSet{"no-magic-numbers": {Severity: "error"}, "use-inc-dec": {Severity: "warn"}}, true)

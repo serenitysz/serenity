@@ -2,8 +2,10 @@ package rules
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"go/ast"
+	"go/scanner"
 	"go/token"
 	"slices"
 	"strings"
@@ -13,16 +15,23 @@ import (
 	"github.com/serenitysz/serenity/internal/version"
 )
 
-// SuppressionMarker is in every suppression comment. A file without it has none.
-const SuppressionMarker = "@serenity-ignore"
+// IgnoreDirective starts a suppression comment. As a directive of Go, the comment is not in the docs of the package.
+const IgnoreDirective = directivePrefix + ignore
 
-// What follows the marker in each kind of comment.
 const (
-	suffixFile    = "-file"
-	suffixStart   = "-start"
-	suffixEnd     = "-end"
-	suffixRenamed = "-all" // the old name of -file
+	toolName        = "serenity"
+	directivePrefix = "//" + toolName + ":"
 )
+
+// The names of the directives.
+const (
+	ignore      = "ignore"
+	ignoreFile  = "ignore-file"
+	ignoreStart = "ignore-start"
+	ignoreEnd   = "ignore-end"
+)
+
+var directiveNames = []string{ignore, ignoreFile, ignoreStart, ignoreEnd}
 
 // untilWord comes before the last day of a suppression, after the names of the rules.
 const untilWord = "until"
@@ -51,22 +60,22 @@ func (s SuppressionScope) String() string {
 // Suppression is one rule that a comment turns off. A comment that lists several rules gives as
 // many, one after the other.
 type Suppression struct {
+	place
+
 	Rule   string
 	Reason string
 	// Until is the last day that it is for, or 0 when it has none.
 	Until Day
 	Scope SuppressionScope
-	// Line and Column are where the comment names the marker.
-	Line, Column int
 	// From and To are the first and the last line it covers.
 	From, To int
 
-	suffix string // of the marker
+	name   string // of the directive
+	idle   string // what is wrong when it covers none, or "" for the usual message
 	id     uint16
+	hides  Severity // that of the issues that it covered, when there is one
 	open   bool     // a range that no end has closed yet
 	used   bool     // it covered an issue
-	hides  Severity // that of the issues that it covered, when there is one
-	idle   string   // what is wrong when it covers none, or "" for the usual message
 	repeat bool     // not the first of its comment
 }
 
@@ -188,7 +197,7 @@ func (s *Suppressions) addExpired(kept []Issue, first int, today Day) []Issue {
 
 // String returns the comment for the suppression alone, without a reason.
 func (s *Suppression) String() string {
-	text := SuppressionMarker + s.suffix + " " + s.Rule
+	text := directivePrefix + s.name + " " + s.Rule
 	if s.Until != 0 {
 		text += " " + untilWord + " " + s.Until.String()
 	}
@@ -243,13 +252,16 @@ func (s *Suppressions) dropCovered(issues []Issue) []Issue {
 	return kept
 }
 
-func (s *Suppression) issue(id uint16, arg string) Issue {
+// place is where a comment has the directive, up to the end of its name.
+type place struct{ Line, Column, width int }
+
+func (at place) issue(id uint16, arg string) Issue {
 	return Issue{
 		ID:        id,
 		Severity:  SeverityWarn,
-		Line:      uint32(s.Line),
-		Column:    uint32(s.Column),
-		EndColumn: uint32(s.Column + len(SuppressionMarker) + len(s.suffix)),
+		Line:      uint32(at.Line),
+		Column:    uint32(at.Column),
+		EndColumn: uint32(at.Column + at.width),
 		ArgStr1:   arg,
 	}
 }
@@ -293,16 +305,16 @@ func ParseSuppressions(file *ast.File, fset *token.FileSet, src []byte) *Suppres
 	p.packageLine = p.line(p.tokens.Offset(file.Package))
 
 	for _, group := range file.Comments {
-		for _, comment := range group.List {
-			if strings.Contains(comment.Text, SuppressionMarker) {
-				p.comment(group, comment)
+		for i, comment := range group.List {
+			if strings.Contains(comment.Text, toolName) {
+				p.comment(group, i)
 			}
 		}
 	}
 
 	for _, start := range p.starts {
 		if start.to > start.from { // one without a rule has an issue already
-			p.report(start.at, `"@serenity-ignore-start" has no "@serenity-ignore-end"; it covers up to the end of the file`)
+			p.report(start.at, `"//serenity:ignore-start" has no "//serenity:ignore-end"; it covers up to the end of the file`)
 		}
 	}
 
@@ -330,77 +342,86 @@ type startComment struct {
 	from, to int
 }
 
-// place is where a marker is.
-type place struct{ line, column, width int }
-
 func (p *suppressionParser) line(offset int) int {
 	return p.tokens.PositionFor(p.tokens.Pos(offset), false).Line
 }
 
-func (p *suppressionParser) report(at place, format string, args ...any) {
-	p.out.problems = append(p.out.problems, Issue{
-		ID:        InvalidSuppressionID,
-		Severity:  SeverityWarn,
-		Line:      uint32(at.line),
-		Column:    uint32(at.column),
-		EndColumn: uint32(at.column + at.width),
-		ArgStr1:   fmt.Sprintf(format, args...),
-	})
+// report adds an issue about a comment, and returns it.
+func (p *suppressionParser) report(at place, format string, args ...any) *Issue {
+	p.out.problems = append(p.out.problems, at.issue(InvalidSuppressionID, fmt.Sprintf(format, args...)))
+
+	return &p.out.problems[len(p.out.problems)-1]
 }
 
-func (p *suppressionParser) comment(group *ast.CommentGroup, comment *ast.Comment) {
-	start := p.tokens.Offset(comment.Pos())
-	end := commentEnd(p.src, start)
+// comment reads the comment i of a group.
+func (p *suppressionParser) comment(group *ast.CommentGroup, i int) {
+	start := p.tokens.Offset(group.List[i].Pos())
+	text := string(p.src[start:commentEnd(p.src, start)])
 
-	d, ok := parseDirective(string(p.src[start:end]))
-	if !ok {
+	d, ok := parseDirective(text)
+	if !ok || d.follows && !p.endsCode(start) && !isForTool(text) {
 		return
 	}
 
-	position := p.tokens.PositionFor(p.tokens.Pos(start+d.offset), false)
-	at := place{line: position.Line, column: position.Column, width: len(SuppressionMarker) + len(d.suffix)}
+	position := p.tokens.PositionFor(p.tokens.Pos(start+d.start), false)
+	at := place{Line: position.Line, Column: position.Column, width: len(d.written)}
 
-	switch d.suffix {
-	case "", suffixFile, suffixStart, suffixRenamed:
-	case suffixEnd:
+	if !slices.Contains(directiveNames, d.name) {
+		p.report(at, "%q is not a suppression; use %q", d.written,
+			directivePrefix+cmp.Or(suggest.Closest(d.name, directiveNames), ignore))
+
+		return
+	}
+
+	if d.written != directivePrefix+d.name {
+		p.reportForm(at, d, p.fix(group, i, d))
+	}
+
+	if d.name == ignoreEnd {
 		if d.hasDay {
-			p.report(at, `"@serenity-ignore-end" takes no date; write it in the "@serenity-ignore-start"`)
+			p.report(at, `"//serenity:ignore-end" takes no date; write it in the "//serenity:ignore-start"`)
 		}
 
 		p.end(at, d.rules)
 
 		return
-	default:
-		suffix := suggest.Closest(d.suffix, []string{suffixFile, suffixStart, suffixEnd})
-		p.report(at, "%q is not a suppression; use %q", SuppressionMarker+d.suffix, SuppressionMarker+suffix)
-
-		return
 	}
 
-	sup := Suppression{Reason: d.reason, Until: p.until(at, d), Line: at.line, Column: at.column, suffix: d.suffix}
+	// The comments of a group count as one: gofmt moves the directives of a doc comment to its end.
+	sup := Suppression{
+		place: at, Reason: d.reason, Until: p.until(at, d), From: p.line(p.tokens.Offset(group.Pos())), name: d.name,
+	}
 
-	switch d.suffix {
-	case suffixStart:
-		sup.Scope, sup.From, sup.To, sup.open = ScopeRange, p.line(start), p.tokens.LineCount(), true
-	case "":
-		p.scope(&sup, group, start, end)
-	default:
+	switch d.name {
+	case ignoreStart:
+		sup.Scope, sup.To, sup.open = ScopeRange, p.tokens.LineCount(), true
+	case ignoreFile:
 		sup.Scope, sup.From, sup.To = ScopeFile, 1, p.tokens.LineCount()
 
-		if d.suffix == suffixRenamed {
-			p.report(at, `"@serenity-ignore-all" is now "@serenity-ignore-file"`)
-		}
-
-		if at.line >= p.packageLine {
+		if at.Line >= p.packageLine {
 			p.report(at, "a suppression for the file goes before the package clause")
 		}
+	default:
+		p.scope(&sup, group, start, start+len(text))
 	}
 
 	first := len(p.out.List)
 	p.add(at, sup, d)
 
-	if d.suffix == suffixStart {
+	if d.name == ignoreStart {
 		p.starts = append(p.starts, startComment{at: at, from: first, to: len(p.out.List)})
+	}
+}
+
+// reportForm adds an issue about a comment that is text for Go. fix is nil when only a person can correct it.
+func (p *suppressionParser) reportForm(at place, d directive, fix *Edit) {
+	issue := p.report(at, "write %q instead of %q, so that go doc leaves it out", directivePrefix+d.name, d.written)
+	issue.Fix = fix
+
+	if fix != nil {
+		issue.Flags = IssueFixableFlag
+	} else {
+		issue.ArgStr1 += "; all of it goes in one line, with nothing after it"
 	}
 }
 
@@ -421,7 +442,7 @@ func (p *suppressionParser) until(at place, d directive) Day {
 // add adds sup for each rule of a comment, and reports the names that are not rules.
 func (p *suppressionParser) add(at place, sup Suppression, d directive) {
 	if len(d.rules) == 0 {
-		p.report(at, `suppression names no rule; write "%s%s <rule>: <reason>"`, SuppressionMarker, d.suffix)
+		p.report(at, `suppression names no rule; write "%s%s <rule>: <reason>"`, directivePrefix, d.name)
 	}
 
 	for _, name := range d.rules {
@@ -447,14 +468,11 @@ func (p *suppressionParser) add(at place, sup Suppression, d directive) {
 	}
 }
 
-// scope sets what a comment without a suffix covers: its line when there is code on it, or the
-// code below. start and end are the offsets of the comment.
+// scope sets what a comment only for some code covers: its line when there is code on it, or the code below. start
+// and end are the offsets of the comment.
 func (p *suppressionParser) scope(sup *Suppression, group *ast.CommentGroup, start, end int) {
-	lineStart := bytes.LastIndexByte(p.src[:start], '\n') + 1
-	sup.From, sup.To = p.line(start), p.line(end)
-
-	if len(bytes.Trim(p.src[lineStart:start], blanks+"\ufeff")) > 0 || !p.endsLine(end) {
-		sup.Scope = ScopeLine
+	if p.endsCode(start) || !p.endsLine(end) {
+		sup.Scope, sup.From, sup.To = ScopeLine, p.line(start), p.line(end)
 		return
 	}
 
@@ -481,7 +499,7 @@ func (p *suppressionParser) scope(sup *Suppression, group *ast.CommentGroup, sta
 	sup.To = p.line(p.blockEnd(code))
 
 	if sup.To == p.packageLine {
-		sup.idle = `suppression covers only the package clause; use "@serenity-ignore-file" for the whole file`
+		sup.idle = `suppression covers only the package clause; use "//serenity:ignore-file" for the whole file`
 	}
 }
 
@@ -526,7 +544,7 @@ func (p *suppressionParser) blockEnd(offset int) int {
 func (p *suppressionParser) end(at place, names []string) {
 	if len(names) == 0 {
 		if len(p.starts) == 0 {
-			p.report(at, `"@serenity-ignore-end" closes nothing; no "@serenity-ignore-start" is open`)
+			p.report(at, `"//serenity:ignore-end" closes nothing; no "//serenity:ignore-start" is open`)
 			return
 		}
 
@@ -534,15 +552,15 @@ func (p *suppressionParser) end(at place, names []string) {
 		p.starts = p.starts[:len(p.starts)-1]
 
 		for i := last.from; i < last.to; i++ {
-			p.close(i, at.line)
+			p.close(i, at.Line)
 		}
 
 		return
 	}
 
 	for _, name := range names {
-		if !p.endRule(at.line, name) {
-			p.report(at, `no "@serenity-ignore-start" is open for %q`, name)
+		if !p.endRule(at.Line, name) {
+			p.report(at, `no "//serenity:ignore-start" is open for %q`, name)
 		}
 	}
 }
@@ -576,6 +594,13 @@ func (p *suppressionParser) close(i, line int) {
 	}
 }
 
+// endsCode reports whether the comment at start comes after code in its line.
+func (p *suppressionParser) endsCode(start int) bool {
+	lineStart := bytes.LastIndexByte(p.src[:start], '\n') + 1
+
+	return len(bytes.Trim(p.src[lineStart:start], blanks+"\ufeff")) > 0
+}
+
 // endsLine reports whether only blanks are left between offset and the end of its line.
 func (p *suppressionParser) endsLine(offset int) bool {
 	offset = skipBlanks(p.src, offset)
@@ -607,49 +632,132 @@ func commentEnd(src []byte, start int) int {
 	return len(src)
 }
 
-// directive is a suppression comment as written.
-type directive struct {
-	offset int    // of the marker in the comment
-	suffix string // such as -file, with whatever else is joined to the marker
-	rules  []string
-	hasDay bool   // whether it has the word until
-	day    string // what comes after it, right or wrong
-	reason string
+// MayHaveSuppressions reports whether src has serenity: or serenity-, which are in every suppression comment. Runs ask
+// that of each file, so it looks for the rarest of the letters: a search for the word would stop at every s.
+func MayHaveSuppressions(src []byte) bool {
+	const last = len(toolName) - 1
+
+	for at := 0; ; at++ {
+		i := bytes.IndexByte(src[at:], toolName[last])
+		if i < 0 {
+			return false
+		}
+
+		at += i
+		isPrefix := at+1 < len(src) && (src[at+1] == ':' || src[at+1] == '-')
+
+		if isPrefix && bytes.HasSuffix(src[:at], []byte(toolName[:last])) {
+			return true
+		}
+	}
 }
 
 // WithoutSuppressions returns code without its suppression comments. A rule that takes a comment for a reason
 // leaves them out: with one for that rule, it would say nothing, and the suppression would cover no issue.
 func WithoutSuppressions(src []byte) []byte {
+	if !MayHaveSuppressions(src) {
+		return src
+	}
+
+	var (
+		tokens scanner.Scanner
+		file   = token.NewFileSet().AddFile("", -1, len(src))
+		out    []byte
+		last   int
+	)
+
+	tokens.Init(file, src, nil, scanner.ScanComments)
+
 	for {
-		marker := bytes.Index(src, []byte(SuppressionMarker))
-		if marker < 0 {
-			return src
+		pos, tok, text := tokens.Scan()
+
+		if tok == token.EOF {
+			return append(out, src[last:]...)
 		}
 
-		start := max(bytes.LastIndex(src[:marker], []byte("//")), bytes.LastIndex(src[:marker], []byte("/*")))
-		if start < 0 || commentEnd(src, start) < marker {
-			return src // it is in a string
+		if tok != token.COMMENT {
+			continue
 		}
 
-		src = slices.Concat(bytes.TrimRight(src[:start], " \t\r\n"), src[commentEnd(src, start):])
+		if d, ok := parseDirective(text); ok {
+			start := file.Offset(pos)
+			out = append(out, bytes.TrimRight(src[last:start+d.start], blanks+"\n")...)
+			last = commentEnd(src, start)
+		}
 	}
 }
 
-// parseDirective reads a comment. One that starts with the marker counts even when it is wrong,
-// to say so. After words or another tool's comment, only the name of a rule tells it from prose
-// about the marker, and quotes always mean prose.
-func parseDirective(text string) (directive, bool) {
-	before, rest, _ := strings.Cut(text, SuppressionMarker)
-	d := directive{offset: len(before)}
+// directive is a suppression comment as written.
+type directive struct {
+	start   int    // its offset in the comment
+	written string // what makes it one, up to the end of the name
+	name    string // such as ignore-file, or another one, which is wrong
+	follows bool   // whether something else comes before it in the comment
+	rules   []string
+	hasDay  bool   // whether it has the word until
+	day     string // what comes after it, right or wrong
+	reason  string
+}
 
-	before = strings.TrimRight(before, " \t")
-	if strings.HasSuffix(before, "`") || strings.HasSuffix(before, `"`) {
-		return d, false
+// cutDirective finds the directive of a comment, and returns what comes after its name. It also finds what was meant
+// as one, but Go takes for text: // serenity:ignore, and @serenity-ignore, which was the form of the first versions.
+func cutDirective(text string) (d directive, rest string, ok bool) {
+	if rest, ok = strings.CutPrefix(text, directivePrefix); ok {
+		if d.name, rest = cutName(rest); d.name != "" {
+			d.written = text[:len(text)-len(rest)]
+			return d, rest, true
+		}
 	}
 
-	d.suffix, rest = cutName(rest)
-	if d.suffix != "" && d.suffix[0] != '-' {
-		return d, false // another word
+	for at := 0; ; {
+		i := strings.Index(text[at:], toolName)
+		if i < 0 {
+			return d, "", false
+		}
+
+		before, isOld := strings.CutSuffix(text[:at+i], "@")
+		at += i + len(toolName)
+
+		if rest = text[at:]; rest == "" || rest[0] != ':' && rest[0] != '-' {
+			continue
+		}
+
+		d.name, rest = cutName(strings.TrimLeft(rest[1:], blanks))
+		d.start = len(before)
+
+		if d.name != ignore && !strings.HasPrefix(d.name, ignore+"-") {
+			continue
+		}
+
+		before = strings.TrimRight(before, blanks)
+		words := strings.TrimRight(before, "/")
+
+		switch {
+		case before == "/*":
+			d.start = 0
+		case len(before)-len(words) >= len("//"):
+			d.start = len(words)
+		case !isOld:
+			continue
+		}
+
+		d.written = text[d.start : len(text)-len(rest)]
+		before = strings.Trim(text[:d.start], "/*\n"+blanks)
+		d.follows = before != ""
+		isQuoted := strings.HasSuffix(before, "`") || strings.HasSuffix(before, `"`)
+		// A comment inside of another one, turned off with the code around it.
+		isInside := d.start > 0 && (text[1] == '/' && !d.follows || text[1] == '*' && text[d.start] == '/')
+
+		return d, rest, !isQuoted && !isInside
+	}
+}
+
+// parseDirective reads a comment. One that starts with a directive counts even when it is wrong, to say so. After
+// something else, only the name of a rule tells it from prose about directives.
+func parseDirective(text string) (directive, bool) {
+	d, rest, ok := cutDirective(text)
+	if !ok {
+		return d, false
 	}
 
 	rest, _, _ = strings.Cut(rest, "\n")
@@ -685,17 +793,46 @@ func parseDirective(text string) (directive, bool) {
 		d.reason = strings.TrimSpace(reason)
 	}
 
-	if strings.Trim(before, "/* \t\r\n") == "" {
-		return d, true
+	return d, !d.follows || len(d.rules) > 0 && lintRules()[d.rules[0]] != 0
+}
+
+// isForTool reports whether a comment is for another tool, such as //nolint:errcheck.
+func isForTool(text string) bool {
+	_, is := ast.ParseDirective(0, text)
+
+	return is || strings.HasPrefix(text, "//nolint")
+}
+
+// fix returns the edits that make a directive of the comment i of a group, or nil when only a person can.
+func (p *suppressionParser) fix(group *ast.CommentGroup, i int, d directive) *Edit {
+	start := p.tokens.Offset(group.List[i].Pos())
+	end := commentEnd(p.src, start)
+	from := start + d.start
+	fix := &Edit{Text: directivePrefix + d.name, Start: uint32(from), End: uint32(from + len(d.written))}
+
+	if text := p.src[start:end]; text[1] == '*' {
+		if d.start > 0 || bytes.IndexByte(text, '\n') >= 0 || !p.endsLine(end) {
+			return nil
+		}
+
+		text = bytes.TrimRight(bytes.TrimSuffix(text, []byte("*/")), blanks)
+
+		return fix.Then(&Edit{Start: uint32(start + len(text)), End: uint32(end)})
 	}
 
-	if len(d.rules) == 0 {
-		return d, false
+	// The text below may be the rest of the reason, and a directive has only one line.
+	if i+1 < len(group.List) && isText(group.List[i+1].Text) {
+		return nil
 	}
 
-	_, known := lintRules()[d.rules[0]]
+	return fix
+}
 
-	return d, known
+// isText reports whether a comment has something for people.
+func isText(comment string) bool {
+	_, isOurs := parseDirective(comment)
+
+	return !isOurs && !isForTool(comment) && strings.Trim(comment, "/"+blanks) != ""
 }
 
 // cutName splits s after the letters, digits, dashes and underscores it starts with.

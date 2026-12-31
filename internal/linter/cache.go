@@ -426,7 +426,7 @@ func probePackageInputs(dst []packageInput, paths []string) ([]packageInput, err
 func loadPackageSources(inputs []packageInput) error {
 	for i := range inputs {
 		if err := loadSourceIntoInput(&inputs[i]); err != nil {
-			return err // @serenity-ignore no-unwrapped-errors: callers add the path and the error kind
+			return err //serenity:ignore no-unwrapped-errors: callers add the path and the error kind
 		}
 	}
 
@@ -440,7 +440,7 @@ func loadSourceIntoInput(input *packageInput) error {
 
 	src, err := readfile.File(input.Path)
 	if err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: the error names the file; callers add the kind
+		return err //serenity:ignore no-unwrapped-errors: the error names the file; callers add the kind
 	}
 
 	input.Src = src

@@ -21,9 +21,9 @@ var related = []string{
 	"type box struct{ sync.Mutex }\n", "type box int\n", "func take(b box) { b.use() }\n", "func ask() any { return nil }\n",
 	"func ask() bool { return true }\n", "func answer() bool { return ask() == true }\n", "func max(a int) int { return a }\n",
 	"func count() { total := 0; total += 1; println(total) }\n",
-	"// @serenity-ignore no-magic-numbers until 2027-03-02: a while\nfunc wait() int { return 42 }\n",
-	"func add(n int) int {\n\tn += 1 // @serenity-ignore use-inc-dec, no-param-reassign until 2027-03-04: a bit longer\n\n\treturn n\n}\n",
-	"func sub(n int) int { return n - 7 } // @serenity-ignore no-magic-numbers until 2027-03-03: soon\n",
+	"//serenity:ignore no-magic-numbers until 2027-03-02: a while\nfunc wait() int { return 42 }\n",
+	"func add(n int) int {\n\tn += 1 //serenity:ignore use-inc-dec, no-param-reassign until 2027-03-04: a bit longer\n\n\treturn n\n}\n",
+	"func sub(n int) int { return n - 7 } //serenity:ignore no-magic-numbers until 2027-03-03: soon\n",
 }
 
 const packageComment = "// Package sample has samples.\n"

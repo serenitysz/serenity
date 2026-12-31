@@ -197,7 +197,12 @@ func (r *rule) print(s render.Screen) {
 	s.Detail("group", r.Group, "", "")
 
 	if r.Default == nil {
+		if len(r.Fixes) > 0 {
+			r.printFixes(s)
+		}
+
 		s.Detail("docs", "docs/output", r.Docs, "")
+
 		return
 	}
 
@@ -240,7 +245,7 @@ func (r *rule) print(s render.Screen) {
 	fmt.Fprintf(s, "\n%s\n\n%s\n", s.Paint("right", render.Green), code(r.Examples.Right))
 	fmt.Fprintf(s, "\nTo set it, in linter.rules of serenity.json:\n\n  %s\n", s.Paint(r.example(), render.Bold))
 	fmt.Fprintf(s, "\nTo ignore it, above the code or on its line:\n\n  %s\n",
-		s.Paint("// @serenity-ignore "+r.Name+": the reason", render.Bold))
+		s.Paint(rules.IgnoreDirective+" "+r.Name+": the reason", render.Bold))
 }
 
 // code returns the text of an example as a terminal shows it.

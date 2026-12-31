@@ -37,7 +37,8 @@ type source struct {
 	comments []*comment
 	enables  []*comment // each //revive:enable
 	edits    []*rules.Edit
-	changed  int // how many of comments
+	changed  int      // how many of comments
+	after    [][]byte // the lines once the edits are in the file
 }
 
 // issue is one that Serenity finds.
@@ -470,7 +471,7 @@ func (s *source) place(c *comment, rest string, ended bool) bool {
 		s.cut(c, rest)
 	case ended:
 		for _, p := range c.parts {
-			if p.done && !s.same([]*part{p}, c.line, p.end.line) {
+			if p.done && !s.same([]*part{p}, c.first, p.end.line) {
 				return false
 			}
 		}
@@ -491,7 +492,7 @@ func (s *source) place(c *comment, rest string, ended bool) bool {
 			at = s.tokens.Offset(s.tree.Doc.Pos())
 		}
 
-		s.edit(at, at, s.wrap(s.ours(c, "-file"), "")+s.eol+s.eol)
+		s.edit(at, at, s.ours(c, "-file")+s.eol+s.eol)
 		s.cut(c, rest)
 	case own:
 		return s.placeAbove(c, rest)
@@ -502,23 +503,14 @@ func (s *source) place(c *comment, rest string, ended bool) bool {
 	return true
 }
 
-// placeAbove replaces a comment that has a line of its own, and so is for the code below it.
+// placeAbove replaces a comment that has a line of its own, and so is for its group and the code below that.
 func (s *source) placeAbove(c *comment, rest string) bool {
-	last := s.lastOf(c.last + 1)
-
-	switch {
-	case s.same(c.parts, c.line, last):
+	is := s.same(c.parts, c.first, s.lastOf(c.last+1))
+	if is {
 		s.put(c, "", rest)
-	case s.same(c.parts, c.first, last): // it hides something in the lines of its group before it too
-		at := s.code(c.first)
-		indent := s.indent(c.first)
-		s.edit(at, at, s.wrap(s.ours(c, ""), indent)+s.eol+indent+"//"+s.eol+indent)
-		s.cut(c, rest)
-	default:
-		return false
 	}
 
-	return true
+	return is
 }
 
 // placeAtEnd replaces a comment at the end of a line with code. If something stays there or the line would
@@ -536,9 +528,9 @@ func (s *source) placeAtEnd(c *comment, rest string) bool {
 	switch {
 	case rest == "" && size <= s.limit, long:
 		s.put(c, "", rest)
-	case !s.isInside(c.line) && s.same(c.parts, c.line, last):
-		at, indent := s.code(c.line), s.indent(c.line)
-		s.edit(at, at, s.wrap(s.ours(c, ""), indent)+s.eol+indent)
+	case !s.isInside(c.line) && s.same(c.parts, s.above(c.line), last):
+		at := s.code(c.line)
+		s.edit(at, at, s.ours(c, "")+s.eol+s.indent(c.line))
 		s.cut(c, rest)
 	case s.longest > 0 && size > s.longest && s.width(s.with(c, c.text)) <= s.longest:
 		return false // ours would make the line too long
@@ -567,6 +559,19 @@ func (s *source) same(parts []*part, from, to int) bool {
 	return true
 }
 
+// above returns the first line of the comments right above a line, or the line itself without any. A comment of ours
+// there is one of them.
+func (s *source) above(line int) int {
+	for _, group := range s.tree.Comments {
+		first := s.line(group.Pos())
+		if s.line(group.End()) == line-1 && s.code(first) == s.tokens.Offset(group.Pos()) {
+			return first
+		}
+	}
+
+	return line
+}
+
 // own reports whether a comment has a line of its own.
 func (s *source) own(c *comment) bool { return s.code(c.line) == c.start }
 
@@ -577,7 +582,7 @@ func (s *source) ours(c *comment, suffix string) string {
 	slices.Sort(c.rules)
 	c.rules = slices.Compact(c.rules)
 
-	text := "// " + rules.SuppressionMarker + suffix + " " + strings.Join(c.rules, ", ")
+	text := rules.IgnoreDirective + suffix + " " + strings.Join(c.rules, ", ")
 	if suffix == "-end" {
 		return text
 	}
@@ -590,30 +595,6 @@ func (s *source) ours(c *comment, suffix string) string {
 	return text + ": " + cmp.Or(strings.TrimSpace(strings.TrimLeft(c.reason, "/ ")), "migrated from "+from)
 }
 
-// wrap returns one of ours in as many lines as its reason needs, each with an indentation.
-func (s *source) wrap(text, indent string) string {
-	out, reason, ok := strings.Cut(text, ": ")
-	if !ok {
-		return text
-	}
-
-	out += ":"
-	size := s.width(indent + out)
-
-	for i, word := range strings.Split(reason, " ") {
-		length := 1 + s.width(word)
-		if i > 0 && size+length > s.limit {
-			out += s.eol + indent + "//"
-			size = s.width(indent) + len("//")
-		}
-
-		out += " " + word
-		size += length
-	}
-
-	return out
-}
-
 // put writes ours where a comment is, with the rest of that one.
 func (s *source) put(c *comment, suffix, rest string) {
 	text := s.ours(c, suffix)
@@ -623,9 +604,8 @@ func (s *source) put(c *comment, suffix, rest string) {
 		return
 	}
 
-	indent := s.indent(c.line)
-	if text = s.wrap(text, indent); rest != "" {
-		text += s.eol + indent + rest
+	if rest != "" {
+		text += s.eol + s.indent(c.line) + rest
 	}
 
 	s.edit(c.start, c.end, text)
@@ -650,13 +630,26 @@ func (s *source) edit(start, end int, text string) {
 	s.edits = append(s.edits, &rules.Edit{Text: text, Start: uint32(start), End: uint32(end)})
 }
 
-// lineAfter returns the line of a comment once the edits are in the file.
+// lineAfter returns the line of a comment that stays once the edits are in the file. As gofmt can move one of ours,
+// it is the closest line with the comment to where the edits leave it.
 func (s *source) lineAfter(c *comment) int {
 	line := c.line
 
 	for _, edit := range s.edits {
 		if int(edit.Start) <= c.start {
 			line += strings.Count(edit.Text, "\n") - bytes.Count(s.src[edit.Start:edit.End], []byte("\n"))
+		}
+	}
+
+	text := []byte(c.rest())
+	has := func(line int) bool { return 0 < line && line <= len(s.after) && bytes.Contains(s.after[line-1], text) }
+
+	for away := range s.after {
+		switch {
+		case has(line + away):
+			return line + away
+		case has(line - away):
+			return line - away
 		}
 	}
 
@@ -671,12 +664,14 @@ func (s *source) write(l *linter.Linter, path string) error {
 
 	text, err := l.Format(path, s.src, rules.ApplyEdits(s.src, s.edits))
 	if err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	if err := writefile.Replace(path, s.src, text); err != nil {
 		return exception.CommandError("could not write %q: %w", path, errors.Unwrap(err))
 	}
+
+	s.after = bytes.Split(text, []byte("\n"))
 
 	return nil
 }

@@ -11,7 +11,7 @@ import (
 func TestSummaryCountsSuppressedIssues(t *testing.T) {
 	const (
 		rule   = `"linter":{"preset":"none","rules":{"use-inc-dec":"warn"}}`
-		source = "package a\n\n// @serenity-ignore use-inc-dec: x\nfunc F(n int) int {\n\tn += 1\n\tn -= 1\n\n\treturn n\n}\n\n" +
+		source = "package a\n\n//serenity:ignore use-inc-dec: x\nfunc F(n int) int {\n\tn += 1\n\tn -= 1\n\n\treturn n\n}\n\n" +
 			"func G(n int) int {\n\tn += 1\n\n\treturn n\n}\n"
 	)
 

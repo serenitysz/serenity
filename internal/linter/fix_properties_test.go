@@ -63,7 +63,11 @@ func fixInMemory(l *Linter, src map[string]string) (passes []fixPass, p *pkg, er
 	}
 }
 
-// commentsOf returns the comments of a file without their blanks, which fixes and gofmt can change.
+// wrongForm matches the start of a suppression, which a fix writes in the right form.
+var wrongForm = regexp.MustCompile(`(//+|/\*)?@?serenity[:-]ignore`)
+
+// commentsOf returns the comments of a file without what fixes and gofmt can change: their blanks, and the form of
+// a suppression.
 func commentsOf(tb testing.TB, src string) []string {
 	tb.Helper()
 
@@ -76,7 +80,12 @@ func commentsOf(tb testing.TB, src string) []string {
 
 	for _, group := range file.Comments {
 		for _, comment := range group.List {
-			if text := strings.Join(strings.Fields(comment.Text), ""); text != "//" {
+			text := strings.Join(strings.Fields(comment.Text), "")
+			if right := wrongForm.ReplaceAllLiteralString(text, rules.IgnoreDirective); right != text {
+				text = strings.TrimSuffix(right, "*/")
+			}
+
+			if text != "//" {
 				all = append(all, text)
 			}
 		}

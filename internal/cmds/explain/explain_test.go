@@ -65,7 +65,7 @@ To set it, in linter.rules of serenity.json:
 
 To ignore it, above the code or on its line:
 
-  // @serenity-ignore max-params: the reason
+  //serenity:ignore max-params: the reason
 `,
 		"no-redundant-import-alias": `Serenity no-redundant-import-alias
 
@@ -96,7 +96,7 @@ To set it, in linter.rules of serenity.json:
 
 To ignore it, above the code or on its line:
 
-  // @serenity-ignore no-redundant-import-alias: the reason
+  //serenity:ignore no-redundant-import-alias: the reason
 `,
 		"parse-error": `Serenity parse-error
 

@@ -153,7 +153,7 @@ func TestChanges_OnlyNewIssues(t *testing.T) {
 		},
 		"a file changes what a suppression of another is for": {
 			map[string]string{
-				"a.go": strings.Replace(level, "var", "// @serenity-ignore use-const: why\nvar", 1), "b.go": "package p\n",
+				"a.go": strings.Replace(level, "var", "//serenity:ignore use-const: why\nvar", 1), "b.go": "package p\n",
 			},
 			map[string]string{"b.go": "package p\n\nfunc set() { level = 0 }\n"}, []string{"a.go:3 unused-suppression"},
 		},
@@ -168,12 +168,12 @@ func TestChanges_OnlyNewIssues(t *testing.T) {
 			map[string]string{"b.go": "package p\n" + strings.ReplaceAll(other, "43", "42")}, []string{"b.go:4 no-magic-numbers"},
 		},
 		"a suppression goes": {
-			map[string]string{"a.go": strings.Replace(magic, "\treturn", "\t// @serenity-ignore no-magic-numbers: why\n\treturn", 1)},
+			map[string]string{"a.go": strings.Replace(magic, "\treturn", "\t//serenity:ignore no-magic-numbers: why\n\treturn", 1)},
 			map[string]string{"a.go": magic}, []string{"a.go:4 no-magic-numbers"},
 		},
 		"a suppression that has nothing left to do": {
-			map[string]string{"a.go": strings.Replace(magic, "\treturn", "\t// @serenity-ignore no-magic-numbers: why\n\treturn", 1)},
-			map[string]string{"a.go": strings.Replace(magic, "\treturn n > 42", "\t// @serenity-ignore no-magic-numbers: why\n\treturn n > 0", 1)},
+			map[string]string{"a.go": strings.Replace(magic, "\treturn", "\t//serenity:ignore no-magic-numbers: why\n\treturn", 1)},
+			map[string]string{"a.go": strings.Replace(magic, "\treturn n > 42", "\t//serenity:ignore no-magic-numbers: why\n\treturn n > 0", 1)},
 			[]string{"a.go:4 unused-suppression"},
 		},
 		"a file that does not parse any more": {

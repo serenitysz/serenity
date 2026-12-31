@@ -179,7 +179,7 @@ func TestCommentsOfLinesWithTabs(t *testing.T) {
 	)
 
 	for tabWidth, limit := range map[int]int{1: 59, 4: 65, 8: 73} {
-		for limit, want := range map[int]string{limit: "", limit - 1: "// @serenity-ignore max-line-length: motive\n\t\t"} {
+		for limit, want := range map[int]string{limit: "", limit - 1: "//serenity:ignore max-line-length: motive\n\t\t"} {
 			config := fmt.Sprintf(`version: "2"
 linters:
   default: none

@@ -32,7 +32,7 @@ func newActiveRules(set rules.RuleSet, overrides int) *ActiveRules {
 
 // add adds a rule to the lists of the nodes that it looks at.
 //
-// @serenity-ignore max-func-lines: it has one case per rule
+//serenity:ignore max-func-lines: it has one case per rule
 func (a *ActiveRules) add(id uint16, set *rules.RuleConfig) {
 	on := func(list *[]rules.Rule, check rules.Check) {
 		*list = append(*list, rules.Rule{Check: check, Fix: set.Fix, ID: id, Severity: rules.ParseSeverity(set.Severity)})

@@ -126,7 +126,7 @@ func TestLineDirectivesDoNotMoveIssues(t *testing.T) {
 func f(n int) int {
 //line gram.y:900
 	n += 1
-	n += 1 // @serenity-ignore use-inc-dec: kept
+	n += 1 //serenity:ignore use-inc-dec: kept
 //line gram.y:2000
 	return n
 }

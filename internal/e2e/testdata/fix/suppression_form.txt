@@ -1,0 +1,71 @@
+# A suppression that go doc would show hides its issue all the same, with a warning. --write makes a directive of it.
+
+!1 serenity check -f concise
+cmp stdout issues.txt
+!1 serenity check -f json
+stdout '"rule":"invalid-suppression","id":29,"severity":"warn","path":"a\.go","line":5,"column":1,"endColumn":20,"message":"write \\"//serenity:ignore\\" instead of \\"// @serenity-ignore\\", so that go doc leaves it out","fix":"safe",'
+stdout '"fixable":3,.*"suppressed":4,'
+
+# The files are in the cache by now.
+!1 serenity check --write
+stderr '^fail  4 issues found \(4 warnings; 4 suppressed\), 3 fixed$'
+cmp a.go a.golden
+
+# What is left needs somebody.
+!1 serenity check --write -f concise
+cmp stdout left.txt
+cmp a.go a.golden
+
+serenity suppressions
+cmp stdout suppressions.txt
+serenity explain invalid-suppression
+stdout '^  fix      safe • --write$'
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "max-params": { "severity": "warn", "max": 1 }, "no-magic-numbers": "warn" } } }
+-- a.go --
+package a
+
+// F has two.
+//
+// @serenity-ignore max-params: a point has two
+func F(x, y int) int { return 42 } // serenity:ignore no-magic-numbers: the answer
+
+// G has two too.
+/* serenity:ignore max-params: a size has two */
+func G(x, y int) {}
+
+// @serenity-ignore max-params: the reason of this one
+// goes on in the next line
+func H(x, y int) {}
+-- issues.txt --
+a.go:5:1: warn invalid-suppression: write "//serenity:ignore" instead of "// @serenity-ignore", so that go doc leaves it out [fixable]
+a.go:6:36: warn invalid-suppression: write "//serenity:ignore" instead of "// serenity:ignore", so that go doc leaves it out [fixable]
+a.go:9:1: warn invalid-suppression: write "//serenity:ignore" instead of "/* serenity:ignore", so that go doc leaves it out [fixable]
+a.go:12:1: warn invalid-suppression: write "//serenity:ignore" instead of "// @serenity-ignore", so that go doc leaves it out; all of it goes in one line, with nothing after it
+-- a.golden --
+package a
+
+// F has two.
+//
+//serenity:ignore max-params: a point has two
+func F(x, y int) int { return 42 } //serenity:ignore no-magic-numbers: the answer
+
+// G has two too.
+//
+//serenity:ignore max-params: a size has two
+func G(x, y int) {}
+
+// @serenity-ignore max-params: the reason of this one
+// goes on in the next line
+func H(x, y int) {}
+-- left.txt --
+a.go:13:1: warn invalid-suppression: write "//serenity:ignore" instead of "// @serenity-ignore", so that go doc leaves it out; all of it goes in one line, with nothing after it
+-- suppressions.txt --
+  a.go
+  5:1   max-params (block): a point has two
+  6:36  no-magic-numbers: the answer
+  10:1  max-params (block): a size has two
+  13:1  max-params (block): the reason of this one
+
+info  4 suppressions in 1 file

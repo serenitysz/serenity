@@ -88,7 +88,7 @@ func (p *plan) reviveFile(tree map[string]any, none bool) error {
 	cfg := reviveConfig{EnableDefaultRules: none}
 
 	if err := p.decode(withoutDashes(tree), &cfg); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: the caller names the file
+		return err //serenity:ignore no-unwrapped-errors: the caller names the file
 	}
 
 	p.revive(&cfg, "warning")
@@ -307,7 +307,7 @@ func (p *plan) reviveFilter(text string) *filter {
 // reviveRule sets what a rule of Revive has with some arguments. It returns false when they leave
 // nothing that a rule here does.
 //
-// @serenity-ignore max-func-lines: it has one case per rule
+//serenity:ignore max-func-lines: it has one case per rule
 func (p *plan) reviveRule(it *item, name string, args []any) bool {
 	set, options := &it.set, optionsOf(args)
 

@@ -65,7 +65,7 @@ package last
 
 func F(a, b int) {}
 
-func G(a, b int) {} // @serenity-ignore max-params: a test
+func G(a, b int) {} //serenity:ignore max-params: a test
 -- shared/base.json --
 { "linter": { "presett": "strict" } }
 -- shared/a/serenity.json --
@@ -85,7 +85,7 @@ a.go:3:1: warn max-params: function "F" has 2 parameters; limit is 1
 last/a.go:3:1: warn max-params: function "F" has 2 parameters; limit is 1
 -- list.txt --
   last/a.go
-  5:24  max-params: a test
+  5:21  max-params: a test
 
 info  1 suppression in 1 file
 -- error.txt --

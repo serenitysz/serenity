@@ -40,10 +40,10 @@ info  left alone, as Serenity finds nothing there:
 -- a.golden --
 package a
 
-// @serenity-ignore max-params: the API of a library
+//serenity:ignore max-params: the API of a library
 func F(a, b, c, d int) {}
 
-// @serenity-ignore max-params: migrated from golangci-lint
+//serenity:ignore max-params: migrated from golangci-lint
 func G(a, b, c, d int) {} //nolint
 
 func H() {} //nolint:nakedret

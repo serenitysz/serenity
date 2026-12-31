@@ -44,7 +44,7 @@ To set it, in linter.rules of serenity.json:
 
 To ignore it, above the code or on its line:
 
-  // @serenity-ignore max-params: the reason
+  //serenity:ignore max-params: the reason
 -- mistake.txt --
 failed: unknown rule "max-param"
 hint: did you mean max-params?

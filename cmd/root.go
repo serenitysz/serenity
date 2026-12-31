@@ -25,7 +25,7 @@ var rootCmd = &cobra.Command{
 	Short:         "An aggressive, no-noise and ultra fast Go linter",
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		if err := refuseEmpty(cmd, args); err != nil {
-			return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+			return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 		}
 
 		noColor, err := cmd.Flags().GetBool("no-color")

@@ -48,10 +48,10 @@ extends it, unless there is a --preset.`,
 			if opts.interactive {
 				noColor, _ := cmd.Flags().GetBool("no-color")
 				if ok, err := opts.ask(noColor); err != nil || !ok {
-					return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+					return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 				}
 			} else if err := opts.start(); err != nil {
-				return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+				return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 			}
 
 			return opts.create()
@@ -87,7 +87,7 @@ func (o *initOptions) start() error {
 
 	above, err := config.Above(folder)
 	if err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	if path, err := filepath.Rel(folder, above); above != "" && err == nil {
@@ -143,14 +143,14 @@ func (o *initOptions) create() error {
 		data, about = config.NewOnTop(o.extends), ", which extends "+s.Paint(o.extends, render.Bold)
 
 		if _, err := config.Parse(o.output, data); err != nil {
-			return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+			return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 		}
 	} else if !slices.Contains(presets(), o.preset) {
 		return exception.WithHint(exception.CommandError("unknown preset %q", o.preset), suggest.Hint(o.preset, presets()...))
 	}
 
 	if err := config.Create(o.output, data, o.force); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	flag := config.Flag(o.output)

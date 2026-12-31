@@ -16,7 +16,7 @@ stdout '\Aapp/nats\.go/n\.go:6:1: .*\n\z'
 -- lib/nats.go/n.go --
 package nats
 
-// @serenity-ignore max-params: a client has many
+//serenity:ignore max-params: a client has many
 func F(a, b, c, d, e, f int) {}
 
 func G(a, b, c, d, e, f int) {}
@@ -35,6 +35,6 @@ app/a.go:3:1: warn max-params: function "F" has 6 parameters; limit is 5
 app/a.go:5:5: warn use-const: replace variable "one" with a constant
 -- suppressions.txt --
   lib/nats.go/n.go
-  3:4  max-params (block): a client has many
+  3:1  max-params (block): a client has many
 
 info  1 suppression in 1 file

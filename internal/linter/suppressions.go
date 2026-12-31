@@ -1,7 +1,6 @@
 package linter
 
 import (
-	"bytes"
 	"go/parser"
 	"go/token"
 	"slices"
@@ -23,7 +22,7 @@ type FileSuppressions struct {
 // the order of its output, and the error of FilesWith. It does not run any rule, and only parses the
 // files that have some.
 func (l *Linter) Suppressions(targets []string) ([]FileSuppressions, error) {
-	files, err := l.FilesWith(targets, rules.SuppressionMarker)
+	files, err := l.FilesWith(targets, rules.MayHaveSuppressions)
 	found := make([]FileSuppressions, len(files))
 	parallel.For(l.Workers, len(files), func(i int) { found[i] = l.fileSuppressions(files[i]) })
 
@@ -46,9 +45,9 @@ func (l *Linter) fileSuppressions(src Source) FileSuppressions {
 	return out
 }
 
-// FilesWith returns the files that Run would lint for the same targets, in the order of its output, if
-// they have one of the texts. The error can be about the configs of folders that it left out.
-func (l *Linter) FilesWith(targets []string, texts ...string) (Sources, error) {
+// FilesWith returns the files that Run would lint for the same targets, in the order of its output, if has says so
+// of their text. The error can be about the configs of folders that it left out.
+func (l *Linter) FilesWith(targets []string, has func(src []byte) bool) (Sources, error) {
 	folders, err := foldersOf(targets)
 	if err != nil {
 		return nil, err
@@ -58,18 +57,13 @@ func (l *Linter) FilesWith(targets []string, texts ...string) (Sources, error) {
 	r := l.newRun(workers, 0)
 	r.reads = true
 
-	words := make([][]byte, len(texts))
-	for i, text := range texts {
-		words[i] = []byte(text)
-	}
-
 	for range workers {
 		go func() {
 			for job := range r.jobs {
 				job.sources = make(Sources, len(job.files))
 
 				for i, path := range job.files {
-					job.sources[i] = Source{Path: path, Data: readWith(words, job, path)}
+					job.sources[i] = Source{Path: path, Data: readIf(has, job, path)}
 				}
 
 				close(job.done)
@@ -107,8 +101,8 @@ func (l *Linter) FilesWith(targets []string, texts ...string) (Sources, error) {
 	return all, unchecked(bad)
 }
 
-// readWith returns the text of a file of a job that Run would lint, or nil when it has none of texts.
-func readWith(texts [][]byte, job *packageJob, path string) []byte {
+// readIf returns the text of a file of a job that Run would lint, or nil when has does not want it.
+func readIf(has func(src []byte) bool, job *packageJob, path string) []byte {
 	if job.skips(path) {
 		return nil
 	}
@@ -119,8 +113,7 @@ func readWith(texts [][]byte, job *packageJob, path string) []byte {
 		return nil
 	}
 
-	found := slices.ContainsFunc(texts, func(text []byte) bool { return bytes.Contains(src, text) })
-	if !found || !job.lintGenerated && isGenerated(src) {
+	if !has(src) || !job.lintGenerated && isGenerated(src) {
 		readfile.Free(src)
 		return nil
 	}

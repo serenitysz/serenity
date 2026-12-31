@@ -46,7 +46,7 @@ the config or a disk that is full, and 3 after a bug of Serenity.`,
 			err := check.Run(cmd, args, opts)
 			tellsNews = opts.ForPeople
 
-			return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+			return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 		},
 	}
 

@@ -421,8 +421,8 @@ func TestTheRestOfThePackageDecides(t *testing.T) {
 		"an interface of another file":  {map[string]string{"a.go": "package p\n\nvar level box = 3\n\nfunc get() box { return level }\n", "b.go": "package p\n\ntype box any\n"}, 0},
 		"a type of another file":        {map[string]string{"a.go": "package p\n\nvar level box = 3\n\nfunc get() box { return level }\n", "b.go": "package p\n\ntype box int\n"}, 1},
 		"a local one of an interface":   {map[string]string{"a.go": "package p\n\nfunc get() box {\n\tvar level box = 3\n\n\treturn level\n}\n", "b.go": "package p\n\ntype box interface{ any }\n"}, 0},
-		"a suppression":                 {map[string]string{"a.go": strings.Replace(declares, "var", "// @serenity-ignore use-const: why\nvar", 1), "b.go": "package p\n"}, 0},
-		"a suppression that is not one": {map[string]string{"a.go": strings.Replace(declares, "var", "// @serenity-ignore use-const: why\nvar", 1), "b.go": "package p\n\nfunc f() { level = 4 }\n"}, 1},
+		"a suppression":                 {map[string]string{"a.go": strings.Replace(declares, "var", "//serenity:ignore use-const: why\nvar", 1), "b.go": "package p\n"}, 0},
+		"a suppression that is not one": {map[string]string{"a.go": strings.Replace(declares, "var", "//serenity:ignore use-const: why\nvar", 1), "b.go": "package p\n\nfunc f() { level = 4 }\n"}, 1},
 	} {
 		dir := t.TempDir()
 

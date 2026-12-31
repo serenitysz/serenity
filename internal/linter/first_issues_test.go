@@ -43,8 +43,8 @@ func TestProcessPath_LimitKeepsTheFirstIssues(t *testing.T) {
 
 	write("a/clean.go", "package p\n")
 	write("a/broken.go", "package p\n\nfunc (\n")
-	write("a/m/suppressed.go", "package p\n\n// @serenity-ignore no-magic-numbers: test\nvar S = 42\n\n"+
-		"// @serenity-ignore no-magic-numbers: unused\nvar T = S\n\nvar U = 43\n")
+	write("a/m/suppressed.go", "package p\n\n//serenity:ignore no-magic-numbers: test\nvar S = 42\n\n"+
+		"//serenity:ignore no-magic-numbers: unused\nvar T = S\n\nvar U = 43\n")
 
 	want, err := New(magicNumbersConfig(false), Options{}).ProcessPath(root)
 	if err != nil {
@@ -91,7 +91,7 @@ func TestProcessPath_LimitKeepsTheFirstIssues(t *testing.T) {
 
 func TestProcessPath_LimitOnOneFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.go")
-	body := "package p\n\n// @serenity-ignore no-magic-numbers: test\nvar A = 41\n\nvar B = 42\n\nvar C = 43\n\nvar D = 44\n"
+	body := "package p\n\n//serenity:ignore no-magic-numbers: test\nvar A = 41\n\nvar B = 42\n\nvar C = 43\n\nvar D = 44\n"
 
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)

@@ -1098,30 +1098,31 @@ config error: 3 problems in the config file
 
 <p>
   A comment turns a rule off where it does not fit. It has the name of the rule,
-  a colon and the reason. Separate several rules with commas. What is only for a
-  while can have a last day: write <code>until</code> and the date before the colon.
+  a colon and the reason, all in one line. Separate several rules with commas. What
+  is only for a while can have a last day: write <code>until</code> and the date
+  before the colon.
 </p>
 
 </div>
 
 ```go
-// @serenity-ignore-file no-dot-imports: the test DSL reads better without a prefix
+//serenity:ignore-file no-dot-imports: the test DSL reads better without a prefix
 package fixture
 
-var port = 8080 // @serenity-ignore no-magic-numbers: part of the protocol
+var port = 8080 //serenity:ignore no-magic-numbers: part of the protocol
 
-// @serenity-ignore no-magic-numbers until 2027-03-01: legacy pricing table
+//serenity:ignore no-magic-numbers until 2027-03-01: legacy pricing table
 var prices = map[string]float64{"basic": 9.9, "pro": 29.9}
 
-// @serenity-ignore max-func-lines, max-params: one case per opcode
+//serenity:ignore max-func-lines, max-params: one case per opcode
 func decode(op byte, a, b, c, d, e int) int {
 	// ...
 }
 
-// @serenity-ignore-start no-magic-numbers: table from RFC 1951
+//serenity:ignore-start no-magic-numbers: table from RFC 1951
 var lengths = []int{3, 4, 5, 6, 7, 8, 9, 10}
 var extra = []int{0, 0, 0, 0, 1, 1, 2, 2}
-// @serenity-ignore-end
+//serenity:ignore-end
 ```
 
 <div align="center">
@@ -1132,19 +1133,19 @@ var extra = []int{0, 0, 0, 0, 1, 1, 2, 2}
     <th>Covers</th>
   </tr>
   <tr>
-    <td><code>@serenity-ignore</code> at the end of a line</td>
+    <td><code>//serenity:ignore</code> at the end of a line</td>
     <td>That line.</td>
   </tr>
   <tr>
-    <td><code>@serenity-ignore</code> above code</td>
-    <td>The whole declaration, statement or element below it.</td>
+    <td><code>//serenity:ignore</code> above code</td>
+    <td>The whole declaration, statement or element below it, with its comments.</td>
   </tr>
   <tr>
-    <td><code>@serenity-ignore-start</code> and <code>@serenity-ignore-end</code></td>
+    <td><code>//serenity:ignore-start</code> and <code>//serenity:ignore-end</code></td>
     <td>The lines between them. The end can name the rules that it closes.</td>
   </tr>
   <tr>
-    <td><code>@serenity-ignore-file</code> before <code>package</code></td>
+    <td><code>//serenity:ignore-file</code> before <code>package</code></td>
     <td>The whole file. To skip every rule in a file, use <code>files.exclude</code> in the config.</td>
   </tr>
 </table>
@@ -1157,6 +1158,15 @@ var extra = []int{0, 0, 0, 0, 1, 1, 2, 2}
   <code>expired-suppression</code> is an issue at it, as severe as what it hides.
   <code>serenity suppressions</code> lists them all, with their dates and reasons, and
   the summary of <code>serenity check</code> counts the issues they hide.
+</p>
+
+<p>
+  These comments are <a href="https://go.dev/doc/comment#directives">directives</a> of Go,
+  as <code>//go:generate</code> is: <code>go doc</code> does not take them for
+  documentation, and <code>gofmt</code> moves them to the end of it. In another form, such
+  as <code>// serenity:ignore</code>, with a space, one still works, but it is text for Go:
+  <code>invalid-suppression</code> warns about it, and <code>serenity check --write</code>
+  corrects it.
 </p>
 
 <h2 id="ci">CI</h2>

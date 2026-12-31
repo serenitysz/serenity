@@ -18,7 +18,7 @@ import (
 func Print(path string) error {
 	path, err := check.FindConfig(path)
 	if err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+		return err //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 	}
 
 	s := render.Stdout
@@ -45,5 +45,5 @@ func Print(path string) error {
 		fmt.Fprint(s, "\n"+notice)
 	}
 
-	return invalid // @serenity-ignore no-unwrapped-errors: already a CLI error, with its kind and context
+	return invalid //serenity:ignore no-unwrapped-errors: already a CLI error, with its kind and context
 }

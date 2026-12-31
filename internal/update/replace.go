@@ -13,13 +13,13 @@ import (
 func replace(exe string, data []byte) error {
 	info, err := os.Stat(exe)
 	if err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: the errors of this file name the operation and the path
+		return err //serenity:ignore no-unwrapped-errors: the errors of this file name the operation and the path
 	}
 
 	// In the same directory, since a file cannot be renamed to another disk.
 	next, err := os.CreateTemp(filepath.Dir(exe), ".serenity-*")
 	if err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: see above
+		return err //serenity:ignore no-unwrapped-errors: see above
 	}
 	defer os.Remove(next.Name()) // nothing is left to remove once it is renamed
 
@@ -38,7 +38,7 @@ func replace(exe string, data []byte) error {
 	_ = os.Remove(old)
 
 	if err := rename(exe, old); err != nil {
-		return err // @serenity-ignore no-unwrapped-errors: see above
+		return err //serenity:ignore no-unwrapped-errors: see above
 	}
 
 	if err := rename(next.Name(), exe); err != nil {
@@ -59,5 +59,5 @@ func rename(from, to string) (err error) {
 		time.Sleep(wait)
 	}
 
-	return err // @serenity-ignore no-unwrapped-errors: see above
+	return err //serenity:ignore no-unwrapped-errors: see above
 }

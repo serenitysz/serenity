@@ -223,7 +223,7 @@ func G(in []int, ok bool) []int {
 // A check followed by --write applies the fixes that the cache has, with the same result.
 func TestWrite_UsesTheFixesOfTheCache(t *testing.T) {
 	const src = "package p\n\nimport \"os\"\n\nfunc F(g func() error, n int, ok bool) error {\n\tif err := g(); err != nil {\n\t\treturn err\n\t}\n\n" +
-		"\tif err := os.Remove(\"a\"); err != nil {\n\t\treturn err\n\t}\n\n\tn += 1\n\t_ = ok == true == false\n\t// @serenity-ignore use-inc-dec: test\n\tn += 1\n\n\treturn nil\n}\n"
+		"\tif err := os.Remove(\"a\"); err != nil {\n\t\treturn err\n\t}\n\n\tn += 1\n\t_ = ok == true == false\n\t//serenity:ignore use-inc-dec: test\n\tn += 1\n\n\treturn nil\n}\n"
 
 	t.Setenv("SERENITY_CACHE_DIR", t.TempDir())
 

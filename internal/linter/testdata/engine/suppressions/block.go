@@ -1,10 +1,10 @@
 package sample
 
-// block has the comment among the lines of its documentation.
-//
-// @serenity-ignore use-inc-dec: covers the function, all of it
+// block has the comment at the end of its documentation, where gofmt puts it.
 //
 // More documentation.
+//
+//serenity:ignore use-inc-dec: covers the function, all of it
 func block(n int) int {
 	n += 1
 
@@ -16,7 +16,7 @@ func block(n int) int {
 }
 
 func blocks(n int) int {
-	// @serenity-ignore use-inc-dec: covers the statement, its other branch included
+	//serenity:ignore use-inc-dec: covers the statement, its other branch included
 	if n > 0 {
 		n += 1
 	} else {
@@ -26,7 +26,7 @@ func blocks(n int) int {
 	n += 1 // want `use ++ or -- instead of += 1 or -= 1 for "n" in function "blocks"`
 
 	switch n {
-	// @serenity-ignore use-inc-dec: covers the case
+	//serenity:ignore use-inc-dec: covers the case
 	case 1:
 		n += 1
 		n -= 1
@@ -36,12 +36,12 @@ func blocks(n int) int {
 
 	if n > 1 {
 		n++
-		// @serenity-ignore use-inc-dec: covers the line of the brace // want `suppression for rule "use-inc-dec" does not match any issue`
+		//serenity:ignore use-inc-dec: covers the line of the brace // want `suppression for rule "use-inc-dec" does not match any issue`
 	} else if n > 0 {
 		n += 1 // want `use ++ or -- instead of += 1 or -= 1 for "n" in function "blocks"`
 	}
 
-	// @serenity-ignore use-inc-dec: covers the loop and its label
+	//serenity:ignore use-inc-dec: covers the loop and its label
 loop:
 	for {
 		n += 1
@@ -52,7 +52,7 @@ loop:
 	return n
 }
 
-// @serenity-ignore no-empty-structs: covers the group
+//serenity:ignore no-empty-structs: covers the group
 type (
 	first struct{}
 
@@ -60,14 +60,14 @@ type (
 )
 
 type (
-	// @serenity-ignore no-empty-structs: covers one type
+	//serenity:ignore no-empty-structs: covers one type
 	third struct{}
 
 	fourth struct{} // want `struct "fourth" is empty; add fields or use an explicit marker type`
 )
 
-// @serenity-ignore no-empty-structs: the upper of two comments works too
-// @serenity-ignore use-inc-dec: and so does the lower one
+//serenity:ignore no-empty-structs: the upper of two comments works too
+//serenity:ignore use-inc-dec: and so does the lower one
 var stacked = func(n int) int {
 	type local struct{}
 
