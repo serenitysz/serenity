@@ -449,7 +449,7 @@ repos:
   <tr>
     <td><code>pretty</code></td>
     <td>stderr</td>
-    <td>The default. Code frame, hint and summary for people in a terminal.</td>
+    <td>The default. Code frame, hint, a short preview of each fix and a summary for people in a terminal.</td>
   </tr>
   <tr>
     <td><code>concise</code></td>
@@ -530,13 +530,25 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   <code>version</code> changes only when a field changes meaning or goes away.
 </p>
 
+<p>
+  A diagnostic with a <code>safe</code> or <code>unsafe</code> fix has
+  <code>edits</code> in source order. Each replaces the bytes from
+  <code>start</code> up to, but excluding, <code>end</code> with <code>text</code>.
+  Line and byte column start at 1. Byte offset starts at 0 in the file as checked.
+  In SARIF the same edits are the replacements of one fix, with UTF-16 columns.
+  The edits describe the rule's changes. After applying them, <code>--write</code>
+  also removes imports left unused by the fix and runs <code>gofmt</code> if
+  the file was formatted before. Do the same when applying edits by hand.
+</p>
+
 </div>
 
 ```json
-{"version":1,"serenity":"1.0.0","diagnostics":[
-{"rule":"no-unwrapped-errors","id":2,"severity":"error","path":"api/user.go","line":42,"column":10,"message":"error value \"err\" in function \"Load\" should be wrapped before it is returned","fix":"unsafe","docs":"https://serenity-website-amber.vercel.app/docs/rules/no-unwrapped-errors","source":"\t\treturn err"},
-{"rule":"no-magic-numbers","id":9,"severity":"warn","path":"api/user.go","line":57,"column":18,"message":"extract magic number \"3\" into a named constant in function \"Load\"","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/rules/no-magic-numbers","source":"\tfor i := 0; i < 3; i++ {"}
-],"summary":{"total":2,"errors":1,"warnings":1,"infos":0,"fixable":0,"unsafeFixable":1,"fixed":0,"suppressed":0,"failOn":"warn","failed":true,"limitReached":false}}
+{"version":1,"serenity":"1.2.3","diagnostics":[
+{"rule":"max-line-length","id":21,"severity":"error","path":"api/load.go","line":7,"column":51,"endColumn":55,"message":"line has 54 characters; limit is 50","fix":"none","docs":"https://serenity-website-amber.vercel.app/docs/rules/max-line-length","source":"// Load returns the thing that has an ID, or an error."},
+{"rule":"use-context-first","id":7,"severity":"warn","path":"api/load.go","line":8,"column":19,"message":"parameter \"ctx\" in function \"Load\" has type context.Context and must be the first parameter","fix":"unsafe","docs":"https://serenity-website-amber.vercel.app/docs/rules/use-context-first","source":"func Load(id int, ctx context.Context) error {","edits":[{"start":{"line":8,"column":11,"offset":111},"end":{"line":8,"column":38,"offset":138},"text":"ctx context.Context, id int"}]},
+{"rule":"use-inc-dec","id":27,"severity":"info","path":"api/load.go","line":9,"column":2,"message":"use ++ or -- instead of += 1 or -= 1 for \"calls\" in function \"Load\"","fix":"safe","docs":"https://serenity-website-amber.vercel.app/docs/rules/use-inc-dec","source":"\tcalls += 1","edits":[{"start":{"line":9,"column":7,"offset":154},"end":{"line":9,"column":12,"offset":159},"text":"++"}]}
+],"summary":{"total":3,"errors":1,"warnings":1,"infos":1,"fixable":1,"unsafeFixable":1,"fixed":0,"suppressed":0,"failOn":"warn","failed":true,"limitReached":false}}
 ```
 
 <div align="center">
@@ -573,7 +585,10 @@ SERENITY_FORMAT=github,sarif=serenity.sarif serenity check ./...
   <code>-f concise</code> to save tokens), read <code>summary.failed</code> or
   the exit code, apply safe fixes with <code>serenity check --write ./...</code>,
   and edit the rest using <code>path</code>, <code>line</code> and
-  <code>source</code>. With <code>--changed</code>, they only get the issues of their
+  <code>source</code>. Use <code>edits</code> to preview a fix without writing the file.
+  To apply a single fix, use all its edits from last to first so the offsets stay
+  valid. Check again before applying another fix, as two fixes can overlap.
+  With <code>--changed</code>, they only get the issues of their
   own work, and not those that the project already had. Each diagnostic links its rule's documentation in
   <code>docs</code>, and <code>serenity explain -f json &lt;rule&gt;</code> has what
   they need to know of it without the network.

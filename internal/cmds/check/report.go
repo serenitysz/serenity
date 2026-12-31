@@ -285,6 +285,7 @@ type sourceFiles struct {
 	text   string
 	rest   string // text from line on
 	line   int
+	edits  []*rules.Edit
 }
 
 // use sets the files the linter parsed for the next issues. With the same ones it goes on where it is.
@@ -294,12 +295,12 @@ func (s *sourceFiles) use(linted linter.Sources) {
 	}
 
 	readfile.Free(s.read)
-	*s = sourceFiles{linted: linted, opened: s.opened}
+	*s = sourceFiles{linted: linted, opened: s.opened, edits: s.edits[:0]}
 }
 
 func (s *sourceFiles) open(path string) {
 	readfile.Free(s.read)
-	*s = sourceFiles{linted: s.linted, path: path, opened: s.opened + 1}
+	*s = sourceFiles{linted: s.linted, path: path, opened: s.opened + 1, edits: s.edits[:0]}
 
 	var data []byte
 

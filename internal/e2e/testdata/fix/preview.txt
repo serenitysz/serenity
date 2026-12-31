@@ -1,0 +1,71 @@
+# A second return false must follow default in the preview, too.
+# Show the change of the import separately from the call that needs it.
+
+!1 serenity check ./...
+cmp stderr want.txt
+
+-- serenity.json --
+{ "linter": { "preset": "none", "rules": { "use-default-last": "warn", "use-slices-sort": "warn" } } }
+-- main.go --
+package x
+
+import "sort"
+
+// Names sorts the names.
+func Names(all []string) []string {
+	sort.Strings(all)
+	return all
+}
+
+func isOne(n int) bool {
+	switch n {
+	default:
+		return false
+	case 1:
+		println("one")
+		return false
+	}
+}
+-- want.txt --
+Warn • use-slices-sort (97) [fixable]
+main.go:7:2
+
+  6 │ func Names(all []string) []string {
+> 7 │     sort.Strings(all)
+    │     ^
+  8 │     return all
+
+Hint:
+  use slices.Sort instead of sort.Strings
+
+Fix:
+- 3 │ import "sort"
++ 3 │ import (
++ 4 │     "slices"
++ 5 │     "sort"
++ 6 │ )
+- 7 │     sort.Strings(all)
++ 7 │     slices.Sort(all)
+
+──────────────────
+Warn • use-default-last (89) [fixable]
+main.go:13:2
+
+  12 │     switch n {
+> 13 │     default:
+     │     ^
+  14 │         return false
+
+Hint:
+  move this default after the last case: it runs when no case matches, wherever it stands
+
+Fix:
+- 13 │     default:
+- 14 │         return false
++ 18 │     default:
++ 19 │         return false
+
+──────────────────
+fail  2 issues found (2 warnings)
+
+  fix      serenity check ./... --write • 2 issues

@@ -40,10 +40,16 @@ type checkDocument struct {
 	}
 }
 
+type editPosition struct{ Line, Column, Offset int }
+
 type diagnostic struct {
 	Rule, Severity, Path, Message, Fix, Docs string
 	ID, Line, Column, EndColumn              int
 	Source                                   *string
+	Edits                                    []struct {
+		Start, End editPosition
+		Text       string
+	}
 }
 
 // sarifDocument has the parts of a SARIF log that code scanning reads.
@@ -149,6 +155,10 @@ func (s *script) auditJSON(args []string, code int, text string) checkDocument {
 		severities[d.Severity]++
 		fixes[d.Fix]++
 
+		if (len(d.Edits) > 0) != (d.Fix == "safe" || d.Fix == "unsafe") {
+			s.fail("unexpected edits for fix %q: %+v", d.Fix, d)
+		}
+
 		if cmp.Or(cmp.Compare(last.Path, d.Path), cmp.Compare(last.Line, d.Line), cmp.Compare(last.Column, d.Column)) > 0 {
 			s.fail("%+v comes after %+v", d, last)
 		}
@@ -178,8 +188,23 @@ func (s *script) auditPlace(d diagnostic) {
 		return // it says so
 	}
 
+	text := string(data)
+	end := 0
+	for _, e := range d.Edits {
+		if e.Start.Offset < end || e.Start.Offset > e.End.Offset || e.End.Offset > len(text) {
+			s.fail("edits out of order or out of bounds: %+v", d)
+		}
+		for _, pos := range []editPosition{e.Start, e.End} {
+			before := text[:pos.Offset]
+			if pos.Line != 1+strings.Count(before, "\n") || pos.Column != pos.Offset-strings.LastIndexByte(before, '\n') {
+				s.fail("edit position does not match its offset: %+v", d)
+			}
+		}
+		end = e.End.Offset
+	}
+
 	line := ""
-	if lines := strings.Split(string(data), "\n"); d.Line <= len(lines) {
+	if lines := strings.Split(text, "\n"); d.Line <= len(lines) {
 		line = strings.TrimSuffix(lines[d.Line-1], "\r")
 	}
 

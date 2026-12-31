@@ -345,6 +345,9 @@ func (d *jsonDiagnostics) append(buf []byte, issue *rules.Issue) []byte {
 	// A fixed issue describes code that is gone, so it has no source line.
 	if !issue.WasFixed() {
 		buf = append(buf, d.sourceField(int(issue.Line))...)
+		if edits := d.sources.fixEdits(issue); len(edits) > 0 {
+			buf = d.sources.appendEdits(buf, edits)
+		}
 	}
 
 	return append(buf, '}')
@@ -642,7 +645,11 @@ func (s *sarifResults) appendResult(c *chunk, issue *rules.Issue) {
 		buf = strconv.AppendInt(buf, int64(s.cols.convert(issue.Path, int(issue.Line), end)), 10)
 	}
 
-	buf = append(buf, `}}}],"properties":{"fix":"`...)
+	buf = append(buf, `}}}]`...)
+	if edits := s.cols.sources.fixEdits(issue); len(edits) > 0 {
+		buf = s.appendFix(buf, edits)
+	}
+	buf = append(buf, `,"properties":{"fix":"`...)
 	buf = append(buf, fixState(issue)...)
 
 	c.buf = append(buf, `"}}`...)

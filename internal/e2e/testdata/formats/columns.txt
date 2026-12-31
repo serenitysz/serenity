@@ -28,6 +28,10 @@ a.go:4:17
 Hint:
   use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
 
+Fix:
+- 4 │     if café > 0 { n += 1 }
++ 4 │     if café > 0 { n++ }
+
 ──────────────────
 Warn • use-inc-dec (27) [fixable]
 a.go:5:2
@@ -39,6 +43,10 @@ a.go:5:2
 
 Hint:
   use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
+
+Fix:
+- 5 │     n += 1; /* 😀 */ n += 1
++ 5 │     n++; /* 😀 */ n += 1
 
 ──────────────────
 Warn • use-inc-dec (27) [fixable]
@@ -52,6 +60,10 @@ a.go:5:21
 Hint:
   use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
 
+Fix:
+- 5 │     n += 1; /* 😀 */ n += 1
++ 5 │     n += 1; /* 😀 */ n++
+
 ──────────────────
 Warn • use-inc-dec (27) [fixable]
 a.go:6:16
@@ -63,6 +75,10 @@ a.go:6:16
 
 Hint:
   use ++ or -- instead of += 1 or -= 1 for "n" in function "F"
+
+Fix:
+- 6 │         /* 界世 */ n += 1   // after    a   tab
++ 6 │         /* 界世 */ n++  // after    a   tab
 
 ──────────────────
 fail  4 issues found (4 warnings)

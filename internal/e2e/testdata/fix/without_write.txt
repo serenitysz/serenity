@@ -31,6 +31,10 @@ load.go:8:19
 Hint:
   parameter "ctx" in function "Load" has type context.Context and must be the first parameter
 
+Fix, with --unsafe:
+- 8 │ func Load(id int, ctx context.Context) error {
++ 8 │ func Load(ctx context.Context, id int) error {
+
 ──────────────────
 Warn • use-inc-dec (27) [fixable]
 load.go:9:2
@@ -42,6 +46,10 @@ load.go:9:2
 
 Hint:
   use ++ or -- instead of += 1 or -= 1 for "loads" in function "Load"
+
+Fix:
+- 9 │     loads += 1
++ 9 │     loads++
 
 ──────────────────
 fail  2 issues found (2 warnings)
